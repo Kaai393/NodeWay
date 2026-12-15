@@ -1,7 +1,5 @@
 import os
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -10,9 +8,14 @@ from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QMessageBox, QPlainTextEdit
 
 from nodeway.model import TITLES, node_by_id
-from nodeway.storage import Store
 from nodeway.visuals import THEME
 from nodeway.window import Window
+from tests.helpers import (
+    chat_test_inputs,
+    isolated,
+    join_test_inputs,
+    request_test_inputs,
+)
 
 
 class Desktop(unittest.TestCase):
@@ -23,10 +26,7 @@ class Desktop(unittest.TestCase):
         cls.app.setStyleSheet(THEME)
 
     def setUp(self):
-        self.folder = tempfile.TemporaryDirectory()
-        store = Store(Path(self.folder.name))
-        store.load()
-        self.window = Window(store)
+        self.window = Window(isolated(self))
         self.window.show()
         QTest.qWait(40)
 
@@ -34,12 +34,13 @@ class Desktop(unittest.TestCase):
         self.window.close()
         self.window.deleteLater()
         self.app.processEvents()
-        self.folder.cleanup()
 
     def test_run_lite_and_undo(self):
         w = self.window
+        w.open_doc(join_test_inputs())
+        QTest.qWait(30)
         self.assertEqual(len(w.view.cards), 4)
-        field = w.view.cards["opening"].widget().findChild(QPlainTextEdit)
+        field = w.view.cards["left"].widget().findChild(QPlainTextEdit)
         field.setPlainText("A test scene.")
         w.run()
         for _ in range(100):
@@ -47,7 +48,7 @@ class Desktop(unittest.TestCase):
             if not w.running:
                 break
         self.assertFalse(w.running)
-        self.assertTrue(node_by_id(w.doc, "story")["text"].startswith("A test scene."))
+        self.assertTrue(node_by_id(w.doc, "out")["text"].startswith("A test scene."))
         w.switch(1)
         self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 3)
         w.switch(0)
@@ -60,11 +61,13 @@ class Desktop(unittest.TestCase):
 
     def test_lite_switch_without_run(self):
         w = self.window
+        w.open_doc(join_test_inputs())
+        QTest.qWait(30)
         w.switch(1)
         field = w.lite.widget().findChildren(QPlainTextEdit)[0]
         field.setPlainText("Edited in Lite")
         w.switch(0)
-        text = w.view.cards["opening"].widget().findChild(QPlainTextEdit)
+        text = w.view.cards["left"].widget().findChild(QPlainTextEdit)
         self.assertEqual(text.toPlainText(), "Edited in Lite")
 
     def test_paste_image(self):
@@ -85,10 +88,41 @@ class Desktop(unittest.TestCase):
         self.assertEqual(image_pixmap(data).size(), image.size())
         self.app.clipboard().clear()
 
+    def test_file_import_and_read_only_output(self):
+        from PyQt6.QtGui import QImage
+        from PyQt6.QtWidgets import QFileDialog
+
+        from nodeway.images import decode
+
+        w = self.window
+        path = w.store.root / "test.png"
+        image = QImage(80, 160, QImage.Format.Format_RGB32)
+        image.fill(0x1133FF)
+        self.assertTrue(image.save(str(path)))
+        before = path.read_bytes()
+        w.add_node("image")
+        source = w.doc["nodes"][0]["id"]
+        with patch.object(QFileDialog, "getOpenFileName", return_value=(str(path), "")):
+            w.load_image(source)
+        w.patch(source, {"resize": True, "resizePixels": 40})
+        w.add_node("display_image")
+        target = w.doc["nodes"][-1]["id"]
+        w.wire(source, "image", target, "image")
+        QTest.qWait(30)
+        w.run()
+        self.wait_run()
+        self.assertEqual(decode(w.image_value(target)).height(), 40)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertFalse(list((w.store.root / "images").iterdir()))
+        w.patch(source, {"resize": False})
+        self.assertEqual(decode(w.image_value(source)).height(), 160)
+
     def test_header_and_connection_drag(self):
         from PyQt6.QtCore import QPointF, Qt
 
         w = self.window
+        w.open_doc(join_test_inputs())
+        QTest.qWait(30)
         v = w.view
 
         def drag(start, end):
@@ -103,7 +137,7 @@ class Desktop(unittest.TestCase):
         w.disconnect("join", False, "a")
         QTest.qWait(25)
         self.assertEqual(len(w.doc["links"]), 2)
-        drag(v.socket_pos("opening", True, "text"), v.socket_pos("join", False, "a"))
+        drag(v.socket_pos("left", True, "text"), v.socket_pos("join", False, "a"))
         self.assertEqual(len(w.doc["links"]), 3)
 
     def test_all_cards(self):
@@ -111,7 +145,7 @@ class Desktop(unittest.TestCase):
         for kind in TITLES:
             w.add_node(kind)
             QTest.qWait(15)
-        self.assertEqual(len(w.view.cards), 4 + len(TITLES))
+        self.assertEqual(len(w.view.cards), len(TITLES))
         w.view.fit()
         for item in w.view.cards.values():
             self.assertGreater(item.widget().width(), 150)
@@ -129,7 +163,7 @@ class Desktop(unittest.TestCase):
     @patch("nodeway.engine.exchange")
     def test_chat_controls(self, api, _):
         w = self.window
-        w.open_doc(w.store.library["chat"][0])
+        w.open_doc(chat_test_inputs())
         w.credentials = {"url": "https://example.org/v1", "Custom": "test"}
         w.switch(2)
         api.side_effect = [
@@ -158,6 +192,102 @@ class Desktop(unittest.TestCase):
         w.chat.clear_chat()
         self.assertFalse(w.chat.turns)
 
+    def test_blank_palette_and_shared_toggle(self):
+        from PyQt6.QtWidgets import QCheckBox
+
+        w = self.window
+        self.assertFalse(w.dirty or w.store.library or w.view.cards)
+        w.focus_palette()
+        w.node_search.setText("text input")
+        QTest.keyClick(w.node_search, Qt.Key.Key_Return)
+        QTest.qWait(20)
+        key = w.doc["nodes"][0]["id"]
+        card = w.view.cards[key].widget()
+        card.findChild(QPlainTextEdit).setPlainText("{A|B}")
+        card.findChild(QCheckBox).click()
+        self.assertTrue(w.doc["nodes"][0]["dynamicPrompts"])
+        w.switch(1)
+        toggle = w.lite.widget().findChild(QCheckBox)
+        self.assertTrue(toggle.isChecked())
+        w.run()
+        self.wait_run()
+        self.assertIn(w.results[key]["text"], ("A", "B"))
+        self.assertEqual(w.doc["nodes"][0]["text"], "{A|B}")
+        w.lite.widget().findChild(QCheckBox).click()
+        w.switch(0)
+        self.assertFalse(w.view.cards[key].widget().findChild(QCheckBox).isChecked())
+
+    def test_resize_controls_and_preview_in_lite(self):
+        from PyQt6.QtGui import QImage
+
+        from nodeway.controls import ResizeControl
+
+        w = self.window
+        w.add_node("image")
+        key = w.doc["nodes"][0]["id"]
+        picture = QImage(400, 200, QImage.Format.Format_RGB32)
+        picture.fill(0)
+        self.app.clipboard().setImage(picture)
+        self.addCleanup(self.app.clipboard().clear)
+        w.load_image(key, True)
+        QTest.qWait(40)
+        control = w.view.cards[key].widget().findChild(ResizeControl)
+        control.toggle.click()
+        control.mode.setCurrentIndex(1)
+        control.pixels.setValue(125)
+        self.assertIn("250 × 125", control.info.text())
+        w.switch(1)
+        lite = w.lite.widget().findChild(ResizeControl)
+        self.assertEqual(lite.pixels.value(), 125)
+        lite.mode.setCurrentIndex(2)
+        lite.mp.setValue(0.02)
+        self.assertIn("200 × 100", lite.info.text())
+        w.copy_image(key)
+        self.assertEqual(self.app.clipboard().image().width(), 200)
+        w.save_image(key)
+        self.assertEqual(len(list((w.store.root / "images").glob("*.png"))), 1)
+
+    def test_swapping_size_and_preset_copy(self):
+        from PyQt6.QtWidgets import QComboBox, QPushButton
+
+        from nodeway.controls import SizeControl
+
+        w = self.window
+        w.add_node("size")
+        key = w.doc["nodes"][0]["id"]
+        w.patch(key, {"width": 1184, "height": 896})
+        QTest.qWait(45)
+        widget = w.view.cards[key].widget().findChild(SizeControl)
+        self.assertIn("1184", widget.findChild(QComboBox).currentText())
+        widget.findChild(QPushButton).click()
+        QTest.qWait(20)
+        self.assertEqual(w.doc["nodes"][0]["width"], 896)
+        self.assertTrue(w.save())
+        with patch("nodeway.dialogs.ask", return_value="Template"):
+            self.assertTrue(w.save(copy=True, preset=True))
+        preset = next(k for k, (_, is_preset, _) in w.store.library.items() if is_preset)
+        w.select_library(w.list.item(w.list.count() - 1))
+        self.assertNotEqual(w.doc["id"], preset)
+        self.assertEqual(w.doc["nodes"], w.store.library[preset][0]["nodes"])
+
+    @patch("nodeway.chat.request_settings", return_value={"model": "test-model"})
+    @patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No)
+    def test_chat_setup_and_declined_send_keep_draft(self, _, __):
+        w = self.window
+        w.switch(2)
+        self.assertFalse(w.chat.ready)
+        w.chat.connect_model()
+        self.assertTrue(w.chat.ready)
+        self.assertFalse(w.store.library)
+        w.credentials = {"url": "https://example.org/v1"}
+        w.chat.field.setPlainText("Unsent")
+        w.chat.send()
+        self.assertFalse(w.chat.turns or w.running)
+        self.assertEqual(w.chat.field.toPlainText(), "Unsent")
+        w.switch(0)
+        w.undo()
+        self.assertFalse(w.doc["nodes"])
+
     def test_async_model_picker(self):
         from nodeway.dialogs import ModelPicker
 
@@ -176,7 +306,7 @@ class Desktop(unittest.TestCase):
     @patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes)
     def test_stop_queued_job(self, _):
         w = self.window
-        w.open_doc(w.store.library["illustrate"][0])
+        w.open_doc(request_test_inputs())
         with patch("nodeway.horde.exchange", return_value={"id": "abc-123"}) as api:
             w.run()
             for _ in range(60):

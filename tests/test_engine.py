@@ -1,37 +1,27 @@
 import json
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from nodeway.engine import completion, execute, parse_xml, payload
 from nodeway.model import WorkflowError, blank, connect, make_node, node_by_id, validate
-from nodeway.storage import Store, save_json
+from nodeway.storage import save_json
+from tests.helpers import isolated, join_test_inputs
 
 
 class Workflows(unittest.TestCase):
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
-        self.store = Store(Path(self.directory.name))
-        self.store.load()
+        self.store = isolated(self)
 
-    def tearDown(self):
-        self.directory.cleanup()
-
-    def test_examples(self):
-        self.assertEqual(len(self.store.library), 10)
-        for doc, _, _ in self.store.library.values():
-            result, _ = execute(
-                doc,
-                request=lambda *args: {"reply": "Yes", "thinking": "Steps"},
-                generate=lambda *args, **kwargs: "data:image/webp;base64,AAAA",
-            )
-            validate(result)
-            if doc["id"] in ("story", "prompt", "extract"):
-                self.assertEqual(doc, result)
+    def test_legacy_text_defaults_to_literal(self):
+        doc = join_test_inputs()
+        for n in doc["nodes"]:
+            n.pop("dynamicPrompts", None)
+        doc["nodes"][0]["text"] = "{one|two}"
+        result, _ = execute(doc)
+        self.assertEqual(node_by_id(result, "out")["text"], "{one|two}\n\nB")
 
     def test_combine_and_fanout(self):
-        doc = self.store.library["story"][0]
+        doc = join_test_inputs()
         extra = make_node("display", -42, 78)
         doc["nodes"].append(extra)
         connect(doc, "join", "text", extra["id"], "text")
@@ -40,26 +30,25 @@ class Workflows(unittest.TestCase):
         join["entries"][0].update(prefix="(", postfix=")")
         join["separator"] = " / "
         result, outputs = execute(doc)
-        text = node_by_id(result, "story")["text"]
-        self.assertTrue(text.startswith("(Mara "))
-        self.assertIn(") / The lighthouse", text)
+        text = node_by_id(result, "out")["text"]
+        self.assertEqual(text, "(B) / A")
         self.assertEqual(text, outputs[extra["id"]]["text"])
-        self.assertNotEqual(text, node_by_id(doc, "story")["text"])
+        self.assertNotIn("text", node_by_id(doc, "out"))
 
     def test_image_caption_is_text_not_vision_data(self):
-        doc = self.store.library["story"][0]
+        doc = join_test_inputs()
         pic = make_node("image", 0, 300)
         pic["text"] = "The sky turned gold."
         doc["nodes"].append(pic)
         connect(doc, pic["id"], "caption", "join", "b")
         _, result = execute(doc)
-        self.assertTrue(result["story"]["text"].endswith(pic["text"]))
+        self.assertTrue(result["out"]["text"].endswith(pic["text"]))
         self.assertEqual(result[pic["id"]]["image"], "")
         with self.assertRaises(WorkflowError):
             connect(doc, pic["id"], "image", "join", "b")
 
     def test_invalid_connections_are_atomic(self):
-        doc = self.store.library["story"][0]
+        doc = join_test_inputs()
         doc["nodes"].append(make_node("image", 0, 0))
         with self.assertRaises(WorkflowError):
             connect(doc, doc["nodes"][-1]["id"], "image", "join", "a")
@@ -102,10 +91,10 @@ class Workflows(unittest.TestCase):
     def test_session_and_presets(self):
         doc = blank("日本語")
         self.store.write(doc, preset=True)
-        self.store.remove("story")
+        self.assertTrue(self.store.library[doc["id"]][1])
         save_json(self.store.session_path, doc)
         self.store.load()
-        self.assertNotIn("story", self.store.library)
+        self.assertEqual(len(self.store.library), 1)
         self.assertTrue(self.store.library[doc["id"]][1])
         self.assertEqual(self.store.restore(), doc)
         with self.assertRaises(WorkflowError):

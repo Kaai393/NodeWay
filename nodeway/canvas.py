@@ -4,8 +4,16 @@ from __future__ import annotations
 
 from math import floor
 
-from PyQt6.QtCore import QPointF, Qt
-from PyQt6.QtGui import QBrush, QColor, QKeySequence, QPainter, QPainterPath, QPen
+from PyQt6.QtCore import QPointF, QRectF, Qt
+from PyQt6.QtGui import (
+    QBrush,
+    QColor,
+    QFont,
+    QKeySequence,
+    QPainter,
+    QPainterPath,
+    QPen,
+)
 from PyQt6.QtWidgets import (
     QGraphicsDropShadowEffect,
     QGraphicsScene,
@@ -16,6 +24,7 @@ from PyQt6.QtWidgets import (
 
 from .cards import Card
 from .model import node_by_id
+from .visuals import ACCENT, COLORS, pixmap
 
 
 def wire(start: QPointF, end: QPointF) -> QPainterPath:
@@ -79,7 +88,7 @@ class Canvas(QGraphicsView):
         self.resetTransform()
         if not box.isNull():
             self.zoom(
-                min(1.1, (self.width() - 88) / box.width(), (self.height() - 80) / box.height())
+                min(1.0, (self.width() - 88) / box.width(), (self.height() - 80) / box.height())
             )
             self.centerOn(box.center())
         else:
@@ -127,7 +136,9 @@ class Canvas(QGraphicsView):
 
     def drawBackground(self, painter, rect):
         painter.fillRect(rect, QColor("#181818"))
-        step = 22 if self.transform().m11() > 0.45 else 66
+        step = (
+            22 if self.transform().m11() > 0.45 else (66 if self.transform().m11() > 0.2 else 132)
+        )
         painter.setPen(QPen(QColor("#383838"), 1.8))
         start, top = floor(rect.left() / step) * step, floor(rect.top() / step) * step
         for x in range(start, int(rect.right()) + 1, step):
@@ -149,10 +160,43 @@ class Canvas(QGraphicsView):
         if self.pending:
             start = self.socket_pos(*self.pending)
             a, b = (start, self.cursor_pos) if self.pending[1] else (self.cursor_pos, start)
-            painter.setPen(QPen(QColor("#d3fa9b"), 2.6, Qt.PenStyle.DashLine))
+            painter.setPen(QPen(QColor(ACCENT), 2.6, Qt.PenStyle.DashLine))
             painter.drawPath(wire(a, b))
 
+    def empty_guide(self, painter):
+        painter.save()
+        painter.resetTransform()
+        painter.translate(QPointF(self.viewport().rect().center()))
+        painter.setPen(QPen(QColor("#707070"), 2, Qt.PenStyle.DotLine))
+        painter.drawLine(-80, -58, 80, -58)
+        for x, kind in ((-80, "text"), (0, "combine"), (80, "display")):
+            painter.setBrush(QColor("#313131"))
+            painter.setPen(QPen(QColor("#505050"), 1.4))
+            painter.drawRoundedRect(QRectF(x - 23, -81, 46, 46), 7, 7)
+            painter.drawPixmap(x - 11, -69, pixmap(kind, COLORS[kind], 22))
+        font = QFont(self.font())
+        font.setPixelSize(21)
+        font.setBold(True)
+        painter.setFont(font)
+        painter.setPen(QColor("#ededed"))
+        painter.drawText(
+            QRectF(-260, -9, 520, 32), Qt.AlignmentFlag.AlignCenter, "Start a workflow"
+        )
+        font.setPixelSize(14)
+        font.setBold(False)
+        painter.setFont(font)
+        painter.setPen(QColor("#bdbdbd"))
+        for y, line in [
+            (36, "Double-click here to add a Text Input."),
+            (59, "Right-click or use the Node Palette for more nodes."),
+        ]:
+            painter.drawText(QRectF(-280, y, 560, 24), Qt.AlignmentFlag.AlignCenter, line)
+        painter.restore()
+
     def drawForeground(self, painter, rect):
+        if not self.cards:
+            self.empty_guide(painter)
+            return
         for key, proxy in self.cards.items():
             widget = proxy.widget()
             if key == self.selected:
@@ -225,6 +269,16 @@ class Canvas(QGraphicsView):
                 return
         super().mousePressEvent(event)
 
+    def mouseDoubleClickEvent(self, event):
+        point = event.position().toPoint()
+        if event.button() == Qt.MouseButton.LeftButton and not self.itemAt(point):
+            self.panning = None
+            self.viewport().unsetCursor()
+            self.app.add_node("text", self.mapToScene(point) - QPointF(153, 120))
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
+
     def mouseMoveEvent(self, event):
         point = event.position().toPoint()
         pos = self.mapToScene(point)
@@ -291,6 +345,12 @@ class Canvas(QGraphicsView):
             super().keyPressEvent(event)
         elif event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and self.selected:
             self.app.delete_node(self.selected)
+        elif (
+            event.key() == Qt.Key.Key_D
+            and self.selected
+            and event.modifiers() & Qt.KeyboardModifier.ControlModifier
+        ):
+            self.app.duplicate_node(self.selected)
         elif event.key() == Qt.Key.Key_F:
             self.fit()
         elif event.matches(QKeySequence.StandardKey.Paste) and self.selected:

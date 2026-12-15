@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 from . import __version__
 from .model import DEFAULT_GENERATION, HORDE_MODELS, WorkflowError
 from .remote import exchange
+from .sizes import horde_pixels
 
 BASE = "https://aihorde.net/api/v2/generate/"
 ANONYMOUS = "0000000000"
@@ -32,8 +33,8 @@ def generation_payload(node, inputs, anonymous=False):
     if negative:
         prompt += "###" + negative
     params = {
-        "width": cfg["width"],
-        "height": cfg["height"],
+        "width": horde_pixels(inputs.get("width", cfg["width"])),
+        "height": horde_pixels(inputs.get("height", cfg["height"])),
         "steps": cfg["steps"],
         "cfg_scale": cfg["cfg"],
         "n": 1,

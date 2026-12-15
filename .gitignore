@@ -1,14 +1,28 @@
+# Python and development tools
 __pycache__/
 *.py[cod]
 .venv/
 venv/
 .env
+.env.*
 .pytest_cache/
 .ruff_cache/
+.coverage
+.mypy_cache/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Private, portable runtime data. Do not commit these directories.
 /config/
 /chats/
 /images/
 /logs/
 /workflows/
 /presets/
-.DS_Store
+/exports/
+/wildcards/
+/.check-*/
+/.test-*/
+*.zip

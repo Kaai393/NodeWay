@@ -1,90 +1,100 @@
-# NodeWay 1.1.1
+# NodeWay 1.2.0
 
-A portable, node-based text processor, chat client and Stable Horde image editor. Compose a document or extract XML entirely offline. For generation, connect a hosted OpenAI-compatible API or use Stable Horde. No local models, daemon, database or browser required.
+A portable, node-based text editor and LLM client for **Python 3.10 and PyQt6**. Compose a document, extract XML, sample a prompt or resize an image offline. Connect an OpenAI-compatible HTTPS endpoint or Stable Horde when you want generation. There are no local model backends.
 
-![NodeWay desktop editor](docs/editor.png)
+![NodeWay Editor with a small text workflow](docs/editor.png)
 
-## Fixed in 1.1.1
+The screenshot shows a working session. **First launch is empty.** No example workflows or presets are shipped or installed. Existing user files are not deleted. This release continues [NodeWay 1.1.1](https://github.com/LeiLeiMio393/NodeWay) and reads version 1 workflow JSON.
 
-The previously published 1.1.0 archive tried to read a missing `nodeway/valley.webp` while installing examples. This release includes the preview. A missing preview, broken example, or missing example manifest no longer blocks the library from opening. First launch skips existing files, including work from a partially completed install. `python nw.py --check` opens and closes the editor offscreen against a temporary empty library. It does not contact a model or write to your personal library.
+## Install and run
 
-To upgrade, back up the old folder and extract this release to a new folder. Copy only your portable data directories (see below), **not** the old Python files, old .git folder or virtual environment. If an earlier extraction failed before creating a session, simply launch the new copy. Logs are in `logs/nodeway.log`.
+Extract **NodeWay.zip** completely. Open a terminal in the writable **NodeWay** folder containing `nw.py`. Use CPython 3.10.0 or a newer compatible version with pip and venv. The virtual environment is local to this folder. The source distribution does not include Python or Qt binaries.
 
-## Use GitHub Desktop
-
-1. Fully extract **NodeWay.zip**. Select the **NodeWay** directory containing `nw.py`, `nodeway/`, `README.md` and the hidden `.git/` directory. Do not open the ZIP or select its parent folder. This release already contains one local commit on `main`, with no remote or hooks. Nothing is published automatically.
-2. Choose **File → Add Local Repository** in GitHub Desktop and select that directory. For a repository that does not exist on GitHub, choose **Publish repository**. A clean Changes tab is normal: the files are already committed.
-3. If you **already created an empty remote**, do not publish a second repository. Use Repository → Open in Terminal, then `git remote add origin https://github.com/OWNER/REPOSITORY.git` (replace both names) and `git push -u origin main`. Use an empty remote without an initial README or license. Do not force push over existing work.
-
-GitHub's normal “Download ZIP” is a source snapshot, not a clone. Some extractors also omit dot folders. Check with `git rev-parse --show-toplevel` from the extracted directory. If `.git` is absent, choose **create a repository here** when Desktop offers it, or run `git init -b main`, `git add .` and `git commit -m "Initial NodeWay source"` in that directory before adding it. Do not nest it inside another Git worktree. Check the files to be shared: runtime folders, API settings and local environments are ignored.
-
-## Run from source
-
-Extract this entire repository into **a writable folder**. Use CPython 3.10.0 (or a newer 3.10+ release) with pip. From the folder containing `nw.py`:
-
-**Windows PowerShell**
+### Windows PowerShell
 
 ```powershell
 py -3.10 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install --no-cache-dir -r requirements.txt
 .\.venv\Scripts\python.exe nw.py
 ```
 
-**macOS / Linux**
+### macOS and Linux
 
 ```sh
 python3.10 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip install --no-cache-dir -r requirements.txt
 .venv/bin/python nw.py
 ```
 
-If your Python environment already has the dependencies, run `python nw.py` directly. You can optionally pass a workflow JSON path. Linux requires the usual Qt 6 desktop libraries, including OpenGL and the XCB cursor library when using X11 (e.g. `libgl1`, `libxkbcommon-x11-0`, `libxcb-cursor0` on Debian). Use a matching wheel platform. When moving to a different computer, copy the folder without `.venv` and recreate the environment there.
+With an environment that already has the dependencies, run `python nw.py`. A JSON filename can be passed as an argument. On Linux, use a graphical session with the usual Qt libraries, including OpenGL, EGL, D-Bus and xkbcommon. X11 also needs the XCB libraries, including `libxcb-cursor0` on Debian. Use a platform supported by the Qt wheels. When moving machines, recreate `.venv` instead of copying it.
+
+To upgrade, extract to a fresh directory. Back up your old folder. Copy only the portable data directories you want to keep, not old code, `.git` or `.venv`. Do not copy old workflows or presets if you want an empty library. A previous working copy can be restored from `config/session.json` independently of the library.
 
 ## First workflow
 
-1. Open **Story Composer**, change Setting or Character and press **Run** (Ctrl+Enter). No internet or key is needed. Copy the result from Text Display.
-2. Add nodes from Node Palette, Add Node or the canvas context menu. Move a node by dragging the header. Drag blank space to pan, scroll to zoom, press F to fit. Connect by dragging between dots or clicking two dots. Right-click a dot to disconnect. Esc cancels. An output can feed several nodes; replacing a source affects only that input. Graph loops and type mismatches are rejected.
-3. Click the label on a text node or use its `…` menu. Mark **Available in Lite Mode** to include an input or output in **Lite**. Both views use the same graph and Run action.
-4. Save with Ctrl+S. The title menu provides rename, Save as, **Save as preset**, import and export. Expand **Presets** in the Workflow Library to see your templates. Opening a preset creates a new working copy without changing the template. Right-click library entries to export or delete. Ctrl+N starts a new workflow, Ctrl+O imports JSON. Ctrl+Z and Ctrl+Y undo/redo. F1 shows help.
+1. Double-click the empty canvas to add **Text Input**. Enter `Good {morning|evening}!` and enable **Dynamic prompts**.
+2. Use the Node Palette or **Ctrl+K** to add **Text Display**. Drag the first node’s right-hand dot to the second node’s left-hand dot. Alternatively, click each dot once.
+3. Press **Run** or **Ctrl+Enter**. Copy the result with **Copy**. Run again to draw another choice. A random draw can repeat. Disable the checkbox to send the exact original string.
+4. Use the title menu to rename your workflow and **Ctrl+S** to save it to the Workflow Library. **Save as** creates a new ID. **Save as preset** stores a reusable template. Opening a preset creates a working copy; it does not modify the template.
 
-## Nodes
+## Editor and Lite
 
-- **Text Input** stores free-form Unicode text and an editable label. **Text Display** shows the last run and copies plain text.
-- **Combine** preserves row order. Click a source row to set its position, prefix and postfix or remove it. Add as many rows as needed (safety limit: 500); disconnected rows are ignored. Separators include a blank line, newline, space, comma, none and custom text.
-- **XML Parser** accepts a well-formed fragment with multiple adjacent roots. A run discovers tag names. Preset output ports can be created ahead of time, with or without angle brackets. Repeated tags are joined by newlines. Text inside nested elements belongs to the enclosing text. First-level mode does not create separate nested outputs. Missing preset tags return empty text. DTDs and custom entities are disabled.
-- **Image Input** takes a file or a pasted clipboard image. Its optional Caption output is plain, editable text. Wire it to Combine to compose an illustrated scene entirely offline. Its separate Image output is for vision models. **Image Generation** is a manual preview placeholder; it never makes a request. The separately named Anima and Krea nodes and Chat Assistant remain available for compatibility with 1.1 workflows. Use the image actions menu to view full-screen, copy or save a PNG to `images/`.
-- **LLM Request** accepts system and/or user text, a structured History input and an optional image for a vision-capable model. Set a model ID under **Request settings**, or press **Fetch models** to load an editable dropdown from `GET /models`. Optional fields include max tokens (choose `max_tokens` or `max_completion_tokens`), temperature, top P, reasoning effort and JSON object mode. Leave unsupported options on Default. Connect Reply or Thinking to Text Display. Thinking is populated only when the provider returns `reasoning_content` or `reasoning`.
+Drag a header to move a node, drag blank space to pan, and scroll to zoom. **F** fits the graph. Use **Add Node**, the palette, or the canvas context menu. Click a text label or use **…** to rename a node. The menu also offers duplication, last-result inspection and deletion. One output can feed multiple inputs. A new connection replaces just that input’s wire. Invalid types and cycles are rejected. Right-click a dot to disconnect; Esc cancels a pending wire.
+
+Mark **Available in Lite Mode** in a node’s menu to include it in **Lite**. The editor and form share inputs, settings, outputs and the Run action. No separate copy of the graph is created.
+
+Use **Ctrl+N** for a new workflow, **Ctrl+O** for JSON import, **Ctrl+D** to duplicate a selected node, **Ctrl+Z** and **Ctrl+Y** for undo and redo. **Ctrl+F** searches the library or Chat. **F1** opens help. Right-click a library item to export or delete it. Deleting a saved workflow also deletes its chat. Import assigns a fresh ID. Export creates a separate JSON file under `exports/`; existing copies are never overwritten.
+
+## Text and prompts
+
+- **Text Input** passes literal Unicode text by default. With **Dynamic prompts** enabled, [dynamicprompts](https://github.com/adieyal/dynamicprompts) samples the multiline field once per execution, before downstream nodes run. All connections from that input receive the same sample. The template remains editable and is saved unchanged. Inspect the last result from the node menu.
+- Use `{rain|snow}` for a choice, `{{red|blue} stone|silver}` for nested choices, `{2$$oak|pine|elm}` for multiple choices or `__places__` for a UTF-8 file at `wildcards/places.txt`, one option per line. Variables can span lines. The library’s comment and escape rules apply only when enabled. Use literal mode for code or prose containing syntax that you do not want processed. Keep wildcard files local; they are not embedded in JSON.
+- **Combine** preserves row order. Click a row to edit its position, prefix and postfix. Each row identifies its connected node. Add rows as needed; disconnected rows are ignored. Choose a separator or enter a custom one, using `\n` for a line break.
+- **XML Parser** accepts well-formed fragments with adjacent roots. Run once to discover tag names, or set outputs in advance with names such as `title, body` or `<title>`. Repeats are joined by newlines. Missing outputs return empty strings. First-level mode skips separate nested outputs but retains their text in the enclosing block. DTDs and custom entities are disabled.
+- **Text Display** shows the last completed run and copies plain text.
+
+## Image processing
+
+- **Image Input** accepts a file or a clipboard image. Choose **Resize down** and limit the **longest side** or **shortest side** in pixels, or choose **megapixels** (1 MP = 1,000,000 pixels). The dimensions beside the checkbox show the outgoing size. Rounding uses whole pixels. The app preserves proportions, never enlarges an image and does not crop. Change the target or turn resizing off to return to the embedded source. If a source exceeds the PNG limit, enable resizing before importing and confirm whether to embed only the smaller copy. The original file is never changed.
+- The **Image** port supplies pixels to an image viewer, saver or vision-capable LLM. **Caption** is a separate, editable text output. The image menu offers full screen, clipboard copy and manual PNG save.
+- **Display Image** previews the result in memory. It writes no file unless you save manually. **Save Image** previews and saves a new PNG in `images/` after a successful run. Neither duplicates the preview in workflow JSON.
+- **Image Generation** is deliberately a manual preview placeholder. It accepts a text wire and a local preview image and never contacts a model.
+- **Size Pick** offers landscape and portrait choices near 1 MP, including [Krea 2 Turbo’s 1K anchors](https://www.krea.ai/docs/user-guide/features/krea-2-turbo) and Anima shapes. Swap width and height with the arrows. Wire the numeric outputs to either image request. A wire overrides just its corresponding manual setting. Ports carry native values; the request shows the nearest legal multiple of 64 for Stable Horde, rounding half steps down. For example, 1376 × 768 requests 1344 × 768.
+
+## Hosted models
+
+In **API settings**, use an HTTPS OpenAI-compatible base URL ending in e.g. `/v1` or a full `/chat/completions` endpoint. Supply the corresponding bearer key if needed. **LLM Request** accepts a System message alone, a User message alone, both, structured History and/or an image. In **Request settings**, enter a model ID or use **Fetch models** (`GET /models`). Configure the token cap, token field, temperature, top P, reasoning effort and JSON mode as supported. Reply and Thinking are separate outputs. Thinking is populated only when the provider returns `reasoning_content` or `reasoning`.
+
+**Anima Turbo** (`Anima-Turbo-v1.1`) and **Krea 2 Turbo** (`Krea2-Turbo_fp8`) each request one image via [Stable Horde](https://aihorde.net/api/). Connect a prompt and, optionally, a negative prompt. Defaults are 1024 × 1024, 8 steps, CFG 1, `er_sde` and `simple`, random seed, slow workers allowed and automatic downgrading enabled. Adjust generation settings on the node. Requests use the service’s SFW settings. Anonymous requests have low priority and are shared. Worker availability, model licenses, costs and limits can change. Cancel stops queued work after the active network operation; completed work may still incur charges. The queue timeout is ten minutes.
 
 ## Chat
 
-Open **Chat Assistant**, configure the LLM endpoint and model, then switch to **Chat**. Enter sends, Shift+Enter inserts a new line. Edit, copy or delete any message. **Retry** on a reply re-runs just the prefix before that answer and adds an alternate. Use the left and right arrows to swipe between variants. Edits and swipes affect future requests without deleting later turns. After a failed request, retry the last user message. **Clear chat** deletes the transcript for this workflow.
+Start on the **Chat** tab. **Connect model** lets you choose or configure a request and wire the required nodes into your working copy. Nothing is added to the library until you save. Alternatively, wire **Chat History → LLM Request → Return Chat Response** yourself. Add a Text Input to System for context. The selected replies are sent as structured messages, not a flattened transcript. Optional post-history instructions follow the transcript; a connected Post overrides the text field. You can connect one reply to another request for a second pass. Use exactly one Return Chat Response.
 
-**Chat History** emits the selected user/assistant messages, not a flattened prompt. Fan out History to multiple LLM Request nodes. Each node sends its System input first, then History, then its optional User and image inputs. Use **Post-history message** to append a user or system instruction after history; a connected Post input overrides its text. For a second pass, connect the first Reply to the second User input. Connect the final text to one **Return Chat Response**. Send and Retry run only that node's dependencies. Editor and Lite Run evaluate the whole graph and append any returned answer. The chat is local to this workflow ID and is not part of its JSON export.
+Enter sends, Shift+Enter inserts a line break. Edit, copy, filter or remove messages, or copy the full selected conversation. **Retry** uses the prefix before a reply and adds an alternative. Use the arrows to switch versions without losing later turns. Retry the last user message after a failed call. Declining the initial send confirmation keeps the draft. Send and Retry execute only the return branch. Run in Editor or Lite evaluates the whole workflow and appends any returned answer. Chat is stored separately per workflow ID.
 
-## Stable Horde
+## Portable data and privacy
 
-**Scene Illustrator** includes a bundled sample image, not a live API result. Edit its inputs, press **Run** and confirm to replace it. Try the **Krea 2 landscape** preset for an example with a negative prompt. Each node produces one image; route it to an LLM's Image port for a vision pass. Use the image menu beside Generation settings to view, copy, clear or save it.
+NodeWay keeps its application data relative to `nw.py`, regardless of your current directory. At startup it creates `workflows/`, `presets/`, `images/`, `exports/`, `wildcards/`, `chats/`, `logs/` and `config/`. These are ignored by Git. The working copy is recovered separately from library saves. JSON writes are atomic. Check **Logs** or the rotating `logs/nodeway.log` for errors. Logs record API status, not provider bodies or authorization headers.
 
-- **Anima Turbo** uses `Anima-Turbo-v1.1`. **Krea 2 Turbo** uses `Krea2-Turbo_fp8`. Defaults: 1024 x 1024, 8 steps, CFG 1, `er_sde`, `simple`, random seed, slow workers allowed and automatic downgrade enabled. These target the no-upfront-kudos limits; worker availability, costs and limits can change. They do not guarantee free priority or delivery.
-- **Generation settings** lets you change dimensions (multiples of 64), steps, guidance, seed, unsafe-word replacement, sharing with LAION, worker options and downgrading. The negative prompt is optional. Generation requests use the service's SFW settings. Anonymous requests use `0000000000`, have low priority and are always shared. Review the model licenses before using images commercially.
-- The app submits, polls, then retrieves the result via [AI Horde v2](https://aihorde.net/api/). Cancel stops queued work after the current network operation. A request already processed may still incur costs. Jobs time out after ten minutes.
+The LLM key is session-only. **The API URL and any entered Stable Horde key are stored as plain text in `config/settings.json`.** To avoid saving keys, leave the fields blank and set `NODEWAY_API_URL`, `NODEWAY_API_KEY` or `STABLE_HORDE_API_KEY` in the environment. Do not share your private data folders. HTTPS verifies certificates and does not follow redirects. Endpoints and API keys cannot be configured by workflow files.
 
-### API credentials
+Review imported graphs before running. API requests may cost money and send connected inputs to your provider or community workers. Do not send sensitive data. Exports can include input text, embedded images and cached Text Display results, including chat-derived text. Limits: 16 MiB per JSON file, about 9 MB per embedded image, two million characters per field, 300 nodes, 3,000 connections and 500 Combine rows. Large changes may require a smaller embedded image or a split workflow.
 
-Under **API settings** enter an HTTPS OpenAI-compatible base URL ending in e.g. `/v1` or a full `/chat/completions` URL and the corresponding bearer key. Only the custom format is supported. Old provider nodes keep their model ID but use this endpoint. The LLM key is session-only. **The URL and Stable Horde key are stored as plain text in `config/settings.json`** for portability. Protect this folder. To avoid saving keys, leave the relevant fields blank and set `NODEWAY_API_URL`, `NODEWAY_API_KEY` and/or `STABLE_HORDE_API_KEY` before launch. URLs and credentials never come from graphs. HTTPS uses certificate verification, no redirects and bounded responses. There is no local model integration.
+## Publish with GitHub Desktop
 
-Review imported graphs before pressing Run or sending a chat. Requests may cost money. Connected inputs go to the configured provider or community workers. Never submit sensitive material. Exports include inputs, embedded images and cached Text Display results, which may contain chat-derived content. The application log records errors and API status, not request/response bodies or authorization headers.
+1. Fully extract **NodeWay.zip** outside another Git repository. Select the **NodeWay** directory that contains `nw.py`, `nodeway/`, `README.md`, `.gitignore`, `.gitattributes` and the hidden `.git/` directory. Do not select the ZIP or its parent folder.
+2. For a new repository, use **File → Add Local Repository** in GitHub Desktop. Choose that directory, then **Publish repository**. The archive has one local commit on `main`, no remote and no hooks. A clean Changes tab is expected. Nothing has been published automatically.
+3. If you already made a blank remote, use **File → Clone Repository** in GitHub Desktop to clone it into a separate directory. Copy the extracted **source files and folders** into the clone, including `.gitignore` and `.gitattributes`, but **not** the archive’s `.git/`, `.venv/` or runtime folders. Review Changes, commit to `main`, then publish the branch or push origin. Keep the clone’s own `.git/` directory.
 
-## Portable data
+Alternatively, for an already-created **empty** remote, open the extracted repository in a terminal, run `git remote add origin https://github.com/OWNER/REPOSITORY.git` with your own names, then `git push -u origin main`. Do not force-push over existing files.
 
-All paths are relative to `nw.py`, independent of the working directory. The first launch creates `workflows/`, `presets/`, `images/`, `chats/`, `logs/` (rotating `nodeway.log`), and `config/` (settings, recovery snapshot and example-installation markers). JSON is UTF-8. The last working copy is restored automatically; **Save** explicitly updates your library. Writes are atomic. Keep a backup before deleting files. Deleting a workflow also removes its chat. Runtime folders are ignored by Git. Example sources live in `nodeway/examples.json` and `nodeway/valley.webp`.
+GitHub’s own source snapshots do not include `.git/`. If an extractor skipped dot folders, recover the full ZIP contents first. From the extracted folder, `git rev-parse --show-toplevel` should print that exact folder. If starting from a source snapshot instead, initialize a repository with `git init -b main`, `git add .` and `git commit -m "Initial NodeWay source"` before adding it to Desktop. Confirm that no private files are staged.
 
-Workflow format v1 uses `name`, `id`, `version`, `nodes` and `links`. Every link has `from`, `port`, `to` and `input`; a Combine input is a stable row ID, not an array position. Files are limited to 16 MiB, graphs to 300 nodes, individual text fields to 2 million characters, and embedded images to about 9 MB each. Use smaller images if a save is too large. Keep the Git-ignored runtime folders out of any source archive.
+## Tests
 
-## Test
-
-Run `python -m unittest discover -s tests -v` from the repository root with the environment active. Window tests use Qt offscreen and cover the graph, Lite, model picker, chat controls and cancellation. API tests mock HTTP and need no credentials.
+With the dependencies installed, run `python nw.py --check` for an offscreen first-launch smoke test. It creates and removes a temporary folder beside `nw.py` without touching your library. Run `python -m unittest discover -s tests -v` for the offline suite. HTTP calls are mocked; no API keys or credits are required.
 
 ## License
 
-The original NodeWay source is released under the [MIT License](LICENSE). This source archive does not bundle PyQt6 or Qt. PyQt6 is separately licensed under GPLv3 or a commercial Riverbank license. Qt has its own licenses. Check their terms before redistributing a combined application or binaries.
+NodeWay source is released under the [MIT License](LICENSE). The archive does not bundle PyQt6 or Qt. PyQt6 is separately available under the GPLv3 or a Riverbank commercial license. Qt and the other dependencies have their own terms. Review these before distributing combined applications or binaries.

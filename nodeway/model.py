@@ -7,21 +7,28 @@ import re
 from collections import deque
 from uuid import uuid4
 
+from .sizes import SIZES
+
 TITLES = {
     "text": "Text Input",
     "image": "Image Input",
     "combine": "Combine",
     "llm": "LLM Request",
     "xml": "XML Parser",
+    "size": "Size Pick",
     "anima": "Anima Turbo",
     "krea": "Krea 2 Turbo",
     "display": "Text Display",
+    "display_image": "Display Image",
+    "save_image": "Save Image",
     "history": "Chat History",
     "return": "Return Chat Response",
     "generate": "Image Generation",
 }
 HORDE_MODELS = {"anima": "Anima-Turbo-v1.1", "krea": "Krea2-Turbo_fp8"}
-IMAGE_KINDS = ("image", "generate", *HORDE_MODELS)
+IMAGE_VIEWS = ("display_image", "save_image")
+IMAGE_KINDS = ("image", "generate", *HORDE_MODELS, *IMAGE_VIEWS)
+RESIZE_DEFAULTS = {"resize": False, "resizeMode": "longest", "resizePixels": 1024, "resizeMP": 1.0}
 DEFAULT_GENERATION = {
     "width": 1024,
     "height": 1024,
@@ -63,9 +70,15 @@ def make_node(kind: str, x: int, y: int) -> dict:
         "label": TITLES[kind],
         "x": x,
         "y": y,
-        "lite": kind in ("text", "display", *IMAGE_KINDS),
+        "lite": kind in ("text", "display", "size", *IMAGE_KINDS),
     }
-    if kind == "combine":
+    if kind == "text":
+        node["dynamicPrompts"] = False
+    elif kind == "image":
+        node.update(RESIZE_DEFAULTS)
+    elif kind == "size":
+        node.update(width=1024, height=1024)
+    elif kind == "combine":
         node.update(entries=[entry(), entry()], separator="\n\n")
     elif kind == "llm":
         node.update(provider="Custom", model="gpt-4o-mini", maxTokens=1024)
@@ -97,6 +110,10 @@ def ports(node: dict, output: bool) -> list[str]:
             return ["reply", "thinking"]
         if k == "image":
             return ["image", "caption"]
+        if k == "size":
+            return ["width", "height"]
+        if k in IMAGE_VIEWS:
+            return []
         if k in IMAGE_KINDS:
             return ["image"]
         if k == "history":
@@ -109,8 +126,40 @@ def ports(node: dict, output: bool) -> list[str]:
     if k == "history":
         return ["post"]
     if k in HORDE_MODELS:
-        return ["text", "negative"]
-    return [] if k in ("text", "image") else ["text"]
+        return ["text", "negative", "width", "height"]
+    if k in IMAGE_VIEWS:
+        return ["image"]
+    return [] if k in ("text", "image", "size") else ["text"]
+
+
+def port_type(node: dict, port: str, output: bool) -> str:
+    """Use the node kind as well as the name (XML tags may be named 'image')."""
+    kind = node["kind"]
+    if output:
+        if kind == "size":
+            return "number"
+        if kind == "history":
+            return "history"
+        if kind in IMAGE_KINDS and port == "image":
+            return "image"
+    else:
+        if kind in HORDE_MODELS and port in ("width", "height"):
+            return "number"
+        if kind == "llm" and port == "history":
+            return "history"
+        if kind in IMAGE_VIEWS or (kind == "llm" and port == "image"):
+            return "image"
+    return "text"
+
+
+def size_links(doc, node):
+    """Resolve dimensions for the inspector without evaluating a paid branch."""
+    result = {}
+    for name in ("width", "height"):
+        link = incoming(doc, node, name)
+        if link:
+            result[name] = node_by_id(doc, link["from"])[link["port"]]
+    return result
 
 
 def order(doc: dict) -> list[dict]:
@@ -130,12 +179,10 @@ def order(doc: dict) -> list[dict]:
             or q not in ports(index[b], False)
         ):
             raise WorkflowError("This connection has a missing node or port.")
-        if (index[a]["kind"] == "history") != (index[b]["kind"] == "llm" and q == "history"):
-            raise WorkflowError("Connect Chat History to the History input of an LLM Request.")
-        if (index[a]["kind"] in IMAGE_KINDS and p == "image") != (
-            index[b]["kind"] == "llm" and q == "image"
-        ):
-            raise WorkflowError("Connect image outputs to a vision input and text to a text input.")
+        source_type = port_type(index[a], p, True)
+        target_type = port_type(index[b], q, False)
+        if source_type != target_type:
+            raise WorkflowError(f"Cannot connect a {source_type} output to a {target_type} input.")
         if (b, q) in used:
             raise WorkflowError("An input can have only one source.")
         used.add((b, q))
@@ -157,6 +204,8 @@ def order(doc: dict) -> list[dict]:
 
 def connect(doc: dict, source: str, port: str, target: str, name: str):
     links = [link for link in doc["links"] if (link["to"], link["input"]) != (target, name)]
+    if len(links) >= 3000:
+        raise WorkflowError("Maximum of 3,000 connections reached.")
     links.append({"from": source, "port": port, "to": target, "input": name})
     order({**doc, "links": links})
     doc["links"] = links
@@ -224,6 +273,8 @@ def validate(doc: dict) -> dict:
                         "postRole",
                         "postMessage",
                         "completionTokens",
+                        "dynamicPrompts",
+                        *RESIZE_DEFAULTS,
                         *DEFAULT_GENERATION,
                     }
                 )
@@ -236,8 +287,18 @@ def validate(doc: dict) -> dict:
                     check(math.isfinite(n[key]) and abs(n[key]) <= 100000)
             string(n["label"], 80, True)
             check(type(n["lite"]) is bool)
-            for key in ("collapsed", "firstLevel", "jsonMode"):
+            for key in ("collapsed", "firstLevel", "jsonMode", "dynamicPrompts", "resize"):
                 check(type(n.get(key, False)) is bool)
+            if n["kind"] == "image":
+                resize = {**RESIZE_DEFAULTS, **n}
+                check(resize["resizeMode"] in ("longest", "shortest", "megapixels"))
+                check(type(resize["resizePixels"]) is int and 1 <= resize["resizePixels"] <= 32768)
+                check(
+                    type(resize["resizeMP"]) in (int, float) and 0.01 <= resize["resizeMP"] <= 100
+                )
+            if n["kind"] == "size":
+                check(type(n["width"]) is int and type(n["height"]) is int)
+                check((n["width"], n["height"]) in SIZES)
             string(n.get("text", ""), 2_000_000)
             string(n.get("separator", ""), 10000)
             string(n.get("image", ""), 12_000_000)
@@ -253,6 +314,7 @@ def validate(doc: dict) -> dict:
                     )
                 )
                 check(re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", content))
+                check(len(content) % 4 == 0)
             if n["kind"] == "combine":
                 check(isinstance(n["entries"], list) and 1 <= len(n["entries"]) <= 500)
                 check(len(set(ports(n, False))) == len(n["entries"]))

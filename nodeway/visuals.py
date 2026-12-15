@@ -1,11 +1,14 @@
 """Small original SVG icons and a bevelled graphite Qt theme."""
 
 from functools import lru_cache
+from pathlib import Path
 
-from PyQt6.QtCore import QSize, Qt
+from PyQt6.QtCore import QDir, QSize, Qt
 from PyQt6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PyQt6.QtSvg import QSvgRenderer
 from PyQt6.QtWidgets import QLabel, QPushButton
+
+QDir.addSearchPath("nwicons", str(Path(__file__).resolve().with_name("icons")))
 
 ACCENT = "#ff964d"
 COLORS = {
@@ -20,8 +23,17 @@ COLORS = {
     "history": "#69e4cd",
     "return": "#ffa977",
     "xml": "#6edce9",
+    "size": "#abca75",
+    "display_image": "#73dbc5",
+    "save_image": "#ffbd69",
 }
 PATHS = {
+    "size": "M3 3H21V21H3ZM8 3V7M13 3V6M17 3V7M3 9H7M3 14H6M3 18H7",
+    "swap": "M3 8H21L16 3M21 16H3L8 21",
+    "display_image": "M2 12Q12 -4 22 12Q12 28 2 12ZM8 12a4 4 0 1 1 8 0a4 4 0 1 1 -8 0",
+    "save_image": "M4 20H20V15M4 20V15M12 3V15L7 10M12 15L17 10",
+    "search": "M16 16L21 21M18 10.5A7.5 7.5 0 1 1 3 10.5A7.5 7.5 0 1 1 18 10.5",
+    "help": "M9 9a3 3 0 1 1 4 3l-1 1v1M12 17h.2M22 12a10 10 0 1 1 -20 0a10 10 0 1 1 20 0",
     "text": "M4 7V4H20V7M12 4V20M8 20H16",
     "image": "M3 3H21V21H3ZM3 17L9 11L13 15L17 10L21 14M15 7h.5",
     "combine": "M4 5H7C12 5 10 12 16 12H21M4 19H7C12 19 10 12 16 12M17 8L21 12L17 16",
@@ -69,7 +81,10 @@ def pixmap(symbol, color="#dedede", size=18):
     if symbol == "brand":
         shapes = f'<path d="M4 19V5L20 19V5" stroke="{ACCENT}" stroke-width="3.5" fill="none"/>'
         for x, y in [(4, 19), (4, 5), (20, 19), (20, 5)]:
-            shapes += f'<rect x="{x - 3.2}" y="{y - 3.2}" rx="1.6" width="6.4" height="6.4" fill="{ACCENT}"/>'
+            shapes += (
+                f'<rect x="{x - 3.8}" y="{y - 3.8}" rx="2" width="7.6" height="7.6" fill="{ACCENT}"/>'
+                f'<rect x="{x - 1.5}" y="{y - 1.5}" width="3" height="3" rx=".5" fill="#242424"/>'
+            )
     else:
         path = PATHS[symbol]
         fill = color if symbol == "play" else "none"
@@ -113,7 +128,8 @@ def button(text="", symbol=None, callback=None, tip="", flat=False, color="#dede
     if tip:
         b.setToolTip(tip)
     b.setCursor(Qt.CursorShape.PointingHandCursor)
-    b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+    b.setAccessibleName(text.strip() or tip)
+    b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
     return b
 
 
@@ -126,11 +142,11 @@ def gradient(color):
 
     return (
         "background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 "
-        + tone(61, 0.19)
+        + tone(68, 0.25)
         + ",stop:1 "
-        + tone(38, 0.16)
+        + tone(39, 0.19)
         + ");border-top:2px solid "
-        + tone(71, 0.67)
+        + tone(73, 0.82)
         + ";border-bottom:1px solid #191919;border-top-left-radius:7px;border-top-right-radius:7px;"
     )
 
@@ -149,19 +165,23 @@ QFrame#top, QFrame#strip, QFrame#status { background:qlineargradient(x1:0,y1:0,x
 QFrame#top { background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #303030,stop:1 #222); }
 QFrame#status { background:#292929; }
 QFrame#divider { background:#151515; border-bottom:1px solid #404040; }
-QFrame#card, QFrame#liteCard { background:#323232; border:1px solid #505050; border-radius:8px; }
+QFrame#card, QFrame#liteCard { background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #393939,stop:1 #303030); border:1px solid #585858; border-bottom-color:#454545; border-radius:8px; }
+QLabel#eyebrow { color:#ffae75; font-size:12px; font-weight:600; }
+QLabel#subhead { color:#ddd; font-size:17px; font-weight:600; }
 QWidget#chatList { background:#1c1c1c; }
 QFrame#message { background:#2b2b2b; border:1px solid #424242; border-radius:6px; }
-QFrame#message[user="true"] { background:#34322f; border-color:#574638; }
+QFrame#message[user="true"] { background:#303030; border-color:#4b4b4b; border-left:3px solid #ec9458; }
+QFrame#message[user="false"] { border-left:3px solid #679fda; }
 QLabel#chatText { font-size:15px; color:#eee; }
 QLabel#speaker { font-size:14px; font-weight:600; color:#ff964d; }
 QPushButton, QComboBox { padding:6px 10px; color:#eee; background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #515151,stop:.55 #414141,stop:1 #393939); border:1px solid #191919; border-top-color:#656565; border-radius:5px; }
 QPushButton#square { padding:0; }
 QPushButton[flatStyle="true"] { padding:4px; background:transparent; border-color:transparent; }
 QPushButton#tab { font-size:14px; padding:8px 20px; border-radius:0; }
-QPushButton#tab:checked { color:#ffb578; background:#3a312b; border-bottom:3px solid #ff964d; }
+QPushButton#tab:checked { color:#ffb578; background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #393939,stop:1 #44362b); border-bottom:3px solid #ff964d; }
 QPushButton#palette { text-align:left; padding:3px 7px; }
 QPushButton:hover, QComboBox:hover { background:#515151; border-color:#777; }
+QPushButton:focus { border-color:#9b6947; }
 QPushButton:pressed { background:#272727; border:1px solid #121212; }
 QPushButton:disabled { color:#787878; }
 QPushButton#run { font-size:14px; font-weight:700; color:#291a0c; background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #ffb679,stop:1 #fb8538); border:1px solid #111; border-top-color:#ffce9e; padding:8px 22px; }
@@ -184,4 +204,21 @@ QMenu::item:selected { background:#68513f; }
 QMenu::separator { height:1px; margin:4px; background:#555; }
 QToolTip { color:white; background:#141414; padding:5px; border:1px solid #555; }
 QCheckBox { spacing:7px; }
+QCheckBox:checked { color:#ffb780; }
+QCheckBox::indicator { width:14px; height:14px; border:1px solid #111; border-bottom-color:#616161; border-radius:3px; background:#212121; }
+QCheckBox::indicator:hover { border-color:#eb994d; }
+QCheckBox::indicator:checked { image:url(nwicons:check.svg); border-top-color:#ffcb9b; border-bottom-color:#121212; background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #ffb679,stop:1 #fb8538); }
+QSpinBox, QDoubleSpinBox { padding:5px 21px 5px 7px; }
+QSpinBox::up-button, QDoubleSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::down-button { width:18px; background:#3b3b3b; border-left:1px solid #121212; }
+QSpinBox::up-button, QDoubleSpinBox::up-button { subcontrol-position:top right; border-top-right-radius:3px; border-bottom:1px solid #191919; }
+QSpinBox::down-button, QDoubleSpinBox::down-button { subcontrol-position:bottom right; border-bottom-right-radius:3px; }
+QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover, QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover { background:#575757; }
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow { image:url(nwicons:up.svg); width:10px; height:6px; }
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow { image:url(nwicons:down.svg); width:10px; height:6px; }
+QPushButton#run:disabled { background:#4f4f4f; color:#aaa; border-top-color:#666; }
+QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled { color:#999; }
+QComboBox QAbstractItemView { background:#333; color:#f5f5f5; selection-background-color:#85512e; }
+QScrollBar::handle:vertical:hover { background:#777; }
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background:none; }
+QLabel#ready { color:#acd38c; font-size:12px; }
 """

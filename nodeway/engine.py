@@ -1,4 +1,4 @@
-"""The deterministic workflow executor and optional remote chat-completion transport."""
+"""Single-pass workflow execution and optional remote chat-completion transport."""
 
 from __future__ import annotations
 
@@ -10,8 +10,19 @@ from xml.parsers.expat import ExpatError
 
 from .conversation import chat_branch
 from .horde import generate_image
-from .model import HORDE_MODELS, IMAGE_KINDS, WorkflowError, clean_tags, order, validate
+from .images import decode, input_value, save_images
+from .model import (
+    HORDE_MODELS,
+    IMAGE_KINDS,
+    IMAGE_VIEWS,
+    WorkflowError,
+    clean_tags,
+    order,
+    validate,
+)
+from .prompts import expand
 from .remote import api_base, authorization, exchange
+from .storage import ROOT
 
 log = logging.getLogger(__name__)
 LIMIT = 2_000_000
@@ -113,6 +124,7 @@ def execute(
     report=lambda node: None,
     request=completion,
     *,
+    root=ROOT,
     history=None,
     chat_only=False,
     generate=generate_image,
@@ -125,6 +137,7 @@ def execute(
     if sum(n["kind"] == "return" for n in graph["nodes"]) > 1:
         raise WorkflowError("Use only one Return Chat Response node per workflow.")
     results = {}
+    pending_images = {}
     links = {}
     for link in graph["links"]:
         links.setdefault(link["to"], []).append(link)
@@ -139,7 +152,10 @@ def execute(
         args = {link["input"]: results[link["from"]][link["port"]] for link in links.get(key, [])}
         try:
             if kind == "text":
-                out = {"text": node.get("text", "")}
+                template = node.get("text", "")
+                out = {"text": expand(template, root) if node.get("dynamicPrompts") else template}
+            elif kind == "size":
+                out = {"width": node["width"], "height": node["height"]}
             elif kind in HORDE_MODELS:
                 node["image"] = generate(
                     node, args, credentials or {}, cancel=cancel, progress=progress
@@ -148,7 +164,16 @@ def execute(
             elif kind in ("image", "generate"):
                 out = {"image": node.get("image", "")}
                 if kind == "image":
-                    out["caption"] = node.get("text", "")
+                    out = {"image": input_value(node), "caption": node.get("text", "")}
+            elif kind in IMAGE_VIEWS:
+                value = args.get("image")
+                if not value:
+                    raise WorkflowError("Connect a nonempty image output.")
+                if kind == "save_image":
+                    pending_images[key] = value
+                else:
+                    decode(value)  # Validate the preview without writing it to disk.
+                out = {"image": value}
             elif kind == "combine":
                 pieces = []
                 size = 0
@@ -178,12 +203,14 @@ def execute(
             else:
                 node["text"] = args.get("text", "")
                 out = {"text": node["text"]}
-            if kind not in IMAGE_KINDS and any(len(s) > LIMIT for s in out.values()):
+            if kind not in IMAGE_KINDS and any(
+                isinstance(v, str) and len(v) > LIMIT for v in out.values()
+            ):
                 raise WorkflowError("Text exceeds two million characters.")
             if kind == "history":
                 budget += sum(len(msg["content"]) for msg in messages)
             else:
-                budget += sum(map(len, out.values()))
+                budget += sum(len(v) for v in out.values() if isinstance(v, str))
             if budget > 64_000_000:
                 raise WorkflowError("Workflow output is too large.")
             results[key] = out
@@ -191,4 +218,15 @@ def execute(
             raise WorkflowError(f"{node['label']}: {exc}") from None
     if cancel and cancel.is_set():
         raise WorkflowError("Run cancelled.")
-    return validate(graph), results
+    validate(graph)
+    if pending_images:
+        try:
+            saved = save_images(root, pending_images)
+        except OSError:
+            raise WorkflowError(
+                "Cannot write to images/. Check permissions and free space."
+            ) from None
+        for key, name in saved.items():
+            results[key]["filename"] = name
+        log.info("Saved %d image(s) to images/", len(saved))
+    return graph, results

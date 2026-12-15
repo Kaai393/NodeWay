@@ -27,16 +27,18 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from . import dialogs
+from . import __version__, dialogs
 from .canvas import Canvas
 from .cards import WIDTHS, Lite, elide
 from .chat import Chat
 from .conversation import chat_branch, history
 from .engine import execute
 from .horde import ANONYMOUS, horde_key
+from .images import decode, input_value, save_images
 from .model import (
     HORDE_MODELS,
     IMAGE_KINDS,
+    IMAGE_VIEWS,
     SEPARATORS,
     TITLES,
     WorkflowError,
@@ -55,33 +57,42 @@ from .visuals import ACCENT, COLORS, button, icon, label, pixmap
 
 log = logging.getLogger(__name__)
 
-HELP = """NodeWay   ·   Desktop shortcuts
+HELP = f"""NodeWay {__version__}   ·   Desktop shortcuts
 
-Add a node with the palette, Add Node or a right-click on the canvas.
-Drag its title bar to move it. Drag the canvas to pan. Scroll to zoom.
-Connect the dots by dragging or clicking them in sequence. A single
-output can feed multiple inputs. Right-click a dot to disconnect it.
+Double-click the canvas to add a Text Input. Use Ctrl+K to find any
+node by name. Move a node by its header, drag empty space to pan,
+and scroll to zoom. Click or drag between compatible dots to connect.
+Right-click a dot to disconnect it. An output can have several wires.
 
-Click a Combine row to edit its position, prefix and postfix. Use
-Set output tags in XML Parser or run once to discover available tags.
-The node menu (···) lets you rename, duplicate, inspect results and
-choose which nodes to show in Lite. Open Chat Assistant for a chat
-workflow. Retry adds an alternate answer; the arrows switch replies.
+To compose text, connect a Text Input to a Text Display and press Run.
+Dynamic prompts samples choices such as {{red|blue}} once per input.
+Use __colors__ for a list in wildcards/colors.txt. Turn the option off
+for literal text. Use Combine to join several inputs; click a row to
+set its order, prefix and postfix. XML Parser can discover output tags.
 
-Ctrl+Enter    Run workflow                 Ctrl+S     Save
-Ctrl+O          Import JSON                    Ctrl+N    New workflow
-Ctrl+Z          Undo                                 Ctrl+Y    Redo
-F                  Fit graph                          Esc         Cancel connection
+Image Input can limit the long edge, short edge or total megapixels.
+Size Pick supplies width and height to either Stable Horde model.
+Display Image previews in memory. Save Image writes to images/ on Run.
+Use the image menu to view full-screen, copy or save manually.
 
-Enter an HTTPS OpenAI-compatible API URL in API settings. Use Request
-settings on an LLM node to fetch models or enter a model ID manually.
-The URL and Stable Horde key are stored locally. The LLM key is not.
-Run sends connected inputs to the selected APIs and may cost credits.
-Anonymous image requests are shared. Only run files you trust.
+Use a node’s menu to choose Available in Lite Mode. Chat can connect
+a model on demand. For manual wiring use Chat History → LLM Request
+→ Return Chat Response. Retry adds an alternative, not another turn.
 
-Save as preset stores a reusable copy. Right-click a library entry for
-export and removal. The last working copy is restored at startup.
-Workflows, presets, config, images and logs live beside nw.py."""
+Ctrl+Enter   Run workflow               Ctrl+S   Save
+Ctrl+O         Import JSON                  Ctrl+N   New workflow
+Ctrl+Z         Undo                               Ctrl+Y   Redo
+Ctrl+D         Duplicate selection      Ctrl+K   Find a node
+F                 Fit graph                         Esc       Cancel connection
+
+Set a hosted HTTPS chat completion URL in API settings. Only the URL
+and Stable Horde key are saved to config/settings.json. The LLM key
+is kept in memory. Connected inputs may go to paid APIs. Anonymous
+image requests are shared. Review imported workflows before running.
+
+Save as preset creates a reusable copy. Right-click a library entry to
+export or delete it. Export writes a separate JSON file to exports/.
+The most recent working copy is restored on startup."""
 
 
 class Worker(QThread):
@@ -94,6 +105,7 @@ class Worker(QThread):
         self.doc, self.credentials = doc, credentials
         self.messages, self.chat_only = messages, chat_only
         self.stop = Event()
+        self.root = parent.store.root
 
     def run(self):
         try:
@@ -101,6 +113,7 @@ class Worker(QThread):
                 self.doc,
                 self.credentials,
                 lambda n: self.progress.emit("Running " + n["label"] + "..."),
+                root=self.root,
                 chat_only=self.chat_only,
                 history=self.messages,
                 cancel=self.stop,
@@ -183,6 +196,8 @@ class Window(QMainWindow):
             ("Ctrl+Z", self.undo),
             ("Ctrl+Y", self.redo),
             ("Ctrl+Shift+Z", self.redo),
+            ("Ctrl+K", self.focus_palette),
+            ("Ctrl+F", self.find),
             ("F1", self.help),
         ]:
             QShortcut(QKeySequence(keys), self).activated.connect(action)
@@ -213,7 +228,7 @@ class Window(QMainWindow):
             row.addWidget(b)
         row.addStretch()
         row.addWidget(button("API settings", "tune", self.settings))
-        row.addWidget(button("Help", callback=self.help, flat=True))
+        row.addWidget(button("Help", "help", self.help, tip="Desktop shortcuts (F1)", flat=True))
         self.root.addWidget(top)
 
     def build_sidebar(self):
@@ -231,6 +246,7 @@ class Window(QMainWindow):
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search workflows…")
         self.search.setClearButtonEnabled(True)
+        self.search.addAction(icon("search", "#a2a2a2"), QLineEdit.ActionPosition.LeadingPosition)
         self.search.textChanged.connect(self.refresh_library)
         col.addWidget(self.search)
         self.list = QListWidget()
@@ -240,7 +256,7 @@ class Window(QMainWindow):
         self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self.library_menu)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        col.addWidget(self.list, 4)
+        col.addWidget(self.list, 2)
         filebar = QHBoxLayout()
         filebar.addWidget(button("Import", "import", self.import_file, "Import JSON (Ctrl+O)"))
         filebar.addWidget(button("Export", "export", self.export_file, "Export current workflow"))
@@ -251,6 +267,16 @@ class Window(QMainWindow):
         col.addWidget(divider)
         palette_title = label("Node Palette", name="title")
         col.addWidget(palette_title)
+        self.node_search = QLineEdit()
+        self.node_search.addAction(
+            icon("search", "#a2a2a2"), QLineEdit.ActionPosition.LeadingPosition
+        )
+        self.node_search.setPlaceholderText("Find a node…   Ctrl+K")
+        self.node_search.setClearButtonEnabled(True)
+        self.node_search.textChanged.connect(self.filter_nodes)
+        self.node_search.returnPressed.connect(self.add_first_match)
+        col.addWidget(self.node_search)
+        self.node_buttons = {}
         scroller = QScrollArea()
         scroller.setWidgetResizable(True)
         palette = QWidget()
@@ -260,8 +286,6 @@ class Window(QMainWindow):
         rows.setSpacing(2)
         rows.setContentsMargins(0, 0, 0, 0)
         for kind, name in TITLES.items():
-            if kind == "generate":  # Legacy manual preview stays available from Add Node.
-                continue
             b = button(
                 "  " + name,
                 kind,
@@ -272,12 +296,51 @@ class Window(QMainWindow):
             )
             b.setIconSize(QSize(19, 19))
             b.setObjectName("palette")
+            b.setMinimumHeight(30)
+            self.node_buttons[kind] = b
             rows.addWidget(b)
+        self.no_nodes = label("No matching nodes", name="hint")
+        self.no_nodes.hide()
+        rows.addWidget(self.no_nodes)
         rows.addStretch()
         scroller.setWidget(palette)
-        col.addWidget(scroller, 4)
-        self.palette_controls = (divider, palette_title, scroller)
+        col.addWidget(scroller, 6)
+        self.palette_controls = (divider, palette_title, self.node_search, scroller)
         return sidebar
+
+    def filter_nodes(self, text):
+        term = text.strip().casefold()
+        matched = False
+        for kind, btn in self.node_buttons.items():
+            show = term in (TITLES[kind] + " " + kind).casefold()
+            btn.setVisible(show)
+            matched |= show
+        self.no_nodes.setVisible(not matched)
+
+    def add_first_match(self):
+        for kind, btn in self.node_buttons.items():
+            if not btn.isHidden():
+                self.add_node(kind)
+                self.node_search.clear()
+                self.view.setFocus()
+                return
+
+    def focus_palette(self):
+        if not self.running:
+            self.switch(0)
+            self.sidebar.show()
+            self.node_search.setFocus()
+            self.node_search.selectAll()
+
+    def find(self):
+        if self.running:
+            return
+        if self.mode == 2:
+            self.chat.find()
+            return
+        self.sidebar.show()
+        self.search.setFocus()
+        self.search.selectAll()
 
     def toolbar(self):
         panel, row = bar("strip", 57)
@@ -320,19 +383,26 @@ class Window(QMainWindow):
         self.counts = label(name="muted")
         row.addWidget(self.counts)
         row.addSpacing(15)
+        self.zoom_controls = QWidget()
+        zoom = QHBoxLayout(self.zoom_controls)
+        zoom.setContentsMargins(0, 0, 0, 0)
+        zoom.setSpacing(4)
         self.zoom_label = label("100%", name="small")
-        self.zoom_label.setFixedWidth(42)
+        self.zoom_label.setFixedWidth(44)
         self.zoom_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        row.addWidget(
+        zoom.addWidget(
             button(symbol="minus", callback=lambda: self.view.zoom(0.9), tip="Zoom out", flat=True)
         )
-        row.addWidget(self.zoom_label)
-        row.addWidget(
+        zoom.addWidget(self.zoom_label)
+        zoom.addWidget(
             button(
                 symbol="plus", callback=lambda: self.view.zoom(1 / 0.9), tip="Zoom in", flat=True
             )
         )
-        row.addWidget(button(symbol="fit", callback=self.view.fit, tip="Fit canvas (F)", flat=True))
+        zoom.addWidget(
+            button(symbol="fit", callback=self.view.fit, tip="Fit canvas (F)", flat=True)
+        )
+        row.addWidget(self.zoom_controls)
         row.addWidget(button("Logs", "log", self.show_logs, flat=True))
         self.root.addWidget(panel)
 
@@ -352,6 +422,7 @@ class Window(QMainWindow):
         for widget in self.palette_controls:
             widget.setVisible(mode == 0)
         self.add_button.setVisible(mode == 0)
+        self.zoom_controls.setVisible(mode == 0)
         self.run_button.setVisible(mode != 2)
         self.undo_btn.setVisible(mode != 2)
         self.redo_btn.setVisible(mode != 2)
@@ -386,11 +457,16 @@ class Window(QMainWindow):
             self.notify("Cannot save settings. Check config/ permissions.", True)
 
     def show_logs(self):
-        text = (
-            self.store.log_path.read_text(encoding="utf-8")
-            if self.store.log_path.exists()
-            else "No events."
-        )
+        try:
+            path = self.store.log_path
+            text = (
+                path.read_text(encoding="utf-8", errors="replace")
+                if path.exists()
+                else "No events."
+            )
+        except OSError:
+            self.notify("Cannot read logs/nodeway.log.", True)
+            return
         dialogs.show_text(
             self, "NodeWay log · latest first", "\n".join(reversed(text.splitlines()[-1500:]))
         )
@@ -402,7 +478,9 @@ class Window(QMainWindow):
     @property
     def dirty(self):
         saved = self.store.library.get(self.doc["id"])
-        return not saved or saved[0] != self.doc
+        if saved:
+            return saved[0] != self.doc
+        return bool(self.doc["nodes"] or self.doc["name"] != "Untitled Workflow")
 
     def update_chrome(self):
         title = self.doc["name"] + ("  *" if self.dirty else "")
@@ -426,7 +504,7 @@ class Window(QMainWindow):
 
     def write_session(self):
         try:
-            save_json(self.store.session_path, self.doc)
+            save_json(self.store.session_path, validate(self.doc))
         except Exception:
             log.exception("Recovery save failed")
             self.notify("Cannot update recovery file. Check permissions and file size.", True)
@@ -475,7 +553,14 @@ class Window(QMainWindow):
                 target.pop(k, None)
             else:
                 target[k] = value
+        if "image" in values:
+            self.clear_previews(key)
         self.apply(doc, redraw, group)
+
+    def clear_previews(self, key):
+        for link in self.doc["links"]:
+            if link["from"] == key and link["port"] == "image":
+                self.results.pop(link["to"], None)
 
     def input_text(self, key, value):
         self.patch(key, {"text": value}, False, key)
@@ -483,6 +568,10 @@ class Window(QMainWindow):
     def refresh_library(self):
         self.list.clear()
         term = self.search.text().casefold()
+        if not term and not any(not p for _, p, _ in self.store.library.values()):
+            item = QListWidgetItem("No saved workflows")
+            item.setFlags(Qt.ItemFlag.NoItemFlags)
+            self.list.addItem(item)
         for preset in (False, True):
             if preset and not term:
                 arrow = "▾" if self.presets_open else "▸"
@@ -491,7 +580,9 @@ class Window(QMainWindow):
                 self.list.addItem(group)
                 if not self.presets_open:
                     continue
-            for key, (doc, is_preset, _) in self.store.library.items():
+            for key, (doc, is_preset, _) in sorted(
+                self.store.library.items(), key=lambda pair: pair[1][0]["name"].casefold()
+            ):
                 if is_preset != preset or term not in doc["name"].casefold():
                     continue
                 active = key == self.doc["id"]
@@ -506,6 +597,11 @@ class Window(QMainWindow):
                 self.list.addItem(item)
                 if active:
                     self.list.setCurrentItem(item)
+
+        if not self.list.count():
+            item = QListWidgetItem("No matches")
+            item.setFlags(Qt.ItemFlag.NoItemFlags)
+            self.list.addItem(item)
 
     def can_leave(self):
         if not self.dirty:
@@ -529,6 +625,7 @@ class Window(QMainWindow):
         self.redo_stack.clear()
         self.view.selected = None
         self.search.clear()
+        self.node_search.clear()
         self.refresh_library()
         self.switch(0)
         self.redraw()
@@ -574,7 +671,13 @@ class Window(QMainWindow):
             )
             == QMessageBox.StandardButton.Yes
         ):
-            self.store.remove(key)
+            try:
+                self.store.remove(key)
+            except (OSError, WorkflowError):
+                log.exception("Library removal failed")
+                self.notify("Cannot remove the file. Check folder permissions.", True)
+                self.refresh_library()
+                return
             if self.doc["id"] == key:
                 self.open_doc({**self.doc, "id": uid()})
             self.refresh_library()
@@ -600,7 +703,11 @@ class Window(QMainWindow):
         name = dialogs.ask(self, "New workflow", "Untitled Workflow")
         if name:
             doc = blank(name)
-            self.store.write(doc)
+            try:
+                self.store.write(doc)
+            except (OSError, WorkflowError):
+                self.notify("Could not create workflow. Check workflows/ permissions.", True)
+                return
             self.open_doc(doc)
 
     def rename(self):
@@ -641,7 +748,11 @@ class Window(QMainWindow):
             return
         if not filename:
             filename, _ = QFileDialog.getOpenFileName(
-                self, "Import workflow", str(self.store.root), "NodeWay JSON (*.json)"
+                self,
+                "Import workflow",
+                str(self.store.root),
+                "NodeWay JSON (*.json)",
+                options=QFileDialog.Option.ReadOnly,
             )
         if filename:
             try:
@@ -655,12 +766,22 @@ class Window(QMainWindow):
 
     def export_file(self, doc=None):
         doc = doc or self.doc
-        filename, _ = QFileDialog.getSaveFileName(
-            self, "Export workflow", "workflow.json", "NodeWay JSON (*.json)"
+        filename = dialogs.ask(
+            self,
+            "Export workflow",
+            doc["name"],
+            "File name",
+            100,
+            "Create a JSON copy in exports/ next to nw.py. Existing copies are kept.",
         )
         if filename:
-            save_json(Path(filename), validate(doc))
-            self.notify("Workflow exported")
+            try:
+                path = self.store.export(doc, filename)
+                self.notify("Exported to exports/" + path.name)
+            except WorkflowError as exc:
+                self.notify(str(exc), True)
+            except OSError:
+                self.notify("Cannot export the workflow. Check exports/ permissions.", True)
 
     def add_menu(self, point, scene_pos):
         menu = QMenu(self)
@@ -685,7 +806,10 @@ class Window(QMainWindow):
                 card.sceneBoundingRect().adjusted(-28, -28, 28, 28)
                 for card in self.view.cards.values()
             ]
-            side = -395 if kind in ("text", "image") else 395
+            height = (
+                490 if kind in ("image", *HORDE_MODELS) else (410 if kind in IMAGE_VIEWS else 344)
+            )
+            side = -395 if kind in ("text", "image", "size", "history") else 395
             offsets = [
                 (0, 0),
                 (side, 0),
@@ -697,14 +821,12 @@ class Window(QMainWindow):
             ]
             x, y = max((r.right() for r in occupied), default=cx) + 60, cy
             for dx, dy in offsets:
-                area = QRectF(cx + dx, cy + dy, WIDTHS[kind], 467 if kind in HORDE_MODELS else 344)
+                area = QRectF(cx + dx, cy + dy, WIDTHS[kind], height)
                 if not any(r.intersects(area) for r in occupied):
                     x, y = area.x(), area.y()
                     break
             visible = self.view.mapToScene(self.view.viewport().rect()).boundingRect()
-            self.fit_on_redraw = not visible.contains(
-                QRectF(x, y, WIDTHS[kind], 467 if kind in HORDE_MODELS else 344)
-            )
+            self.fit_on_redraw = not visible.contains(QRectF(x, y, WIDTHS[kind], height))
         node = make_node(kind, round(x), round(y))
         number = 2
         while any(n["label"] == node["label"] for n in self.doc["nodes"]):
@@ -731,15 +853,7 @@ class Window(QMainWindow):
         elif item == lite:
             self.patch(key, {"lite": not node["lite"]})
         elif item == duplicate:
-            other = {
-                **deepcopy(node),
-                "id": uid(),
-                "label": node["label"][:74] + " copy",
-                "x": node["x"] + 40,
-                "y": node["y"] + 50,
-            }
-            self.view.selected = other["id"]
-            self.apply({**self.doc, "nodes": self.doc["nodes"] + [other]})
+            self.duplicate_node(key)
         elif item == view:
             dialogs.show_text(
                 self, node["label"], "\n\n".join(f"{p}: {v}" for p, v in self.results[key].items())
@@ -747,12 +861,31 @@ class Window(QMainWindow):
         elif item == delete:
             self.delete_node(key)
 
+    def duplicate_node(self, key):
+        if len(self.doc["nodes"]) >= 300:
+            self.notify("Maximum of 300 nodes reached.", True)
+            return
+        node = node_by_id(self.doc, key)
+        if not node:
+            return
+        other = {
+            **deepcopy(node),
+            "id": uid(),
+            "label": node["label"][:74] + " copy",
+            "x": node["x"] + 40,
+            "y": node["y"] + 50,
+        }
+        self.view.selected = other["id"]
+        self.apply({**self.doc, "nodes": self.doc["nodes"] + [other]})
+
     def rename_node(self, key):
         name = dialogs.ask(self, "Edit node label", node_by_id(self.doc, key)["label"], "Label")
         if name:
             self.patch(key, {"label": name})
 
     def delete_node(self, key):
+        self.clear_previews(key)
+        self.results.pop(key, None)
         self.apply(
             {
                 **self.doc,
@@ -767,12 +900,19 @@ class Window(QMainWindow):
         doc = deepcopy(self.doc)
         try:
             connect(doc, a, p, b, q)
+            if q == "image":
+                self.results.pop(b, None)
             self.apply(doc)
             self.notify("Connected")
         except WorkflowError as exc:
             self.notify(str(exc), True)
 
     def disconnect(self, key, output, port):
+        if port == "image":
+            if output:
+                self.clear_previews(key)
+            else:
+                self.results.pop(key, None)
         a, b = ("from", "port") if output else ("to", "input")
         self.apply(
             {
@@ -859,35 +999,67 @@ class Window(QMainWindow):
 
     def load_image(self, key, pasted=False):
         try:
-            data = dialogs.image_data(self, pasted)
+            data = dialogs.image_data(self, pasted, node_by_id(self.doc, key))
             if data:
                 self.patch(key, {"image": data})
         except WorkflowError as exc:
             self.notify(str(exc), True)
 
+    def image_value(self, key):
+        node = node_by_id(self.doc, key)
+        if node["kind"] == "image":
+            return input_value(node)
+        if node["kind"] in IMAGE_VIEWS:
+            return self.results.get(key, {}).get("image", "")
+        return node.get("image", "")
+
+    def preview_image(self, key):
+        try:
+            pix = dialogs.image_pixmap(self.image_value(key))
+            if pix.isNull():
+                raise WorkflowError("There is no readable preview yet.")
+            dialogs.fullscreen(self, pix)
+        except WorkflowError as exc:
+            self.notify(str(exc), True)
+
+    def copy_image(self, key):
+        try:
+            QApplication.clipboard().setImage(decode(self.image_value(key)))
+            self.notify("Image copied")
+        except WorkflowError as exc:
+            self.notify(str(exc), True)
+
+    def save_image(self, key):
+        try:
+            saved = save_images(self.store.root, {key: self.image_value(key)})
+            self.notify("Saved to images/" + saved[key])
+        except WorkflowError as exc:
+            self.notify(str(exc), True)
+        except OSError:
+            self.notify("Could not save the image. Check images/ permissions.", True)
+
     def image_actions(self, key):
-        pix = dialogs.image_pixmap(node_by_id(self.doc, key)["image"])
         menu = QMenu(self)
         full = menu.addAction("Full screen")
         copy = menu.addAction("Copy image")
         save = menu.addAction("Save to ./images")
-        remove = menu.addAction("Clear image")
+        output = node_by_id(self.doc, key)["kind"] in IMAGE_VIEWS
+        remove = menu.addAction("Clear preview" if output else "Clear image")
         selection = menu.exec(QCursor.pos())
         if selection == full:
-            dialogs.fullscreen(self, pix)
+            self.preview_image(key)
         elif selection == copy:
-            QApplication.clipboard().setPixmap(pix)
-            self.notify("Image copied")
+            self.copy_image(key)
         elif selection == save:
-            path = self.store.root / "images" / (uid() + ".png")
-            if pix.save(str(path), "PNG"):
-                self.notify("Saved to images/" + path.name)
-            else:
-                self.notify("Could not save the image.", True)
+            self.save_image(key)
         elif selection == remove:
-            self.patch(key, {"image": None})
+            if output:
+                self.results.pop(key, None)
+                self.refresh_timer.start(0)
+            else:
+                self.patch(key, {"image": None})
 
-    def run(self, chat_only=False, retry=None):
+    def run(self, chat_only=False, retry=None, user_message=None):
         if self.running:
             return
         if self.mode == 2 and not chat_only:
@@ -927,6 +1099,8 @@ class Window(QMainWindow):
             if QMessageBox.question(self, "Send to API", text) != QMessageBox.StandardButton.Yes:
                 return
             self.chat.approved = chat_only
+        if user_message is not None and not self.chat.accept_user(user_message):
+            return
         self.running = True
         self.retry = retry
         self.toggle_run_state(True)
@@ -951,8 +1125,13 @@ class Window(QMainWindow):
         QMessageBox.warning(self, "Workflow stopped", message)
 
     def finished_run(self, doc, values):
-        self.results = values
+        if self.worker.chat_only:
+            self.results.update(values)
+        else:
+            self.results = values
+        approved = self.chat.approved
         self.apply(doc)
+        self.chat.approved = approved
         for node in doc["nodes"]:
             if node["kind"] == "return" and not self.chat.receive(
                 values[node["id"]]["text"], self.retry
@@ -961,7 +1140,9 @@ class Window(QMainWindow):
                 return
         self.refresh_timer.start(0)
         duration = (time.monotonic() - self.start_time) * 1000
-        self.notify(f"Completed in {duration:.0f} ms")
+        saved = sum(n["kind"] == "save_image" and n["id"] in values for n in doc["nodes"])
+        summary = f"  ·  {saved} saved to images/" if saved else ""
+        self.notify(f"Completed in {duration:.0f} ms" + summary)
         log.info("Run completed in %.0f ms", duration)
 
     def unlock(self):
@@ -978,6 +1159,7 @@ class Window(QMainWindow):
             self.tabs[0].parentWidget(),
         ):
             widget.setEnabled(not running)
+        self.chat.set_busy(running)
         self.stop_button.setVisible(running)
         self.stop_button.setEnabled(running)
 

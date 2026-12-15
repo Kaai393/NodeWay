@@ -16,29 +16,36 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .controls import ResizeControl, SizeControl, dynamic_toggle
 from .dialogs import image_pixmap
 from .model import (
     DEFAULT_GENERATION,
     HORDE_MODELS,
     IMAGE_KINDS,
+    IMAGE_VIEWS,
     SEPARATORS,
     TITLES,
     incoming,
     node_by_id,
     ports,
+    size_links,
 )
+from .sizes import horde_pixels
 from .visuals import COLORS, button, gradient, label, pixmap
 
 WIDTHS = {
-    "text": 296,
-    "image": 296,
+    "text": 306,
+    "image": 326,
+    "size": 346,
+    "display_image": 326,
+    "save_image": 326,
     "combine": 270,
     "llm": 306,
     "xml": 288,
     "display": 310,
     "generate": 296,
-    "anima": 314,
-    "krea": 314,
+    "anima": 326,
+    "krea": 326,
     "history": 296,
     "return": 320,
 }
@@ -49,9 +56,11 @@ def elide(widget, text, width):
 
 
 def thumbnail(target, content, width, height):
+    dimensions = None
     if content:
         photo = image_pixmap(content)
         if not photo.isNull():
+            dimensions = photo.width(), photo.height()
             target.setPixmap(
                 photo.scaled(
                     width,
@@ -62,6 +71,11 @@ def thumbnail(target, content, width, height):
             )
     target.setAlignment(Qt.AlignmentFlag.AlignCenter)
     target.setStyleSheet("background:#202020; border-radius:5px; color:#bbb;")
+    if dimensions:
+        target.setToolTip(f"{dimensions[0]} × {dimensions[1]} pixels")
+    elif content:
+        target.setText("Unreadable image")
+    return dimensions
 
 
 class Card(QFrame):
@@ -118,6 +132,13 @@ class Card(QFrame):
             height = self.chat_card()
         elif self.kind == "xml":
             height = self.xml_card()
+        elif self.kind == "size":
+            SizeControl(app, node, self).setGeometry(16, 58, self.w - 32, 67)
+            self.port(True, "width", 153, f"Width    {node['width']}")
+            self.port(True, "height", 184, f"Height    {node['height']}")
+            height = 207
+        elif self.kind in IMAGE_VIEWS:
+            height = self.output_card()
         elif self.kind in HORDE_MODELS:
             height = self.generation_card()
         elif self.kind == "history":
@@ -182,15 +203,17 @@ class Card(QFrame):
         field.setReadOnly(not source)
         field.setGeometry(14, 90, self.w - 28, 106 if source else 196)
         if source:
-            count = self.caption(str(len(field.toPlainText())) + " characters", 213)
+            check = dynamic_toggle(self.app, self.n, self)
+            check.setGeometry(16, 204, 166, 26)
+            count = self.caption(f"{len(field.toPlainText()):,} chars", 217, True, width=113)
 
             def change():
                 value = field.toPlainText()
-                count.setText(str(len(value)) + " characters")
+                count.setText(f"{len(value):,} chars")
                 self.app.input_text(self.key, value)
 
             field.textChanged.connect(change)
-            return 232
+            return 243
         self.caption(str(len(field.toPlainText().split())) + " words", 315)
         self.action(
             self.w - 101, 315, 86, "Copy", lambda: self.app.copy(field.toPlainText()), "copy"
@@ -291,16 +314,21 @@ class Card(QFrame):
         self.port(False, "text", 69, "Prompt")
         self.port(True, "image", 69, "Image")
         self.port(False, "negative", 102, "Negative prompt (optional)")
+        wired = size_links(self.app.doc, self.n)
+        for key, y in (("width", 132), ("height", 162)):
+            value = cfg[key] = horde_pixels(wired.get(key, cfg[key]))
+            suffix = f"{value} px" + ("  ·  wired" if key in wired else "")
+            self.port(False, key, y, f"{key.title()}   {suffix}")
         holder = label("Run to generate an image", self)
-        holder.setGeometry(16, 125, self.w - 32, 248)
-        thumbnail(holder, self.n.get("image"), self.w - 34, 246)
+        holder.setGeometry(16, 185, self.w - 32, 210)
+        thumbnail(holder, self.n.get("image"), self.w - 34, 208)
         self.caption(
             f"{cfg['width']} x {cfg['height']}    /    {cfg['steps']} steps    /    CFG {cfg['cfg']:g}",
-            395,
+            417,
         )
         self.action(
             16,
-            436,
+            459,
             self.w - 86,
             "Generation settings",
             lambda: self.app.generation_options(self.key),
@@ -308,7 +336,7 @@ class Card(QFrame):
         )
         more = self.action(
             self.w - 54,
-            436,
+            459,
             38,
             "",
             lambda: self.app.image_actions(self.key),
@@ -316,43 +344,79 @@ class Card(QFrame):
             tip="Full screen, copy or save image",
         )
         more.setEnabled(bool(self.n.get("image")))
-        return 467
+        return 490
+
+    def output_card(self):
+        saving = self.kind == "save_image"
+        self.port(False, "image", 68, "Image")
+        result = self.app.results.get(self.key, {})
+        value = result.get("image")
+        holder = label("Connect an image and run", self)
+        holder.setGeometry(16, 90, self.w - 32, 226)
+        thumbnail(holder, value, self.w - 34, 224)
+        note = "Run saves a PNG in images/" if saving else "Preview only · No automatic save"
+        if result.get("filename"):
+            note = "images/" + result["filename"]
+        self.caption(note, 338).setToolTip(note)
+        actions = [
+            (16, 155, "Full screen", self.app.preview_image, "fit"),
+            (180, 91, "Copy", self.app.copy_image, "copy"),
+        ]
+        for x, width, title, call, symbol in actions:
+            self.action(x, 375, width, title, lambda fn=call: fn(self.key), symbol).setEnabled(
+                bool(value)
+            )
+        self.action(
+            self.w - 47,
+            375,
+            31,
+            "",
+            lambda: self.app.image_actions(self.key),
+            "dots",
+            tip="Image actions",
+        ).setEnabled(bool(value))
+        return 406
 
     def image_card(self):
         generated = self.kind == "generate"
         self.port(True, "image", 69, "Image")
         if generated:
             self.port(False, "text", 69, "Prompt")
-        holder = label("Load preview" if generated else "Choose or paste an image", self)
-        holder.setGeometry(16, 93, self.w - 32, 130)
-        thumbnail(holder, self.n.get("image"), self.w - 34, 128)
+        holder = label("Manual preview only" if generated else "Choose or paste an image", self)
+        holder.setGeometry(16, 93, self.w - 32, 144)
+        dims = thumbnail(holder, self.n.get("image"), self.w - 34, 142)
         self.action(
             16,
-            253,
-            112,
-            "Load preview" if generated else "Choose",
+            266,
+            self.w - 165,
+            "Load preview" if generated else "Choose file",
             lambda: self.app.load_image(self.key),
+            "folder",
         )
-        self.action(137, 253, 84, "Paste", lambda: self.app.load_image(self.key, True))
+        self.action(
+            self.w - 141, 266, 86, "Paste", lambda: self.app.load_image(self.key, True), "copy"
+        )
         more = self.action(
-            self.w - 49,
-            253,
+            self.w - 47,
+            266,
             31,
             "",
             lambda: self.app.image_actions(self.key),
             "dots",
-            tip="Image actions",
+            tip="Preview, copy or save the output",
         )
         more.setEnabled(bool(self.n.get("image")))
-        if not generated:
-            self.port(True, "caption", 292, "Caption")
-            field = QPlainTextEdit(self)
-            field.setPlaceholderText("Optional text caption…")
-            field.setGeometry(16, 311, self.w - 32, 74)
-            field.setPlainText(self.n.get("text", ""))
-            field.textChanged.connect(lambda: self.app.input_text(self.key, field.toPlainText()))
-            return 400
-        return 282
+        if generated:
+            return 298
+        resize = ResizeControl(self.app, self.n, dims, self)
+        resize.setGeometry(16, 297, self.w - 32, 65)
+        self.port(True, "caption", 383, "Caption")
+        field = QPlainTextEdit(self)
+        field.setPlaceholderText("Optional text caption…")
+        field.setGeometry(16, 402, self.w - 32, 70)
+        field.setPlainText(self.n.get("text", ""))
+        field.textChanged.connect(lambda: self.app.input_text(self.key, field.toPlainText()))
+        return 488
 
 
 class Lite(QScrollArea):
@@ -364,11 +428,12 @@ class Lite(QScrollArea):
         self.setWidgetResizable(True)
 
     def rebuild(self):
+        position = self.verticalScrollBar().value()
         body = QWidget()
         body.setObjectName("lite")
         layout = QVBoxLayout(body)
-        layout.setContentsMargins(42, 30, 42, 30)
-        layout.setSpacing(20)
+        layout.setContentsMargins(26, 18, 26, 18)
+        layout.setSpacing(14)
         layout.addWidget(label(self.app.doc["name"], name="title"))
         marked = [n for n in self.app.doc["nodes"] if n["lite"]]
         if not marked:
@@ -385,16 +450,41 @@ class Lite(QScrollArea):
             ico = label()
             ico.setPixmap(pixmap(kind, COLORS[kind], 20))
             bar.addWidget(ico)
-            bar.addWidget(label(node["label"], name="title"))
+            title = label(elide(self, node["label"], max(150, self.width() - 550)), name="title")
+            title.setToolTip(node["label"])
+            bar.addWidget(title)
             bar.addStretch()
-            bar.addWidget(label(TITLES[kind], name="hint"))
+            if node["label"] != TITLES[kind]:
+                bar.addWidget(label(TITLES[kind], name="hint"))
             wrap.addLayout(bar)
-            if kind in IMAGE_KINDS:
+            if kind == "size":
+                control = SizeControl(self.app, node)
+                control.setMaximumWidth(425)
+                wrap.addWidget(control)
+            elif kind in IMAGE_KINDS:
                 pic = label("Run to generate an image" if kind in HORDE_MODELS else "Image preview")
                 pic.setFixedHeight(200)
-                thumbnail(pic, node.get("image"), 420, 196)
+                value = (
+                    self.app.results.get(key, {}).get("image")
+                    if kind in IMAGE_VIEWS
+                    else node.get("image")
+                )
+                dims = thumbnail(pic, value, 420, 196)
                 wrap.addWidget(pic)
-                if kind in HORDE_MODELS:
+                if kind in IMAGE_VIEWS:
+                    if value:
+                        bar.addWidget(
+                            button("Full screen", "fit", lambda k=key: self.app.preview_image(k))
+                        )
+                    if kind == "save_image":
+                        name = self.app.results.get(key, {}).get("filename", "")
+                        wrap.addWidget(
+                            label(
+                                "images/" + name if name else "Run saves a PNG to images/",
+                                name="hint",
+                            )
+                        )
+                elif kind in HORDE_MODELS:
                     bar.addWidget(
                         button("Settings", "tune", lambda k=key: self.app.generation_options(k))
                     )
@@ -404,6 +494,9 @@ class Lite(QScrollArea):
                         button("Paste", callback=lambda k=key: self.app.load_image(k, True))
                     )
                 if kind == "image":
+                    resize = ResizeControl(self.app, node, dims)
+                    resize.setMaximumWidth(425)
+                    wrap.addWidget(resize)
                     caption = QPlainTextEdit()
                     caption.setPlainText(node.get("text", ""))
                     caption.setPlaceholderText("Optional text caption…")
@@ -412,7 +505,7 @@ class Lite(QScrollArea):
                         lambda k=key, f=caption: self.app.input_text(k, f.toPlainText())
                     )
                     wrap.addWidget(caption)
-                if node.get("image"):
+                if value:
                     bar.addWidget(
                         button(symbol="dots", callback=lambda k=key: self.app.image_actions(k))
                     )
@@ -425,10 +518,11 @@ class Lite(QScrollArea):
                 field.setPlainText(value)
                 field.setReadOnly(kind != "text")
                 field.setPlaceholderText("Enter text…" if kind == "text" else "Run to see output…")
-                field.setMinimumHeight(135 if kind == "text" else 185)
+                field.setMinimumHeight(104 if kind == "text" else 146)
                 field.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
                 wrap.addWidget(field)
                 if kind == "text":
+                    bar.addWidget(dynamic_toggle(self.app, node))
                     field.textChanged.connect(
                         lambda k=key, f=field: self.app.input_text(k, f.toPlainText())
                     )
@@ -439,3 +533,4 @@ class Lite(QScrollArea):
             layout.addWidget(panel)
         layout.addStretch(1)
         self.setWidget(body)
+        self.verticalScrollBar().setValue(position)

@@ -1,8 +1,6 @@
 import base64
 import json
-import tempfile
 import unittest
-from pathlib import Path
 from threading import Event
 from unittest.mock import Mock, patch
 
@@ -11,18 +9,17 @@ from nodeway.engine import execute, payload
 from nodeway.horde import ANONYMOUS, generate_image, generation_payload, read_image
 from nodeway.model import WorkflowError, connect, make_node, node_by_id, validate
 from nodeway.remote import api_base, fetch_models
-from nodeway.storage import Store
+from tests.helpers import chat_test_inputs, isolated, request_test_inputs
 
 
 class Requests(unittest.TestCase):
     def setUp(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.store = Store(Path(folder.name))
-        self.store.load()
-        self.chat = self.store.library["chat"][0]
-        self.sample = self.store.library["illustrate"][0]
-        self.image = node_by_id(self.sample, "art")["image"]
+        self.store = isolated(self)
+        self.chat = chat_test_inputs()
+        self.store.write(self.chat)
+        self.sample = request_test_inputs()
+        # Only the transport is under test. Image processing has separate pixel tests.
+        self.image = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n").decode()
 
     def test_private_settings_and_transcript(self):
         self.store.save_settings(

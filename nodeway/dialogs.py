@@ -2,21 +2,17 @@
 
 from __future__ import annotations
 
-import base64
 import logging
 import os
 
 from PyQt6.QtCore import (
-    QBuffer,
-    QByteArray,
-    QIODevice,
     QObject,
     QRunnable,
     Qt,
     QThreadPool,
     pyqtSignal,
 )
-from PyQt6.QtGui import QImage, QPixmap
+from PyQt6.QtGui import QImageReader, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -28,6 +24,7 @@ from PyQt6.QtWidgets import (
     QFormLayout,
     QHBoxLayout,
     QLineEdit,
+    QMessageBox,
     QPlainTextEdit,
     QSpinBox,
     QVBoxLayout,
@@ -35,8 +32,10 @@ from PyQt6.QtWidgets import (
 )
 
 from .horde import ANONYMOUS, horde_key
-from .model import DEFAULT_GENERATION, HORDE_MODELS, TITLES, WorkflowError
+from .images import decode, encode, fit_image
+from .model import DEFAULT_GENERATION, HORDE_MODELS, TITLES, WorkflowError, size_links
 from .remote import fetch_models
+from .sizes import horde_pixels
 from .visuals import button, label
 
 log = logging.getLogger(__name__)
@@ -260,6 +259,9 @@ def generation_settings(owner, node):
     )
     defaults = DEFAULT_GENERATION
     cfg = {**defaults, **node}
+    wired = size_links(owner.doc, node)
+    form.fields.setSpacing(8)
+    form.body.setSpacing(10)
     fields = {}
     for key, title, lo, hi, step in [
         ("width", "Width", 64, 3072, 64),
@@ -271,6 +273,10 @@ def generation_settings(owner, node):
         control.setRange(lo, hi)
         control.setSingleStep(step)
         control.setValue(cfg[key])
+        if key in wired:
+            control.setValue(horde_pixels(wired[key]))
+            control.setEnabled(False)
+            title += " (wired)"
         form.fields.addRow(title, control)
         fields[key] = control
     seed = form.line("Seed", cfg["seed"], 128)
@@ -294,7 +300,8 @@ def generation_settings(owner, node):
     def reset():
         seed.clear()
         for key, box in fields.items():
-            box.setValue(defaults[key])
+            if key not in wired:
+                box.setValue(defaults[key])
         for key, toggle in options.items():
             toggle.setChecked(defaults[key])
 
@@ -304,7 +311,7 @@ def generation_settings(owner, node):
         result.update({k: v.isChecked() for k, v in options.items()})
         result["seed"] = seed.text().strip()
         for key in ("width", "height"):
-            result[key] = round(result[key] / 64) * 64
+            result[key] = cfg[key] if key in wired else horde_pixels(result[key])
         return result
 
 
@@ -362,32 +369,54 @@ def row_settings(owner, row, name, index, count):
         )
 
 
-def image_data(owner, clipboard=False):
+def image_data(owner, clipboard=False, node=None):
     if clipboard:
         image = QApplication.clipboard().image()
     else:
+        path = str(owner.store.root) if hasattr(owner, "store") else ""
         filename, _ = QFileDialog.getOpenFileName(
-            owner, "Choose an image", "", "Images (*.png *.jpg *.jpeg *.gif *.webp *.bmp)"
+            owner,
+            "Choose an image",
+            path,
+            "Images (*.png *.jpg *.jpeg *.gif *.webp *.bmp)",
+            options=QFileDialog.Option.ReadOnly,
         )
         if not filename:
             return None
-        image = QImage(filename)
+        reader = QImageReader(filename)
+        reader.setAutoTransform(True)
+        image = reader.read()
     if image.isNull():
         raise WorkflowError("No readable image was found.")
-    buf = QByteArray()
-    stream = QBuffer(buf)
-    stream.open(QIODevice.OpenModeFlag.WriteOnly)
-    if not image.save(stream, "PNG") or len(buf) > 9_000_000:
-        raise WorkflowError("Choose a smaller image (up to 9 MB as PNG).")
-    stream.close()
-    return "data:image/png;base64," + bytes(buf.toBase64()).decode("ascii")
+    try:
+        return encode(image)
+    except WorkflowError:
+        if not node or node["kind"] != "image" or not node.get("resize"):
+            raise
+        # An oversized clipboard bitmap can still be used without writing a sidecar.
+        scaled = fit_image(image, node)
+        if scaled is image:
+            raise
+        data = encode(scaled)
+        question = (
+            f"The source is too large to embed. Keep only a {scaled.width()} × {scaled.height()} "
+            "copy in this workflow? The original file will not change."
+        )
+        if (
+            QMessageBox.question(owner, "Embed smaller copy", question)
+            == QMessageBox.StandardButton.Yes
+        ):
+            return data
+        return None
 
 
 def image_pixmap(data):
-    pix = QPixmap()
     if data:
-        pix.loadFromData(base64.b64decode(data.split(",", 1)[1]))
-    return pix
+        try:
+            return QPixmap.fromImage(decode(data))
+        except WorkflowError:
+            log.warning("Cannot decode image preview")
+    return QPixmap()
 
 
 def fullscreen(owner, pix):
