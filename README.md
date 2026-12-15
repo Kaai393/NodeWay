@@ -1,10 +1,10 @@
-# NodeWay 1.2.0
+# NodeWay 1.3.0
 
 A portable, node-based text editor and LLM client for **Python 3.10 and PyQt6**. Compose a document, extract XML, sample a prompt or resize an image offline. Connect an OpenAI-compatible HTTPS endpoint or Stable Horde when you want generation. There are no local model backends.
 
 ![NodeWay Editor with a small text workflow](docs/editor.png)
 
-The screenshot shows a working session. **First launch is empty.** No example workflows or presets are shipped or installed. Existing user files are not deleted. This release continues [NodeWay 1.1.1](https://github.com/LeiLeiMio393/NodeWay) and reads version 1 workflow JSON.
+The screenshot shows a working session. **First launch is empty.** No example workflows or presets are shipped or installed. Existing user files are not deleted. This release continues [NodeWay 1.2.0](https://github.com/LeiLeiMio393/NodeWay/tree/74d4055b45941d1935542b02cd6fd337daf1cf57) and reads version 1 workflow JSON. See [changes](CHANGELOG.md).
 
 ## Install and run
 
@@ -44,6 +44,39 @@ Drag a header to move a node, drag blank space to pan, and scroll to zoom. **F**
 Mark **Available in Lite Mode** in a node’s menu to include it in **Lite**. The editor and form share inputs, settings, outputs and the Run action. No separate copy of the graph is created.
 
 Use **Ctrl+N** for a new workflow, **Ctrl+O** for JSON import, **Ctrl+D** to duplicate a selected node, **Ctrl+Z** and **Ctrl+Y** for undo and redo. **Ctrl+F** searches the library or Chat. **F1** opens help. Right-click a library item to export or delete it. Deleting a saved workflow also deletes its chat. Import assigns a fresh ID. Export creates a separate JSON file under `exports/`; existing copies are never overwritten.
+
+## Workflow Library and navigation
+
+The library shows two independent trees: **Workflows** and **Presets**. Existing top-level JSON files are still recognized. Nothing is migrated or moved on launch.
+
+- Select a folder and click the folder-plus button or press **Ctrl+Shift+N**. Enter a single folder name, not a path. Create subfolders up to 12 levels deep. Right-click a folder to rename it or remove it when empty. The two library roots cannot be removed.
+- Click **+** or press **Ctrl+N** for a new workflow. If you have subfolders, choose the destination in the dialog. **Save as** and **Save as preset** offer the same choice. **Ctrl+S** keeps existing files in their original folder. A first save goes into the selected workflow folder, or the root if none is selected.
+- Drag a saved file onto a folder, or right-click it and select **Move to folder**. Moves stay within their own tree. The workflow ID and conversation stay with the workflow. Use **F2** in the tree to rename an item. File names on disk use stable IDs, not display titles.
+- **Ctrl+F** searches names and paths across both trees, including closed folders. Press Enter to open a result. **Alt+Left** and **Alt+Right**, or the toolbar arrows, revisit saved workflows during this session. You can save, discard or cancel when leaving a changed graph. **F5** rescans the library while keeping the current working copy.
+- Store folders directly in `workflows/` and `presets/`. Use portable names without path separators, leading or trailing dots, or reserved device names. Links are not followed. Avoid copying JSON under a second name inside the tree: import it with **Ctrl+O** to give it a new ID instead.
+
+At **800 × 600**, the shorter toolbar and icon-only Add button leave more space for the canvas. Hide the library using the panel button, press **F** to fit, or use **Lite**. Settings scroll with their confirmation buttons kept in view.
+
+## SillyTavern character cards
+
+![A portrait and text connected to Write ST card](docs/cards.png)
+
+### Write ST card
+
+1. Add **Write ST card**. Click **Choose portrait**, or connect the Image port of an Image Input, a card reader, or a generated image. A connected image takes priority. A readable portrait is required.
+2. Click **Edit definitions**, then select a field on the left. Text definitions can be left blank. Click **OK** to keep the local values in the workflow. `{{char}}`, `{{user}}` and line breaks remain ordinary text.
+3. For dynamic content, wire any text output to a field. Even an empty wired result overrides its local fallback. **More fields** reveals the additional sockets. Connected fields remain visible when the list is shortened.
+4. Press **Run**. After the whole graph succeeds, a new `images/ST-card-…png` is saved. The original image is unchanged. Import **that file** into SillyTavern. The **Card PNG** output also carries the embedded definitions to downstream nodes. The image menu can preview, copy pixels or manually save the last result. Clipboard images and resized previews are not a reliable way to transfer card metadata.
+
+### Read ST card
+
+Use **Load card** to open the original character PNG or UTF-8 character JSON. Alternatively connect a **Card PNG** output or a non-resized PNG file via Image Input, then run. Use **View definitions** to read and copy text. Connect an individual field to Text Display, Combine, an LLM message, or a writer. One field can feed several nodes. An absent field returns empty text. The **Portrait** output contains the picture without the card definitions. JSON cards have no portrait. Locally loaded definitions and portrait are embedded in the workflow rather than linked by path. Both card nodes work in **Lite**.
+
+The 17 text sockets are Name, Description, Personality, Scenario, First message, Example dialogue, System prompt, Post-history instructions, Alternate greetings, Tags, Creator notes, Creator, Character version, Nickname, Group greetings, Character book and Extensions. Use commas between tags and one line per alternate or group greeting. For multiline greetings or literal commas, use a JSON array of strings. Character book and Extensions take JSON objects. A character book needs an `entries` array.
+
+**Interoperability:** the reader recognizes legacy V1, [V2](https://github.com/malfoyslastname/character-card-spec-v2) and [V3](https://github.com/kwaroran/character-card-spec-v3) definitions. It prefers the `ccv3` PNG `tEXt` record, with `chara` fallback. The writer replaces old card records with both V2 `chara` and V3 `ccv3` records containing base64-encoded UTF-8 JSON. Nickname and group-only greetings are V3-only. The writer creates a new card from the exposed fields; it does not copy unrecognized metadata, linked assets or CHARX archives. Use static portraits. Keep the original if those extras matter. Card JSON is limited to 2 MiB per record; the avatar limit is approximately 9 MB.
+
+**Privacy:** treat loaded content as untrusted text. Review fields, especially prompts and extensions, before sharing or using in other software. NodeWay does not execute embedded instructions, fetch linked assets or send a card anywhere on load. Text connected to an API node is sent when you authorize the request. The vision path strips hidden PNG text. Saved workflows, recovery files and exports can contain the embedded card.
 
 ## Text and prompts
 

@@ -23,6 +23,7 @@ from .model import (
 from .prompts import expand
 from .remote import api_base, authorization, exchange
 from .storage import ROOT
+from .tavern import read_outputs, vision_pixels, write_card
 
 log = logging.getLogger(__name__)
 LIMIT = 2_000_000
@@ -165,6 +166,12 @@ def execute(
                 out = {"image": node.get("image", "")}
                 if kind == "image":
                     out = {"image": input_value(node), "caption": node.get("text", "")}
+            elif kind == "read_st_card":
+                out = read_outputs(node, args)
+            elif kind == "write_st_card":
+                image = write_card(node, args)
+                pending_images[key] = image
+                out = {"image": image}
             elif kind in IMAGE_VIEWS:
                 value = args.get("image")
                 if not value:
@@ -189,6 +196,8 @@ def execute(
                 out = parse_xml(args.get("text", ""), node["tags"], node.get("firstLevel", False))
                 node["tags"] = list(out)
             elif kind == "llm":
+                if args.get("image"):
+                    args["image"] = vision_pixels(args["image"])
                 out = request(node, args, credentials or {})
             elif kind == "history":
                 messages = list(history or [])
@@ -203,8 +212,10 @@ def execute(
             else:
                 node["text"] = args.get("text", "")
                 out = {"text": node["text"]}
-            if kind not in IMAGE_KINDS and any(
-                isinstance(v, str) and len(v) > LIMIT for v in out.values()
+            if any(
+                isinstance(v, str) and len(v) > LIMIT
+                for port, v in out.items()
+                if kind not in IMAGE_KINDS or port != "image"
             ):
                 raise WorkflowError("Text exceeds two million characters.")
             if kind == "history":
@@ -221,7 +232,8 @@ def execute(
     validate(graph)
     if pending_images:
         try:
-            saved = save_images(root, pending_images)
+            cards = {n["id"] for n in graph["nodes"] if n["kind"] == "write_st_card"}
+            saved = save_images(root, pending_images, cards=cards)
         except OSError:
             raise WorkflowError(
                 "Cannot write to images/. Check permissions and free space."

@@ -6,14 +6,41 @@ import json
 import logging
 import os
 import tempfile
+from copy import deepcopy
 from logging.handlers import RotatingFileHandler
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from .conversation import validate_turns
 from .model import ID, MAX_BYTES, WorkflowError, validate
 
 ROOT = Path(__file__).resolve().parents[1]
 log = logging.getLogger(__name__)
+LIBRARIES = ("workflows", "presets")
+MAX_DEPTH = 12
+
+
+def _check_part(part: str):
+    if (
+        not isinstance(part, str)
+        or not part
+        or part != part.strip()
+        or len(part) > 80
+        or len(part.encode("utf-8")) > 240
+        or part.startswith(".")
+        or part.endswith(".")
+        or PureWindowsPath(part).is_reserved()
+        or any(char in '<>:"/\\|?*' or ord(char) < 32 for char in part)
+    ):
+        raise WorkflowError(
+            "Use a portable folder name without dots at the ends or path separators."
+        )
+
+
+def _available(parent: Path, name: str) -> Path:
+    # Avoid colliding on a different desktop, even on a case-sensitive OS.
+    if any(item.name.casefold() == name.casefold() for item in parent.iterdir()):
+        raise WorkflowError("That name is already in use. Choose a different one.")
+    return parent / name
 
 
 def directory(root: Path, name: str) -> Path:
@@ -65,6 +92,7 @@ class Store:
         self.session_path = self.root / "config/session.json"
         self.settings_path = self.root / "config/settings.json"
         self.library = {}
+        self.folders = set(LIBRARIES)
 
     def settings(self):
         if self.settings_path.is_file() and not self.settings_path.is_symlink():
@@ -125,39 +153,131 @@ class Store:
         logging.getLogger("dynamicprompts").setLevel(logging.CRITICAL + 1)
         log.info("Starting NodeWay")
 
+    def folder_path(self, folder: str) -> Path:
+        """Only existing directories below the two roots. Recheck at every operation."""
+        parts = folder.split("/") if isinstance(folder, str) else []
+        if not parts or parts[0] not in LIBRARIES or len(parts) > MAX_DEPTH + 1:
+            raise WorkflowError("Invalid library path or too many nested folders.")
+        path = self.root
+        for part in parts:
+            _check_part(part)
+            path = path / part
+            if path.is_symlink() or not path.is_dir() or path.resolve() != path:
+                raise WorkflowError("Missing or linked library folder. Refresh the library.")
+        return path
+
+    def folder_of(self, key: str) -> str:
+        return self.library[key][2].parent.relative_to(self.root).as_posix()
+
+    def create_folder(self, parent: str, name: str) -> str:
+        _check_part(name)
+        if parent.count("/") >= MAX_DEPTH:
+            raise WorkflowError(f"At most {MAX_DEPTH} nested folders are supported.")
+        path = _available(self.folder_path(parent), name)
+        path.mkdir()
+        new = parent + "/" + name
+        self.folders.add(new)
+        return new
+
+    def rename_folder(self, folder: str, name: str) -> str:
+        old = self.folder_path(folder)
+        if folder in LIBRARIES:
+            raise WorkflowError("Library roots cannot be renamed.")
+        _check_part(name)
+        if old.name == name:
+            return folder
+        new = _available(old.parent, name)
+        old.rename(new)
+        target = new.relative_to(self.root).as_posix()
+        self.folders = {
+            target + f[len(folder) :] if f == folder or f.startswith(folder + "/") else f
+            for f in self.folders
+        }
+        for key, (doc, preset, path) in self.library.items():
+            if old in path.parents:
+                self.library[key] = (doc, preset, new / path.relative_to(old))
+        return target
+
+    def remove_folder(self, folder: str):
+        path = self.folder_path(folder)
+        if folder in LIBRARIES or any(path.iterdir()):
+            raise WorkflowError("Only empty subfolders can be removed.")
+        path.rmdir()  # Never recursively delete even if the folder changed on disk.
+        self.folders.discard(folder)
+
+    def _checked_member(self, key: str) -> Path:
+        path = self.library[key][2]
+        self.folder_path(self.folder_of(key))
+        if path.is_symlink() or not path.is_file() or path.resolve() != path:
+            raise WorkflowError("Library file changed or missing. Refresh or use Save as.")
+        return path
+
+    def move(self, key: str, folder: str):
+        doc, preset, _ = self.library[key]
+        source = self._checked_member(key)
+        parent = self.folder_path(folder)
+        if folder.split("/")[0] != LIBRARIES[int(preset)]:
+            raise WorkflowError("Use Save as to convert a workflow or preset.")
+        if source.parent != parent:
+            dest = _available(parent, source.name)
+            source.rename(dest)
+            self.library[key] = (doc, preset, dest)
+
     def load(self):
         self.library.clear()
-        for folder in ("workflows", "presets"):
-            for path in sorted(directory(self.root, folder).glob("*.json")):
-                try:
-                    if path.is_symlink():
-                        raise WorkflowError("Linked workflows are not supported.")
+        self.folders = set(LIBRARIES)
+        for folder in LIBRARIES:
+            directory(self.root, folder)
+            self._scan(folder, folder == "presets")
+
+    def _scan(self, folder: str, preset: bool):
+        parent = self.folder_path(folder)
+        self.folders.add(folder)
+        items = sorted(parent.iterdir(), key=lambda p: p.name.casefold())
+        children = []
+        for path in items:
+            try:
+                if path.is_symlink():
+                    raise WorkflowError("Linked library files and folders are not supported.")
+                if path.is_dir():
+                    children.append(path)
+                elif path.suffix.lower() == ".json" and path.is_file():
                     doc = validate(read_json(path))
                     if doc["id"] in self.library:
                         raise WorkflowError("A file with this ID already exists.")
-                    self.library[doc["id"]] = (doc, folder == "presets", path)
-                except (OSError, ValueError, RecursionError):
-                    log.exception("Cannot open %s", path.name)
+                    self.library[doc["id"]] = (doc, preset, path)
+            except (OSError, ValueError, RuntimeError):
+                log.exception("Cannot open %s", path.name)
+        # Prefer previously supported top-level files over duplicate IDs in subfolders.
+        for child in children:
+            try:
+                self._scan(folder + "/" + child.name, preset)
+            except (OSError, ValueError, RuntimeError):
+                log.exception("Cannot open subfolder %s", child.name)
 
-    def write(self, doc, preset=False):
-        doc = validate(doc)
+    def write(self, doc, preset=False, folder=None):
+        doc = validate(deepcopy(doc))
         key = doc["id"]
+        group = "presets" if preset else "workflows"
         if key in self.library:
-            _, is_preset, path = self.library[key]
-            if is_preset != preset:
+            if self.library[key][1] != preset:
                 raise WorkflowError("Use Save as to create an independent copy.")
+            path = self._checked_member(key)
         else:
-            path = directory(self.root, "presets" if preset else "workflows") / (key + ".json")
-            if path.exists() or path.is_symlink() or path.is_reserved():
-                raise WorkflowError("A file with this name already exists or is reserved.")
+            target = folder or group
+            parent = self.folder_path(target)
+            if target.split("/")[0] != group or PureWindowsPath(key + ".json").is_reserved():
+                raise WorkflowError("Invalid destination or reserved file name.")
+            path = _available(parent, key + ".json")
         save_json(path, doc)
         self.library[key] = (doc, preset, path)
 
     def remove(self, key):
         if key in self.library and ID.fullmatch(key):
-            self.library[key][2].unlink(missing_ok=True)
+            chat_path = self.chat_path(key)
+            self._checked_member(key).unlink()
             del self.library[key]
-            self.chat_path(key).unlink(missing_ok=True)
+            chat_path.unlink(missing_ok=True)
 
     def restore(self):
         if self.session_path.is_file() and not self.session_path.is_symlink():

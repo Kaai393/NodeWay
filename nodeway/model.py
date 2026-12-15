@@ -15,6 +15,8 @@ TITLES = {
     "combine": "Combine",
     "llm": "LLM Request",
     "xml": "XML Parser",
+    "read_st_card": "Read ST card",
+    "write_st_card": "Write ST card",
     "size": "Size Pick",
     "anima": "Anima Turbo",
     "krea": "Krea 2 Turbo",
@@ -27,7 +29,27 @@ TITLES = {
 }
 HORDE_MODELS = {"anima": "Anima-Turbo-v1.1", "krea": "Krea2-Turbo_fp8"}
 IMAGE_VIEWS = ("display_image", "save_image")
-IMAGE_KINDS = ("image", "generate", *HORDE_MODELS, *IMAGE_VIEWS)
+ST_KINDS = ("read_st_card", "write_st_card")
+ST_FIELDS = {
+    "name": "Name",
+    "description": "Description",
+    "personality": "Personality",
+    "scenario": "Scenario",
+    "first_mes": "First message",
+    "mes_example": "Example dialogue",
+    "system_prompt": "System prompt",
+    "post_history_instructions": "Post-history instructions",
+    "alternate_greetings": "Alternate greetings",
+    "tags": "Tags",
+    "creator_notes": "Creator notes",
+    "creator": "Creator",
+    "character_version": "Character version",
+    "nickname": "Nickname",
+    "group_only_greetings": "Group greetings",
+    "character_book": "Character book (JSON)",
+    "extensions": "Extensions (JSON)",
+}
+IMAGE_KINDS = ("image", "generate", *HORDE_MODELS, *IMAGE_VIEWS, *ST_KINDS)
 RESIZE_DEFAULTS = {"resize": False, "resizeMode": "longest", "resizePixels": 1024, "resizeMP": 1.0}
 DEFAULT_GENERATION = {
     "width": 1024,
@@ -76,6 +98,8 @@ def make_node(kind: str, x: int, y: int) -> dict:
         node["dynamicPrompts"] = False
     elif kind == "image":
         node.update(RESIZE_DEFAULTS)
+    elif kind in ST_KINDS:
+        node.update(stFields={}, extraPorts=False)
     elif kind == "size":
         node.update(width=1024, height=1024)
     elif kind == "combine":
@@ -104,6 +128,8 @@ def incoming(doc: dict, node: dict, name: str) -> dict | None:
 def ports(node: dict, output: bool) -> list[str]:
     k = node["kind"]
     if output:
+        if k == "read_st_card":
+            return ["image", *ST_FIELDS]
         if k == "xml":
             return node["tags"]
         if k == "llm":
@@ -119,6 +145,10 @@ def ports(node: dict, output: bool) -> list[str]:
         if k == "history":
             return ["history"]
         return [] if k in ("display", "return") else ["text"]
+    if k == "write_st_card":
+        return ["image", *ST_FIELDS]
+    if k == "read_st_card":
+        return ["image"]
     if k == "combine":
         return [row["id"] for row in node["entries"]]
     if k == "llm":
@@ -147,7 +177,7 @@ def port_type(node: dict, port: str, output: bool) -> str:
             return "number"
         if kind == "llm" and port == "history":
             return "history"
-        if kind in IMAGE_VIEWS or (kind == "llm" and port == "image"):
+        if kind in IMAGE_VIEWS or (kind in ("llm", *ST_KINDS) and port == "image"):
             return "image"
     return "text"
 
@@ -234,6 +264,10 @@ def validate(doc: dict) -> dict:
 
     def string(value, length, required=False):
         check(isinstance(value, str) and len(value) <= length and "\0" not in value)
+        try:
+            value.encode("utf-8")
+        except UnicodeError:
+            raise WorkflowError("A field contains invalid Unicode.") from None
         if required:
             check(value.strip())
 
@@ -274,6 +308,9 @@ def validate(doc: dict) -> dict:
                         "postMessage",
                         "completionTokens",
                         "dynamicPrompts",
+                        "stFields",
+                        "stVersion",
+                        "extraPorts",
                         *RESIZE_DEFAULTS,
                         *DEFAULT_GENERATION,
                     }
@@ -289,6 +326,15 @@ def validate(doc: dict) -> dict:
             check(type(n["lite"]) is bool)
             for key in ("collapsed", "firstLevel", "jsonMode", "dynamicPrompts", "resize"):
                 check(type(n.get(key, False)) is bool)
+            if n["kind"] in ST_KINDS:
+                fields = n["stFields"]
+                check(isinstance(fields, dict) and not set(fields).difference(ST_FIELDS))
+                check(type(n.get("extraPorts", False)) is bool)
+                check(n.get("stVersion", "") in ("", "V1", "V2", "V3"))
+                for value in fields.values():
+                    string(value, 2_000_000)
+            else:
+                check(not {"stFields", "stVersion", "extraPorts"}.intersection(n))
             if n["kind"] == "image":
                 resize = {**RESIZE_DEFAULTS, **n}
                 check(resize["resizeMode"] in ("longest", "shortest", "megapixels"))

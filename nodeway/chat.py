@@ -57,7 +57,7 @@ class Chat(QWidget):
         top.addWidget(button(symbol="search", callback=self.find, tip="Find messages (Ctrl+F)"))
         self.copy_all = button(symbol="copy", callback=self.transcript, tip="Copy conversation")
         top.addWidget(self.copy_all)
-        self.clear = button("Clear chat", "delete", self.clear_chat)
+        self.clear = button("Clear chat", "delete", self.clear_chat, tip="Clear chat")
         top.addWidget(self.clear)
         body.addLayout(top)
         self.search = QLineEdit()
@@ -91,6 +91,27 @@ class Chat(QWidget):
         self.ready = False
         self.model_id = None
         self.load()
+
+    def compact_header(self):
+        narrow = self.width() < 730
+        self.title.setText("Chat" if narrow else "Conversation")
+        self.total.setVisible(not narrow)
+        self.clear.setText("" if narrow else "  Clear chat")
+        self.clear.setFixedWidth(40 if narrow else 122)
+        if self.model_id:
+            node = node_by_id(self.app.doc, self.model_id)
+            if node:
+                name = node["model"] or "Choose model"
+                size = 116 if narrow else 165
+                self.model.setText(
+                    "  "
+                    + QFontMetrics(self.font()).elidedText(name, Qt.TextElideMode.ElideRight, size)
+                )
+                self.model.setToolTip("Request settings · " + name)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.compact_header()
 
     def load(self):
         self.field.clear()
@@ -231,12 +252,7 @@ class Chat(QWidget):
         models = [n for n in branch if n["kind"] == "llm"]
         self.model_id = models[0]["id"] if len(models) == 1 else None
         self.model.setVisible(bool(self.model_id))
-        if self.model_id:
-            name = models[0]["model"] or "Choose model"
-            self.model.setText(
-                "  " + QFontMetrics(self.font()).elidedText(name, Qt.TextElideMode.ElideRight, 165)
-            )
-            self.model.setToolTip("Request settings · " + name)
+        self.compact_header()
         self.ready = bool(branch) and not self.read_error
         self.field.setEnabled(self.ready)
         self.check_draft()

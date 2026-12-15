@@ -26,8 +26,13 @@ COLORS = {
     "size": "#abca75",
     "display_image": "#73dbc5",
     "save_image": "#ffbd69",
+    "read_st_card": "#69dce2",
+    "write_st_card": "#ef91d7",
 }
 PATHS = {
+    "read_st_card": "M13 20H2V4H22V10M6 16Q10 11 14 16M12 9A2 2 0 1 1 8 9A2 2 0 1 1 12 9M19 13V21M16 18L19 21L22 18",
+    "write_st_card": "M10 20H2V4H22V8M5 16Q8 12 12 15M11 9A2 2 0 1 1 7 9A2 2 0 1 1 11 9M14 18L20 12L22 14L16 20L13 21Z",
+    "new_folder": "M3 6Q3 4 5 4H10L13 7H21V20H3ZM9 13H15M12 10V16",
     "size": "M3 3H21V21H3ZM8 3V7M13 3V6M17 3V7M3 9H7M3 14H6M3 18H7",
     "swap": "M3 8H21L16 3M21 16H3L8 21",
     "display_image": "M2 12Q12 -4 22 12Q12 28 2 12ZM8 12a4 4 0 1 1 8 0a4 4 0 1 1 -8 0",
@@ -190,6 +195,11 @@ QPushButton#run:pressed { background:#e97424; }
 QLineEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QAbstractItemView { background:#1e1e1e; border:1px solid #494949; border-top-color:#121212; border-radius:5px; padding:6px; selection-background-color:#8d4921; selection-color:white; }
 QPlainTextEdit { font-size:14px; padding:6px; }
 QLineEdit:focus, QPlainTextEdit:focus { border-color:#cb7940; }
+QTreeWidget#library { background:transparent; border:none; padding:0; outline:none; }
+QTreeWidget#library::item { padding:5px 3px; border:1px solid transparent; border-radius:4px; }
+QTreeWidget#library::branch:selected { background:transparent; border:none; }
+QTreeWidget#library::item:hover { background:#343434; }
+QTreeWidget#library::item:selected { background:#483629; color:#ffb47b; border-color:#875334; }
 QListWidget { background:transparent; border:none; padding:0; outline:none; }
 QListWidget::item { padding:6px; border:1px solid transparent; border-radius:5px; }
 QListWidget::item:hover { background:#343434; }

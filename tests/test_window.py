@@ -266,7 +266,7 @@ class Desktop(unittest.TestCase):
         with patch("nodeway.dialogs.ask", return_value="Template"):
             self.assertTrue(w.save(copy=True, preset=True))
         preset = next(k for k, (_, is_preset, _) in w.store.library.items() if is_preset)
-        w.select_library(w.list.item(w.list.count() - 1))
+        w.select_library(w.list.by_key[preset])
         self.assertNotEqual(w.doc["id"], preset)
         self.assertEqual(w.doc["nodes"], w.store.library[preset][0]["nodes"])
 

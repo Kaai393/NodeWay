@@ -56,17 +56,21 @@ def fit_image(image: QImage, node: dict) -> QImage:
     return result
 
 
-def decode(data: str) -> QImage:
+def _unpack(data: str) -> tuple[QImage, bytes, str]:
     try:
         header, encoded = data.split(",", 1)
         raw = base64.b64decode(encoded, validate=True)
         fmt = FORMATS[header]
-    except (ValueError, TypeError, KeyError):
+    except (ValueError, TypeError, KeyError, AttributeError):
         raise WorkflowError("Invalid embedded image. Choose a new file.") from None
     image = QImage.fromData(raw, fmt)
     if image.isNull():
         raise WorkflowError("Could not read the image. Choose another file.")
-    return image
+    return image, raw, fmt
+
+
+def decode(data: str) -> QImage:
+    return _unpack(data)[0]
 
 
 def encode(image: QImage) -> str:
@@ -92,19 +96,23 @@ def input_value(node: dict) -> str:
     return data if scaled is original else encode(scaled)
 
 
-def save_images(root: Path, outputs: dict[str, str]) -> dict[str, str]:
+def save_images(root: Path, outputs: dict[str, str], *, cards=()) -> dict[str, str]:
     """Publish PNGs as a final step. Never derive paths from a node label."""
     saved = {}
     folder = directory(root, "images")
     try:
         for key, value in outputs.items():
-            image = decode(value)
+            image, raw, fmt = _unpack(value)
+            prefix = "ST-card" if key in cards else "NodeWay"
             stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-            filename = f"NodeWay-{stamp}-{uid()[:10]}.png"
+            filename = f"{prefix}-{stamp}-{uid()[:10]}.png"
             dest = QSaveFile(str(folder / filename))
             if not dest.open(QIODevice.OpenModeFlag.WriteOnly):
                 raise WorkflowError("Cannot write to images/. Check folder permissions.")
-            if not image.save(dest, "PNG") or not dest.commit():
+            # Preserve the exact validated PNG bytes. Re-encoding via Qt can silently
+            # turn SillyTavern tEXt chunks into incompatible compressed metadata.
+            written = dest.write(raw) == len(raw) if fmt == "png" else image.save(dest, "PNG")
+            if not written or not dest.commit():
                 dest.cancelWriting()
                 raise WorkflowError("Could not save the PNG. Check available disk space.")
             saved[key] = filename

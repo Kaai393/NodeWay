@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from math import floor
 
-from PyQt6.QtCore import QPointF, QRectF, Qt
+from PyQt6.QtCore import QPoint, QPointF, QRectF, Qt
 from PyQt6.QtGui import (
     QBrush,
     QColor,
@@ -53,6 +53,7 @@ class Canvas(QGraphicsView):
         self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
         self.setMouseTracking(True)
         self.cards = {}
+        self.link_colors = {}
         self.selected = self.moving = self.panning = self.pending = None
         self.cursor_pos = QPointF()
         self.z = 1
@@ -72,6 +73,10 @@ class Canvas(QGraphicsView):
             proxy.setPos(node["x"], node["y"])
             proxy.setZValue(2 if self.selected == node["id"] else 1)
             self.cards[node["id"]] = proxy
+        self.link_colors = {
+            (edge["to"], edge["input"]): self.cards[edge["from"]].widget().color
+            for edge in self.app.doc["links"]
+        }
         if self.selected not in self.cards:
             self.selected = None
         self.z = 2
@@ -87,8 +92,9 @@ class Canvas(QGraphicsView):
         box = self.scene().itemsBoundingRect()
         self.resetTransform()
         if not box.isNull():
+            pad = 36 if self.width() < 860 or self.height() < 570 else 80
             self.zoom(
-                min(1.0, (self.width() - 88) / box.width(), (self.height() - 80) / box.height())
+                min(1.0, (self.width() - pad) / box.width(), (self.height() - pad) / box.height())
             )
             self.centerOn(box.center())
         else:
@@ -117,22 +123,25 @@ class Canvas(QGraphicsView):
         return item.pos() + QPointF(w.width() if output else 0, w.sockets[output, port])
 
     def socket_at(self, pos):
-        for key, proxy in reversed(list(self.cards.items())):
-            for output, name in proxy.widget().sockets:
-                delta = self.socket_pos(key, output, name) - pos
-                if delta.x() ** 2 + delta.y() ** 2 < 13**2:
-                    return key, output, name
-        return None
+        # Skip entire cards before examining individual sockets on large graphs.
+        best = None
+        distance = 13**2
+        for key in reversed(self.cards):
+            proxy = self.cards[key]
+            box = proxy.sceneBoundingRect()
+            if not box.adjusted(-13, -13, 13, 13).contains(pos):
+                continue
+            for (output, name), y in proxy.widget().sockets.items():
+                x = box.right() if output else box.left()
+                d = (x - pos.x()) ** 2 + (box.top() + y - pos.y()) ** 2
+                if d < distance:
+                    best, distance = (key, output, name), d
+        return best
 
     def linked_color(self, key, output, port):
         if output:
             return self.cards[key].widget().color
-        link = next(
-            (e for e in self.app.doc["links"] if e["to"] == key and e["input"] == port), None
-        )
-        if link and link["from"] in self.cards:
-            return self.cards[link["from"]].widget().color
-        return "#858585"
+        return self.link_colors.get((key, port), "#858585")
 
     def drawBackground(self, painter, rect):
         painter.fillRect(rect, QColor("#181818"))
@@ -141,9 +150,13 @@ class Canvas(QGraphicsView):
         )
         painter.setPen(QPen(QColor("#383838"), 1.8))
         start, top = floor(rect.left() / step) * step, floor(rect.top() / step) * step
-        for x in range(start, int(rect.right()) + 1, step):
-            for y in range(top, int(rect.bottom()) + 1, step):
-                painter.drawPoint(x, y)
+        painter.drawPoints(
+            [
+                QPoint(x, y)
+                for x in range(start, int(rect.right()) + 1, step)
+                for y in range(top, int(rect.bottom()) + 1, step)
+            ]
+        )
         painter.setBrush(Qt.BrushStyle.NoBrush)
         for link in self.app.doc["links"]:
             a, b = link["from"], link["to"]
@@ -153,6 +166,8 @@ class Canvas(QGraphicsView):
             except KeyError:  # a queued scene rebuild is pending
                 continue
             line = wire(start, end)
+            if not line.controlPointRect().adjusted(-3, -3, 3, 3).intersects(rect):
+                continue
             painter.setPen(QPen(QColor("#101010"), 5))
             painter.drawPath(line)
             painter.setPen(QPen(QColor(self.cards[a].widget().color), 2.7))
@@ -198,6 +213,8 @@ class Canvas(QGraphicsView):
             self.empty_guide(painter)
             return
         for key, proxy in self.cards.items():
+            if not proxy.sceneBoundingRect().adjusted(-10, -10, 10, 10).intersects(rect):
+                continue
             widget = proxy.widget()
             if key == self.selected:
                 painter.setPen(QPen(QColor(widget.color), 1.6))
@@ -284,7 +301,8 @@ class Canvas(QGraphicsView):
         pos = self.mapToScene(point)
         if self.moving:
             proxy, offset = self.moving
-            proxy.setPos(pos - offset)
+            xy = pos - offset
+            proxy.setPos(max(-100000, min(100000, xy.x())), max(-100000, min(100000, xy.y())))
         elif self.panning is not None:
             delta = point - self.panning
             self.panning = point
@@ -354,7 +372,11 @@ class Canvas(QGraphicsView):
         elif event.key() == Qt.Key.Key_F:
             self.fit()
         elif event.matches(QKeySequence.StandardKey.Paste) and self.selected:
-            if node_by_id(self.app.doc, self.selected)["kind"] in ("image", "generate"):
+            if node_by_id(self.app.doc, self.selected)["kind"] in (
+                "image",
+                "generate",
+                "write_st_card",
+            ):
                 self.app.load_image(self.selected, True)
         else:
             super().keyPressEvent(event)

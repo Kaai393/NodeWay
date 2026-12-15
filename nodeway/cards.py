@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .card_editor import choose_card, edit_fields, field_values, portrait
 from .controls import ResizeControl, SizeControl, dynamic_toggle
 from .dialogs import image_pixmap
 from .model import (
@@ -24,6 +25,8 @@ from .model import (
     IMAGE_KINDS,
     IMAGE_VIEWS,
     SEPARATORS,
+    ST_FIELDS,
+    ST_KINDS,
     TITLES,
     incoming,
     node_by_id,
@@ -39,6 +42,8 @@ WIDTHS = {
     "size": 346,
     "display_image": 326,
     "save_image": 326,
+    "read_st_card": 340,
+    "write_st_card": 340,
     "combine": 270,
     "llm": 306,
     "xml": 288,
@@ -137,6 +142,8 @@ class Card(QFrame):
             self.port(True, "width", 153, f"Width    {node['width']}")
             self.port(True, "height", 184, f"Height    {node['height']}")
             height = 207
+        elif self.kind in ST_KINDS:
+            height = self.st_card()
         elif self.kind in IMAGE_VIEWS:
             height = self.output_card()
         elif self.kind in HORDE_MODELS:
@@ -224,7 +231,14 @@ class Card(QFrame):
         y = 79
         for i, row in enumerate(self.n["entries"]):
             link = incoming(self.app.doc, self.n, row["id"])
-            name = node_by_id(self.app.doc, link["from"])["label"] if link else f"Input {i + 1}"
+            name = f"Input {i + 1}"
+            if link:
+                source = node_by_id(self.app.doc, link["from"])
+                name = source["label"]
+                if len(ports(source, True)) > 1:
+                    port = link["port"]
+                    field = ST_FIELDS.get(port, port) if source["kind"] in ST_KINDS else port
+                    name += " · " + field
             self.port(False, row["id"], y)
 
             def edit(index=i, source=name):
@@ -346,6 +360,113 @@ class Card(QFrame):
         more.setEnabled(bool(self.n.get("image")))
         return 490
 
+    def st_card(self):
+        reader = self.kind == "read_st_card"
+        key, app = self.key, self.app
+        fields = field_values(app, self.n)
+        linked = incoming(app.doc, self.n, "image")
+        image = portrait(app, self.n)
+        result = app.results.get(key, {})
+        self.port(False, "image", 67, "Card PNG (optional)" if reader else "Portrait")
+        self.port(True, "image", 67, "Portrait" if reader else "Card PNG")
+        photo = label("PNG" if reader else "Image", self)
+        photo.setGeometry(16, 87, 72, 85)
+        thumbnail(photo, image, 70, 83)
+        name = fields.get("name") or (
+            "Unnamed character" if fields else "No card loaded" if reader else "New character"
+        )
+        if not reader and incoming(app.doc, self.n, "name"):
+            name = "Name from connection"
+        if reader:
+            note = (
+                "Connected PNG · Run to read"
+                if linked
+                else f"{self.n.get('stVersion', '')}  ·  {sum(bool(t) for t in fields.values())} fields"
+                if fields
+                else "Choose a PNG or JSON file"
+            )
+        else:
+            note = "Run saves V2 + V3 in images/"
+            if result.get("filename"):
+                note = "images/" + result["filename"]
+        for y, value in ((97, name), (121, note)):
+            text = self.caption(value, y, True, y != 97, self.w - 118)
+            text.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+            text.setToolTip(value)
+        load = self.action(
+            100,
+            157,
+            self.w - 155,
+            "Load card" if reader else "Choose portrait",
+            lambda: choose_card(app, key) if reader else app.load_image(key),
+            "folder",
+        )
+        load.setEnabled(not linked)
+        if linked:
+            load.setToolTip("Disconnect the image input to use a local file")
+        more = self.action(
+            self.w - 47,
+            157,
+            31,
+            "",
+            lambda: app.image_actions(key),
+            "dots",
+            tip="Full screen, copy or save image",
+        )
+        more.setEnabled(bool(image or (reader and fields)))
+        edit = self.action(
+            16,
+            202,
+            self.w - 32,
+            "View definitions" if reader else "Edit definitions",
+            lambda: edit_fields(app, key),
+            "display" if reader else "edit",
+        )
+        edit.setEnabled(not reader or bool(fields))
+        expanded = self.n.get("extraPorts", False)
+        wired = {
+            link["port" if reader else "input"]
+            for link in app.doc["links"]
+            if link["from" if reader else "to"] == key
+        }
+        y = 239
+        hidden = 0
+        for i, (port, title) in enumerate(ST_FIELDS.items()):
+            if i >= 6 and not expanded and port not in wired:
+                hidden += 1
+                continue
+            self.port(reader, port, y)
+            item = self.action(
+                self.w - 209 if reader else 13,
+                y,
+                196,
+                title,
+                lambda p=port: edit_fields(app, key, p),
+                flat=True,
+                tip=port + ("  ·  connected" if port in wired else ""),
+            )
+            item.setEnabled(not reader or bool(fields))
+            item.setGeometry(item.x(), y - 13, 196, 26)
+            align = "right" if reader else "left"
+            item.setStyleSheet(f"text-align:{align}; padding:2px 3px; font-size:12px;")
+            value = fields.get(port, "").replace("\n", " ")
+            if not reader and port in wired:
+                value = "Connected"
+            self.caption(value[:120] or "—", y, not reader, width=self.w - 238)
+            y += 28
+        if expanded or hidden:
+            self.action(
+                16,
+                y + 6,
+                self.w - 32,
+                "Fewer fields" if expanded else f"{hidden} more fields",
+                lambda: app.patch(key, {"extraPorts": not expanded}),
+                "up" if expanded else "down",
+                True,
+            )
+            y += 29
+        return y + 6
+
     def output_card(self):
         saving = self.kind == "save_image"
         self.port(False, "image", 68, "Image")
@@ -434,7 +555,9 @@ class Lite(QScrollArea):
         layout = QVBoxLayout(body)
         layout.setContentsMargins(26, 18, 26, 18)
         layout.setSpacing(14)
-        layout.addWidget(label(self.app.doc["name"], name="title"))
+        title = label(elide(self, self.app.doc["name"], max(250, self.width() - 74)), name="title")
+        title.setToolTip(self.app.doc["name"])
+        layout.addWidget(title)
         marked = [n for n in self.app.doc["nodes"] if n["lite"]]
         if not marked:
             layout.addWidget(
@@ -461,6 +584,63 @@ class Lite(QScrollArea):
                 control = SizeControl(self.app, node)
                 control.setMaximumWidth(425)
                 wrap.addWidget(control)
+            elif kind in ST_KINDS:
+                reader = kind == "read_st_card"
+                fields = field_values(self.app, node)
+                picture = portrait(self.app, node)
+                info = QHBoxLayout()
+                photo = label("Card" if reader else "Portrait")
+                photo.setFixedSize(90, 116)
+                thumbnail(photo, picture, 88, 114)
+                info.addWidget(photo)
+                info.addSpacing(8)
+                actions = QVBoxLayout()
+                name = fields.get("name", "") or ("Read ST card" if reader else "New character")
+                actions.addWidget(
+                    label(elide(self, name, max(160, self.width() - 250)), name="title")
+                )
+                note = self.app.results.get(key, {}).get("filename")
+                hint = (
+                    "images/" + note
+                    if note
+                    else "Load a PNG or JSON to read definitions"
+                    if reader
+                    else "Run saves the card to images/"
+                )
+                if reader and fields:
+                    hint = f"{sum(bool(t) for t in fields.values())} fields · Ready to use"
+                actions.addWidget(
+                    label(elide(self, hint, max(190, self.width() - 225)), name="hint")
+                )
+                row = QHBoxLayout()
+                if not incoming(self.app.doc, node, "image"):
+                    if reader:
+                        row.addWidget(
+                            button("Load card", "folder", lambda k=key: choose_card(self.app, k))
+                        )
+                    else:
+                        row.addWidget(
+                            button("Portrait", "folder", lambda k=key: self.app.load_image(k))
+                        )
+                fields_btn = button(
+                    "View fields" if reader else "Edit fields",
+                    "edit",
+                    lambda k=key: edit_fields(self.app, k),
+                )
+                fields_btn.setEnabled(not reader or bool(fields))
+                row.addWidget(fields_btn)
+                if picture or (reader and fields):
+                    row.addWidget(
+                        button(
+                            symbol="dots",
+                            callback=lambda k=key: self.app.image_actions(k),
+                            tip="Image actions",
+                        )
+                    )
+                row.addStretch()
+                actions.addLayout(row)
+                info.addLayout(actions, 1)
+                wrap.addLayout(info)
             elif kind in IMAGE_KINDS:
                 pic = label("Run to generate an image" if kind in HORDE_MODELS else "Image preview")
                 pic.setFixedHeight(200)

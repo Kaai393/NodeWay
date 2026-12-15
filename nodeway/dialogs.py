@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import base64
 import logging
 import os
+from pathlib import Path
 
 from PyQt6.QtCore import (
     QObject,
@@ -26,13 +28,14 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPlainTextEdit,
+    QScrollArea,
     QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
 from .horde import ANONYMOUS, horde_key
-from .images import decode, encode, fit_image
+from .images import MAX_PNG_BYTES, decode, encode, fit_image
 from .model import DEFAULT_GENERATION, HORDE_MODELS, TITLES, WorkflowError, size_links
 from .remote import fetch_models
 from .sizes import horde_pixels
@@ -57,13 +60,32 @@ class Form(QDialog):
         self.fields = QFormLayout()
         self.fields.setSpacing(12)
         self.fields.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        self.body.addLayout(self.fields)
+        self.field_body = QWidget()
+        self.field_body.setObjectName("lite")
+        self.fields.setContentsMargins(0, 0, 10, 0)
+        self.field_body.setLayout(self.fields)
+        self.scroller = QScrollArea()
+        self.scroller.setWidgetResizable(True)
+        self.scroller.setWidget(self.field_body)
+        self.scroller.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.scroller.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.body.addWidget(self.scroller)
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
         )
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         self.body.addWidget(buttons)
+
+    def exec(self):
+        # Keep the title and OK/Cancel buttons fixed even at 800 × 600.
+        screen = self.screen().availableGeometry()
+        wanted = self.field_body.sizeHint()
+        self.scroller.setMinimumHeight(min(74, wanted.height() + 2))
+        w = min(screen.width() - 36, max(self.minimumWidth(), wanted.width() + 60))
+        height = wanted.height() + (181 if self.body.count() > 3 else 127)
+        self.resize(w, min(screen.height() - 78, height))
+        return super().exec()
 
     def line(self, title, value, limit=80):
         field = QLineEdit(value)
@@ -88,7 +110,7 @@ def ask(owner, title, initial, caption="Name", limit=80, hint="", allow_empty=Fa
 def show_text(owner, title, value):
     dialog = QDialog(owner)
     dialog.setWindowTitle(title)
-    dialog.resize(720, 500)
+    dialog.resize(710, min(500, dialog.screen().availableGeometry().height() - 80))
     body = QVBoxLayout(dialog)
     field = QPlainTextEdit()
     field.setPlainText(value)
@@ -383,6 +405,18 @@ def image_data(owner, clipboard=False, node=None):
         )
         if not filename:
             return None
+        if node and node["kind"] == "image" and Path(filename).suffix.lower() == ".png":
+            # A non-resized image wire can be a card input. Preserve its tEXt
+            # chunks instead of letting Qt change the text compression format.
+            try:
+                with Path(filename).open("rb") as src:
+                    raw = src.read(MAX_PNG_BYTES + 1)
+            except OSError:
+                raise WorkflowError("Could not open that image file.") from None
+            if len(raw) <= MAX_PNG_BYTES and b"tEXt" in raw:
+                value = "data:image/png;base64," + base64.b64encode(raw).decode("ascii")
+                decode(value)
+                return value
         reader = QImageReader(filename)
         reader.setAutoTransform(True)
         image = reader.read()
