@@ -6,8 +6,9 @@ import logging
 import time
 from copy import deepcopy
 from pathlib import Path
+from threading import Event
 
-from PyQt6.QtCore import QThread, QTimer, Qt, pyqtSignal, QSize, QRectF
+from PyQt6.QtCore import QRectF, QSize, Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtGui import QCursor, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QApplication,
@@ -28,9 +29,14 @@ from PyQt6.QtWidgets import (
 
 from . import dialogs
 from .canvas import Canvas
-from .cards import Lite, WIDTHS, elide
+from .cards import WIDTHS, Lite, elide
+from .chat import Chat
+from .conversation import chat_branch, history
 from .engine import execute
+from .horde import ANONYMOUS, horde_key
 from .model import (
+    HORDE_MODELS,
+    IMAGE_KINDS,
     SEPARATORS,
     TITLES,
     WorkflowError,
@@ -43,6 +49,7 @@ from .model import (
     uid,
     validate,
 )
+from .remote import api_base
 from .storage import Store, read_json, save_json
 from .visuals import ACCENT, COLORS, button, icon, label, pixmap
 
@@ -58,17 +65,19 @@ output can feed multiple inputs. Right-click a dot to disconnect it.
 Click a Combine row to edit its position, prefix and postfix. Use
 Set output tags in XML Parser or run once to discover available tags.
 The node menu (···) lets you rename, duplicate, inspect results and
-choose which nodes to show in Lite. Chat is reserved for future use.
+choose which nodes to show in Lite. Open Chat Assistant for a chat
+workflow. Retry adds an alternate answer; the arrows switch replies.
 
 Ctrl+Enter    Run workflow                 Ctrl+S     Save
 Ctrl+O          Import JSON                    Ctrl+N    New workflow
 Ctrl+Z          Undo                                 Ctrl+Y    Redo
 F                  Fit graph                          Esc         Cancel connection
 
-API settings are session-only. The Custom provider takes a full HTTPS
-chat completion endpoint. Running an LLM node sends its connected
-inputs to the selected provider and may incur charges. Only run files
-you trust. Generation is a preview-only placeholder.
+Enter an HTTPS OpenAI-compatible API URL in API settings. Use Request
+settings on an LLM node to fetch models or enter a model ID manually.
+The URL and Stable Horde key are stored locally. The LLM key is not.
+Run sends connected inputs to the selected APIs and may cost credits.
+Anonymous image requests are shared. Only run files you trust.
 
 Save as preset stores a reusable copy. Right-click a library entry for
 export and removal. The last working copy is restored at startup.
@@ -80,14 +89,22 @@ class Worker(QThread):
     failed = pyqtSignal(str)
     progress = pyqtSignal(str)
 
-    def __init__(self, doc, credentials, parent):
+    def __init__(self, doc, credentials, parent, messages, chat_only):
         super().__init__(parent)
         self.doc, self.credentials = doc, credentials
+        self.messages, self.chat_only = messages, chat_only
+        self.stop = Event()
 
     def run(self):
         try:
             graph, values = execute(
-                self.doc, self.credentials, lambda n: self.progress.emit("Running " + n["label"] + "…")
+                self.doc,
+                self.credentials,
+                lambda n: self.progress.emit("Running " + n["label"] + "..."),
+                chat_only=self.chat_only,
+                history=self.messages,
+                cancel=self.stop,
+                progress=self.progress.emit,
             )
             self.completed.emit(graph, values)
         except WorkflowError as exc:
@@ -113,7 +130,7 @@ class Window(QMainWindow):
     def __init__(self, store: Store):
         super().__init__()
         self.store = store
-        self.credentials = {}
+        self.credentials = store.settings()
         self.presets_open = False
         self.fit_on_redraw = False
         self.doc = deepcopy(store.restore() or blank())
@@ -147,9 +164,8 @@ class Window(QMainWindow):
         self.lite = Lite(self)
         self.stack.addWidget(self.view)
         self.stack.addWidget(self.lite)
-        reserved = label("Chat\n\nThis tab is reserved for a future release.", name="title")
-        reserved.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.stack.addWidget(reserved)
+        self.chat = Chat(self)
+        self.stack.addWidget(self.chat)
         workspace.addWidget(self.stack, 1)
         self.footer()
         self.session_timer = QTimer(self)
@@ -182,10 +198,12 @@ class Window(QMainWindow):
         logo.setPixmap(pixmap("brand", size=30))
         row.addWidget(logo)
         brand = label("NodeWay", name="brand")
-        brand.setMinimumWidth(157)
+        brand.setMinimumWidth(180)
         row.addWidget(brand)
         self.tabs = []
-        for i, (name, symbol) in enumerate([("Editor", "graph"), ("Lite", "lite"), ("Chat", "chat")]):
+        for i, (name, symbol) in enumerate(
+            [("Editor", "graph"), ("Lite", "lite"), ("Chat", "chat")]
+        ):
             b = button(name, symbol, lambda k=i: self.switch(k), flat=True)
             b.setObjectName("tab")
             b.setFixedHeight(58)
@@ -242,8 +260,15 @@ class Window(QMainWindow):
         rows.setSpacing(2)
         rows.setContentsMargins(0, 0, 0, 0)
         for kind, name in TITLES.items():
+            if kind == "generate":  # Legacy manual preview stays available from Add Node.
+                continue
             b = button(
-                "  " + name, kind, lambda k=kind: self.add_node(k), "Add " + name, True, COLORS[kind]
+                "  " + name,
+                kind,
+                lambda k=kind: self.add_node(k),
+                "Add " + name,
+                True,
+                COLORS[kind],
             )
             b.setIconSize(QSize(19, 19))
             b.setObjectName("palette")
@@ -276,7 +301,9 @@ class Window(QMainWindow):
         self.add_button = button("Add Node", "plus", lambda: self.add_menu(QCursor.pos(), None))
         self.add_button.setMinimumHeight(35)
         row.addWidget(self.add_button)
-        self.run_button = button("Run", "play", self.run, "Run workflow (Ctrl+Enter)", color="#172108")
+        self.run_button = button(
+            "Run", "play", self.run, "Run workflow (Ctrl+Enter)", color="#172108"
+        )
         self.run_button.setObjectName("run")
         row.addWidget(self.run_button)
         return panel
@@ -287,6 +314,9 @@ class Window(QMainWindow):
         self.status.setStyleSheet("color:" + ACCENT)
         self.status.setMinimumWidth(100)
         row.addWidget(self.status, 1)
+        self.stop_button = button("Cancel run", "close", self.cancel_run)
+        self.stop_button.hide()
+        row.addWidget(self.stop_button)
         self.counts = label(name="muted")
         row.addWidget(self.counts)
         row.addSpacing(15)
@@ -298,7 +328,9 @@ class Window(QMainWindow):
         )
         row.addWidget(self.zoom_label)
         row.addWidget(
-            button(symbol="plus", callback=lambda: self.view.zoom(1 / 0.9), tip="Zoom in", flat=True)
+            button(
+                symbol="plus", callback=lambda: self.view.zoom(1 / 0.9), tip="Zoom in", flat=True
+            )
         )
         row.addWidget(button(symbol="fit", callback=self.view.fit, tip="Fit canvas (F)", flat=True))
         row.addWidget(button("Logs", "log", self.show_logs, flat=True))
@@ -314,11 +346,17 @@ class Window(QMainWindow):
             tab.setChecked(i == mode)
         if mode == 1:
             self.lite.rebuild()
+        if mode == 2:
+            self.chat.rebuild()
         self.stack.setCurrentIndex(mode)
         for widget in self.palette_controls:
             widget.setVisible(mode == 0)
         self.add_button.setVisible(mode == 0)
         self.run_button.setVisible(mode != 2)
+        self.undo_btn.setVisible(mode != 2)
+        self.redo_btn.setVisible(mode != 2)
+        if mode == 2:
+            self.chat.field.setFocus()
 
     def notify(self, text, error=False):
         self.status.setText("●  " + elide(self.status, text, max(270, self.width() - 540)))
@@ -331,7 +369,21 @@ class Window(QMainWindow):
         dialogs.show_text(self, "NodeWay help", HELP)
 
     def settings(self):
-        self.credentials = dialogs.api_settings(self, self.credentials)
+        settings = dialogs.api_settings(self, self.credentials)
+        if settings is None:
+            return
+        try:
+            if settings["url"]:
+                api_base(settings)
+            self.store.save_settings(settings)
+            self.credentials = settings
+            self.chat.approved = False
+            self.notify("Settings saved")
+        except WorkflowError as exc:
+            self.notify(str(exc), True)
+            QMessageBox.warning(self, "Invalid settings", str(exc))
+        except OSError:
+            self.notify("Cannot save settings. Check config/ permissions.", True)
 
     def show_logs(self):
         text = (
@@ -360,7 +412,9 @@ class Window(QMainWindow):
         self.setWindowTitle(title + " — NodeWay")
         self.undo_btn.setEnabled(bool(self.undo_stack))
         self.redo_btn.setEnabled(bool(self.redo_stack))
-        self.counts.setText(f"{len(self.doc['nodes'])} nodes   ·   {len(self.doc['links'])} connections")
+        self.counts.setText(
+            f"{len(self.doc['nodes'])} nodes   ·   {len(self.doc['links'])} connections"
+        )
 
     def redraw(self):
         self.view.rebuild()
@@ -387,18 +441,22 @@ class Window(QMainWindow):
         self.last_change = (group, now)
         self.redo_stack.clear()
         self.doc = doc
+        self.chat.approved = False
         self.update_chrome()
         self.session_timer.start(650)
         if redraw:
             self.refresh_timer.start(0)
 
     def undo(self, reverse=False):
-        if self.running:
+        if self.running or self.mode == 2:
             return
-        src, dst = (self.redo_stack, self.undo_stack) if reverse else (self.undo_stack, self.redo_stack)
+        src, dst = (
+            (self.redo_stack, self.undo_stack) if reverse else (self.undo_stack, self.redo_stack)
+        )
         if src:
             dst.append(self.doc)
             self.doc = src.pop()
+            self.chat.approved = False
             self.last_change = (None, 0)
             self.update_chrome()
             self.refresh_timer.start(0)
@@ -442,7 +500,9 @@ class Window(QMainWindow):
                     "  " + doc["name"],
                 )
                 item.setData(Qt.ItemDataRole.UserRole, key)
-                item.setToolTip(("Preset · open a copy: " if preset else "Workflow: ") + doc["name"])
+                item.setToolTip(
+                    ("Preset · open a copy: " if preset else "Workflow: ") + doc["name"]
+                )
                 self.list.addItem(item)
                 if active:
                     self.list.setCurrentItem(item)
@@ -462,6 +522,7 @@ class Window(QMainWindow):
 
     def open_doc(self, doc):
         self.doc = deepcopy(doc)
+        self.chat.load()
         self.results = {}
         self.last_change = (None, 0)
         self.undo_stack.clear()
@@ -508,7 +569,9 @@ class Window(QMainWindow):
             self.export_file(doc)
         elif (
             choice == delete
-            and QMessageBox.question(self, "Remove from library", "Delete this saved file?")
+            and QMessageBox.question(
+                self, "Remove from library", "Delete this file and its chat history?"
+            )
             == QMessageBox.StandardButton.Yes
         ):
             self.store.remove(key)
@@ -619,18 +682,29 @@ class Window(QMainWindow):
             center = self.view.center()
             cx, cy = center.x() - WIDTHS[kind] / 2, center.y() - 130
             occupied = [
-                card.sceneBoundingRect().adjusted(-28, -28, 28, 28) for card in self.view.cards.values()
+                card.sceneBoundingRect().adjusted(-28, -28, 28, 28)
+                for card in self.view.cards.values()
             ]
             side = -395 if kind in ("text", "image") else 395
-            offsets = [(0, 0), (side, 0), (0, 360), (0, -360), (-side, 0), (side, 360), (-side, 360)]
+            offsets = [
+                (0, 0),
+                (side, 0),
+                (0, 360),
+                (0, -360),
+                (-side, 0),
+                (side, 360),
+                (-side, 360),
+            ]
             x, y = max((r.right() for r in occupied), default=cx) + 60, cy
             for dx, dy in offsets:
-                area = QRectF(cx + dx, cy + dy, WIDTHS[kind], 344)
+                area = QRectF(cx + dx, cy + dy, WIDTHS[kind], 467 if kind in HORDE_MODELS else 344)
                 if not any(r.intersects(area) for r in occupied):
                     x, y = area.x(), area.y()
                     break
             visible = self.view.mapToScene(self.view.viewport().rect()).boundingRect()
-            self.fit_on_redraw = not visible.contains(QRectF(x, y, WIDTHS[kind], 344))
+            self.fit_on_redraw = not visible.contains(
+                QRectF(x, y, WIDTHS[kind], 467 if kind in HORDE_MODELS else 344)
+            )
         node = make_node(kind, round(x), round(y))
         number = 2
         while any(n["label"] == node["label"] for n in self.doc["nodes"]):
@@ -647,7 +721,7 @@ class Window(QMainWindow):
         lite.setCheckable(True)
         lite.setChecked(node["lite"])
         view = menu.addAction("Inspect last result…")
-        view.setEnabled(key in self.results and node["kind"] not in ("image", "generate"))
+        view.setEnabled(key in self.results and node["kind"] not in IMAGE_KINDS)
         menu.addSeparator()
         duplicate = menu.addAction("Duplicate")
         delete = menu.addAction("Delete node")
@@ -683,7 +757,9 @@ class Window(QMainWindow):
             {
                 **self.doc,
                 "nodes": [n for n in self.doc["nodes"] if n["id"] != key],
-                "links": [link for link in self.doc["links"] if key not in (link["from"], link["to"])],
+                "links": [
+                    link for link in self.doc["links"] if key not in (link["from"], link["to"])
+                ],
             }
         )
 
@@ -758,7 +834,9 @@ class Window(QMainWindow):
             try:
                 node["tags"] = clean_tags(value)
                 doc["links"] = [
-                    link for link in doc["links"] if link["from"] != key or link["port"] in node["tags"]
+                    link
+                    for link in doc["links"]
+                    if link["from"] != key or link["port"] in node["tags"]
                 ]
                 self.apply(doc)
             except WorkflowError as exc:
@@ -766,6 +844,16 @@ class Window(QMainWindow):
 
     def request_options(self, key):
         values = dialogs.request_settings(self, node_by_id(self.doc, key))
+        if values:
+            self.patch(key, values)
+
+    def generation_options(self, key):
+        values = dialogs.generation_settings(self, node_by_id(self.doc, key))
+        if values:
+            self.patch(key, values)
+
+    def post_options(self, key):
+        values = dialogs.post_settings(self, node_by_id(self.doc, key))
         if values:
             self.patch(key, values)
 
@@ -799,26 +887,54 @@ class Window(QMainWindow):
         elif selection == remove:
             self.patch(key, {"image": None})
 
-    def run(self):
-        if self.running or self.mode == 2:
+    def run(self, chat_only=False, retry=None):
+        if self.running:
+            return
+        if self.mode == 2 and not chat_only:
+            self.chat.send()
             return
         if not self.doc["nodes"]:
             self.notify("Add a node before running.")
             return
-        providers = sorted({n["provider"] for n in self.doc["nodes"] if n["kind"] == "llm"})
-        if providers:
-            text = (
-                "This run will send connected inputs to "
-                + ", ".join(providers)
-                + ". API charges may apply. Continue?"
-            )
+        try:
+            branch = chat_branch(self.doc) if chat_only else self.doc["nodes"]
+            services = []
+            if any(n["kind"] == "llm" for n in branch):
+                api_base(self.credentials)
+                services.append("your custom LLM endpoint")
+            if any(n["kind"] in HORDE_MODELS for n in branch):
+                services.append("Stable Horde volunteers")
+        except WorkflowError as exc:
+            self.notify(str(exc), True)
+            if (
+                QMessageBox.question(self, "Check API settings", str(exc) + "\nOpen API settings?")
+                == QMessageBox.StandardButton.Yes
+            ):
+                self.settings()
+            return
+        if services and not (chat_only and self.chat.approved):
+            text = "Send connected inputs to " + " and ".join(services) + "? API charges may apply."
+            if any(n["kind"] == "history" for n in branch):
+                text += "\nThis includes the active chat history."
+            if any(
+                n["kind"] in HORDE_MODELS
+                and (n.get("shared") or horde_key(self.credentials) == ANONYMOUS)
+                for n in branch
+            ):
+                text += "\nShared or anonymous generations are shared with LAION."
+            if chat_only:
+                text += "\nThis also authorizes subsequent sends and retries for this chat until you edit the graph or settings."
             if QMessageBox.question(self, "Send to API", text) != QMessageBox.StandardButton.Yes:
                 return
+            self.chat.approved = chat_only
         self.running = True
-        self.base.setEnabled(False)
+        self.retry = retry
+        self.toggle_run_state(True)
         self.start_time = time.monotonic()
-        log.info("Run started · %d nodes", len(self.doc["nodes"]))
-        self.worker = Worker(self.doc, self.credentials.copy(), self)
+        log.info("Run started: %d nodes", len(branch))
+        self.worker = Worker(
+            self.doc, self.credentials.copy(), self, history(self.chat.turns, retry), chat_only
+        )
         self.worker.progress.connect(self.notify)
         self.worker.completed.connect(self.finished_run)
         self.worker.failed.connect(self.run_error)
@@ -827,12 +943,22 @@ class Window(QMainWindow):
         self.worker.start()
 
     def run_error(self, message):
+        if self.worker.stop.is_set():
+            self.notify("Run cancelled")
+            log.info("Run cancelled")
+            return
         self.notify(message, True)
         QMessageBox.warning(self, "Workflow stopped", message)
 
     def finished_run(self, doc, values):
         self.results = values
         self.apply(doc)
+        for node in doc["nodes"]:
+            if node["kind"] == "return" and not self.chat.receive(
+                values[node["id"]]["text"], self.retry
+            ):
+                dialogs.show_text(self, "Unsaved chat response", values[node["id"]]["text"])
+                return
         self.refresh_timer.start(0)
         duration = (time.monotonic() - self.start_time) * 1000
         self.notify(f"Completed in {duration:.0f} ms")
@@ -840,13 +966,34 @@ class Window(QMainWindow):
 
     def unlock(self):
         self.running = False
-        self.base.setEnabled(True)
+        self.toggle_run_state(False)
+        if self.mode == 2:
+            self.chat.field.setFocus()
+
+    def toggle_run_state(self, running):
+        for widget in (
+            self.sidebar,
+            self.stack,
+            self.name_button.parentWidget(),
+            self.tabs[0].parentWidget(),
+        ):
+            widget.setEnabled(not running)
+        self.stop_button.setVisible(running)
+        self.stop_button.setEnabled(running)
+
+    def cancel_run(self):
+        if self.running:
+            self.worker.stop.set()
+            self.stop_button.setEnabled(False)
+            self.notify("Cancelling after the active network operation...")
 
     def closeEvent(self, event):
         if self.running:
             self.notify("Wait for the current request to finish.")
             event.ignore()
         else:
+            self.session_timer.stop()
+            self.refresh_timer.stop()
             self.write_session()
             log.info("Session closed")
             event.accept()

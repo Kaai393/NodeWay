@@ -13,18 +13,27 @@ TITLES = {
     "combine": "Combine",
     "llm": "LLM Request",
     "xml": "XML Parser",
-    "generate": "Image Generation",
+    "anima": "Anima Turbo",
+    "krea": "Krea 2 Turbo",
     "display": "Text Display",
+    "history": "Chat History",
+    "return": "Return Chat Response",
+    "generate": "Image Generation",
 }
-PROVIDERS = {
-    "OpenAI": ("https://api.openai.com/v1/chat/completions", "gpt-4o-mini", "OPENAI_API_KEY"),
-    "OpenRouter": (
-        "https://openrouter.ai/api/v1/chat/completions",
-        "openai/gpt-4o-mini",
-        "OPENROUTER_API_KEY",
-    ),
-    "DeepSeek": ("https://api.deepseek.com/chat/completions", "deepseek-flash", "DEEPSEEK_API_KEY"),
-    "Custom": ("", "", "NODEWAY_API_KEY"),
+HORDE_MODELS = {"anima": "Anima-Turbo-v1.1", "krea": "Krea2-Turbo_fp8"}
+IMAGE_KINDS = ("image", "generate", *HORDE_MODELS)
+DEFAULT_GENERATION = {
+    "width": 1024,
+    "height": 1024,
+    "steps": 8,
+    "cfg": 1.0,
+    "seed": "",
+    "replaceUnsafe": True,
+    "shared": False,
+    "downgrade": True,
+    "trusted": False,
+    "slow": True,
+    "extraSlow": False,
 }
 SEPARATORS = {"Blank line": "\n\n", "New line": "\n", "Space": " ", "Comma": ", ", "None": ""}
 MAX_BYTES = 16 * 1024 * 1024
@@ -40,26 +49,30 @@ def uid() -> str:
 
 
 def blank(name="Untitled Workflow") -> dict:
-    return dict(version=1, id=uid(), name=name, nodes=[], links=[])
+    return {"version": 1, "id": uid(), "name": name, "nodes": [], "links": []}
 
 
 def entry() -> dict:
-    return dict(id=uid(), prefix="", postfix="")
+    return {"id": uid(), "prefix": "", "postfix": ""}
 
 
 def make_node(kind: str, x: int, y: int) -> dict:
-    node = dict(
-        id=uid(),
-        kind=kind,
-        label=TITLES[kind],
-        x=x,
-        y=y,
-        lite=kind in ("text", "display", "image", "generate"),
-    )
+    node = {
+        "id": uid(),
+        "kind": kind,
+        "label": TITLES[kind],
+        "x": x,
+        "y": y,
+        "lite": kind in ("text", "display", *IMAGE_KINDS),
+    }
     if kind == "combine":
         node.update(entries=[entry(), entry()], separator="\n\n")
     elif kind == "llm":
-        node.update(provider="OpenAI", model=PROVIDERS["OpenAI"][1], maxTokens=1024)
+        node.update(provider="Custom", model="gpt-4o-mini", maxTokens=1024)
+    elif kind in HORDE_MODELS:
+        node.update(DEFAULT_GENERATION)
+    elif kind == "history":
+        node.update(postRole="user", postMessage="")
     elif kind == "xml":
         node.update(tags=[], firstLevel=False)
     return node
@@ -82,13 +95,21 @@ def ports(node: dict, output: bool) -> list[str]:
             return node["tags"]
         if k == "llm":
             return ["reply", "thinking"]
-        if k in ("image", "generate"):
+        if k == "image":
+            return ["image", "caption"]
+        if k in IMAGE_KINDS:
             return ["image"]
-        return [] if k == "display" else ["text"]
+        if k == "history":
+            return ["history"]
+        return [] if k in ("display", "return") else ["text"]
     if k == "combine":
         return [row["id"] for row in node["entries"]]
     if k == "llm":
-        return ["system", "user", "image"]
+        return ["system", "history", "user", "image"]
+    if k == "history":
+        return ["post"]
+    if k in HORDE_MODELS:
+        return ["text", "negative"]
     return [] if k in ("text", "image") else ["text"]
 
 
@@ -109,7 +130,11 @@ def order(doc: dict) -> list[dict]:
             or q not in ports(index[b], False)
         ):
             raise WorkflowError("This connection has a missing node or port.")
-        if (index[a]["kind"] in ("image", "generate")) != (index[b]["kind"] == "llm" and q == "image"):
+        if (index[a]["kind"] == "history") != (index[b]["kind"] == "llm" and q == "history"):
+            raise WorkflowError("Connect Chat History to the History input of an LLM Request.")
+        if (index[a]["kind"] in IMAGE_KINDS and p == "image") != (
+            index[b]["kind"] == "llm" and q == "image"
+        ):
             raise WorkflowError("Connect image outputs to a vision input and text to a text input.")
         if (b, q) in used:
             raise WorkflowError("An input can have only one source.")
@@ -179,6 +204,8 @@ def validate(doc: dict) -> dict:
                         "label",
                         "x",
                         "y",
+                        "portraitX",
+                        "portraitY",
                         "lite",
                         "collapsed",
                         "text",
@@ -194,20 +221,27 @@ def validate(doc: dict) -> dict:
                         "maxTokens",
                         "jsonMode",
                         "effort",
+                        "postRole",
+                        "postMessage",
+                        "completionTokens",
+                        *DEFAULT_GENERATION,
                     }
                 )
             )
             check(ID.fullmatch(n["id"]) and n["kind"] in TITLES)
             for key in ("x", "y"):
                 check(math.isfinite(n[key]) and abs(n[key]) <= 100000)
+            for key in ("portraitX", "portraitY"):
+                if key in n:
+                    check(math.isfinite(n[key]) and abs(n[key]) <= 100000)
             string(n["label"], 80, True)
             check(type(n["lite"]) is bool)
             for key in ("collapsed", "firstLevel", "jsonMode"):
                 check(type(n.get(key, False)) is bool)
             string(n.get("text", ""), 2_000_000)
             string(n.get("separator", ""), 10000)
+            string(n.get("image", ""), 12_000_000)
             if n.get("image"):
-                string(n["image"], 12_000_000)
                 header, content = n["image"].split(",", 1)
                 check(
                     header
@@ -228,11 +262,30 @@ def validate(doc: dict) -> dict:
                     string(row["postfix"], 10000)
             if n["kind"] == "xml":
                 check(isinstance(n["tags"], list) and n["tags"] == clean_tags(",".join(n["tags"])))
+            if n["kind"] == "history":
+                check(n.get("postRole", "user") in ("user", "system"))
+                string(n.get("postMessage", ""), 2_000_000)
+            if n["kind"] in HORDE_MODELS:
+                settings = {**DEFAULT_GENERATION, **n}
+                for field in ("width", "height"):
+                    size = settings[field]
+                    check(type(size) is int and 64 <= size <= 3072 and size % 64 == 0)
+                check(type(settings["steps"]) is int and 1 <= settings["steps"] <= 500)
+                check(type(settings["cfg"]) in (int, float) and 0 <= settings["cfg"] <= 100)
+                string(settings["seed"], 128)
+                for field, default in DEFAULT_GENERATION.items():
+                    if type(default) is bool:
+                        check(type(settings[field]) is bool)
             if n["kind"] == "llm":
-                check(n["provider"] in PROVIDERS)
+                # Old v1 files keep their model ID, never a provider-specific transport.
+                check(n.get("provider", "Custom") in ("OpenAI", "OpenRouter", "DeepSeek", "Custom"))
+                n["provider"] = "Custom"
+                check(type(n.get("completionTokens", False)) is bool)
                 string(n["model"], 200)
                 check(0 <= n.get("temperature", 1) <= 2 and 0 <= n.get("topP", 1) <= 1)
-                check(isinstance(n.get("maxTokens", 1), int) and 1 <= n.get("maxTokens", 1) <= 1000000)
+                check(
+                    isinstance(n.get("maxTokens", 1), int) and 1 <= n.get("maxTokens", 1) <= 1000000
+                )
                 check(n.get("effort", "") in ("", "none", "low", "medium", "high"))
         for link in doc["links"]:
             check(

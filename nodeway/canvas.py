@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from math import floor
 
-from PyQt6.QtCore import Qt, QPointF
+from PyQt6.QtCore import QPointF, Qt
 from PyQt6.QtGui import QBrush, QColor, QKeySequence, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import (
     QGraphicsDropShadowEffect,
     QGraphicsScene,
     QGraphicsView,
-    QPlainTextEdit,
     QMenu,
+    QPlainTextEdit,
 )
 
 from .cards import Card
@@ -78,7 +78,9 @@ class Canvas(QGraphicsView):
         box = self.scene().itemsBoundingRect()
         self.resetTransform()
         if not box.isNull():
-            self.zoom(min(1.1, (self.width() - 88) / box.width(), (self.height() - 80) / box.height()))
+            self.zoom(
+                min(1.1, (self.width() - 88) / box.width(), (self.height() - 80) / box.height())
+            )
             self.centerOn(box.center())
         else:
             self.centerOn(0, 0)
@@ -116,7 +118,9 @@ class Canvas(QGraphicsView):
     def linked_color(self, key, output, port):
         if output:
             return self.cards[key].widget().color
-        link = next((e for e in self.app.doc["links"] if e["to"] == key and e["input"] == port), None)
+        link = next(
+            (e for e in self.app.doc["links"] if e["to"] == key and e["input"] == port), None
+        )
         if link and link["from"] in self.cards:
             return self.cards[link["from"]].widget().color
         return "#858585"
@@ -246,7 +250,9 @@ class Canvas(QGraphicsView):
         if self.moving:
             proxy, _ = self.moving
             self.moving = None
-            self.app.patch(proxy.widget().key, {"x": round(proxy.x()), "y": round(proxy.y())}, False)
+            self.app.patch(
+                proxy.widget().key, {"x": round(proxy.x()), "y": round(proxy.y())}, False
+            )
         elif self.panning is not None:
             self.panning = None
         elif self.pending:

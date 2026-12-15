@@ -17,7 +17,16 @@ from PyQt6.QtWidgets import (
 )
 
 from .dialogs import image_pixmap
-from .model import SEPARATORS, TITLES, incoming, node_by_id, ports
+from .model import (
+    DEFAULT_GENERATION,
+    HORDE_MODELS,
+    IMAGE_KINDS,
+    SEPARATORS,
+    TITLES,
+    incoming,
+    node_by_id,
+    ports,
+)
 from .visuals import COLORS, button, gradient, label, pixmap
 
 WIDTHS = {
@@ -28,6 +37,10 @@ WIDTHS = {
     "xml": 288,
     "display": 310,
     "generate": 296,
+    "anima": 314,
+    "krea": 314,
+    "history": 296,
+    "return": 320,
 }
 
 
@@ -105,6 +118,25 @@ class Card(QFrame):
             height = self.chat_card()
         elif self.kind == "xml":
             height = self.xml_card()
+        elif self.kind in HORDE_MODELS:
+            height = self.generation_card()
+        elif self.kind == "history":
+            self.port(False, "post", 70, "Post (optional)")
+            self.port(True, "history", 70, "History")
+            self.caption("Active chat, including selected replies", 106)
+            self.action(
+                16,
+                150,
+                self.w - 32,
+                "Post-history message",
+                lambda: app.post_options(self.key),
+                "tune",
+            )
+            height = 184
+        elif self.kind == "return":
+            self.port(False, "text", 70, "Assistant response")
+            self.action(16, 114, self.w - 32, "Open Chat", lambda: app.switch(2), "chat")
+            height = 146
         else:
             height = self.image_card()
         self.setFixedSize(self.w, height)
@@ -160,7 +192,9 @@ class Card(QFrame):
             field.textChanged.connect(change)
             return 232
         self.caption(str(len(field.toPlainText().split())) + " words", 315)
-        self.action(self.w - 101, 315, 86, "Copy", lambda: self.app.copy(field.toPlainText()), "copy")
+        self.action(
+            self.w - 101, 315, 86, "Copy", lambda: self.app.copy(field.toPlainText()), "copy"
+        )
         return 342
 
     def combine_card(self):
@@ -231,23 +265,65 @@ class Card(QFrame):
 
     def chat_card(self):
         for i, (port, title) in enumerate(
-            [("system", "System"), ("user", "User"), ("image", "Image · optional")]
+            [
+                ("system", "System"),
+                ("history", "History"),
+                ("user", "User"),
+                ("image", "Image (optional)"),
+            ]
         ):
-            self.port(False, port, 69 + 34 * i, title)
-        self.caption(self.n["provider"] + " / " + self.n["model"], 177, muted=False)
+            self.port(False, port, 65 + 30 * i, title)
+        self.caption(self.n["provider"] + " / " + self.n["model"], 191, muted=False)
         self.action(
-            16, 217, self.w - 32, "Request settings", lambda: self.app.request_options(self.key), "tune"
+            16,
+            231,
+            self.w - 32,
+            "Request settings",
+            lambda: self.app.request_options(self.key),
+            "tune",
         )
-        self.port(True, "reply", 264, "Reply")
-        self.port(True, "thinking", 300, "Thinking")
-        return 324
+        self.port(True, "reply", 276, "Reply")
+        self.port(True, "thinking", 310, "Thinking")
+        return 334
+
+    def generation_card(self):
+        cfg = {**DEFAULT_GENERATION, **self.n}
+        self.port(False, "text", 69, "Prompt")
+        self.port(True, "image", 69, "Image")
+        self.port(False, "negative", 102, "Negative prompt (optional)")
+        holder = label("Run to generate an image", self)
+        holder.setGeometry(16, 125, self.w - 32, 248)
+        thumbnail(holder, self.n.get("image"), self.w - 34, 246)
+        self.caption(
+            f"{cfg['width']} x {cfg['height']}    /    {cfg['steps']} steps    /    CFG {cfg['cfg']:g}",
+            395,
+        )
+        self.action(
+            16,
+            436,
+            self.w - 86,
+            "Generation settings",
+            lambda: self.app.generation_options(self.key),
+            "tune",
+        )
+        more = self.action(
+            self.w - 54,
+            436,
+            38,
+            "",
+            lambda: self.app.image_actions(self.key),
+            "dots",
+            tip="Full screen, copy or save image",
+        )
+        more.setEnabled(bool(self.n.get("image")))
+        return 467
 
     def image_card(self):
         generated = self.kind == "generate"
         self.port(True, "image", 69, "Image")
         if generated:
             self.port(False, "text", 69, "Prompt")
-        holder = label("Generation placeholder" if generated else "Choose or paste an image", self)
+        holder = label("Load preview" if generated else "Choose or paste an image", self)
         holder.setGeometry(16, 93, self.w - 32, 130)
         thumbnail(holder, self.n.get("image"), self.w - 34, 128)
         self.action(
@@ -268,6 +344,14 @@ class Card(QFrame):
             tip="Image actions",
         )
         more.setEnabled(bool(self.n.get("image")))
+        if not generated:
+            self.port(True, "caption", 292, "Caption")
+            field = QPlainTextEdit(self)
+            field.setPlaceholderText("Optional text caption…")
+            field.setGeometry(16, 311, self.w - 32, 74)
+            field.setPlainText(self.n.get("text", ""))
+            field.textChanged.connect(lambda: self.app.input_text(self.key, field.toPlainText()))
+            return 400
         return 282
 
 
@@ -305,13 +389,29 @@ class Lite(QScrollArea):
             bar.addStretch()
             bar.addWidget(label(TITLES[kind], name="hint"))
             wrap.addLayout(bar)
-            if kind in ("image", "generate"):
-                pic = label("Image preview" if kind == "image" else "Generation placeholder")
+            if kind in IMAGE_KINDS:
+                pic = label("Run to generate an image" if kind in HORDE_MODELS else "Image preview")
                 pic.setFixedHeight(200)
                 thumbnail(pic, node.get("image"), 420, 196)
                 wrap.addWidget(pic)
-                bar.addWidget(button("Choose", callback=lambda k=key: self.app.load_image(k)))
-                bar.addWidget(button("Paste", callback=lambda k=key: self.app.load_image(k, True)))
+                if kind in HORDE_MODELS:
+                    bar.addWidget(
+                        button("Settings", "tune", lambda k=key: self.app.generation_options(k))
+                    )
+                else:
+                    bar.addWidget(button("Choose", callback=lambda k=key: self.app.load_image(k)))
+                    bar.addWidget(
+                        button("Paste", callback=lambda k=key: self.app.load_image(k, True))
+                    )
+                if kind == "image":
+                    caption = QPlainTextEdit()
+                    caption.setPlainText(node.get("text", ""))
+                    caption.setPlaceholderText("Optional text caption…")
+                    caption.setFixedHeight(90)
+                    caption.textChanged.connect(
+                        lambda k=key, f=caption: self.app.input_text(k, f.toPlainText())
+                    )
+                    wrap.addWidget(caption)
                 if node.get("image"):
                     bar.addWidget(
                         button(symbol="dots", callback=lambda k=key: self.app.image_actions(k))
@@ -333,7 +433,9 @@ class Lite(QScrollArea):
                         lambda k=key, f=field: self.app.input_text(k, f.toPlainText())
                     )
                 else:
-                    bar.addWidget(button("Copy", "copy", lambda f=field: self.app.copy(f.toPlainText())))
+                    bar.addWidget(
+                        button("Copy", "copy", lambda f=field: self.app.copy(f.toPlainText()))
+                    )
             layout.addWidget(panel)
         layout.addStretch(1)
         self.setWidget(body)

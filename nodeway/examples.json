@@ -15,6 +15,34 @@
       ]
     },
     {
+      "version": 1, "id": "illustrate", "name": "Scene Illustrator",
+      "nodes": [
+        {"id":"scene","kind":"text","label":"Scene","x":0,"y":0,"lite":true,"text":"A lone traveler in a red cloak overlooking a vast mountain valley at sunset."},
+        {"id":"style","kind":"text","label":"Style","x":0,"y":294,"lite":true,"text":"Anime landscape, sweeping golden clouds, deep teal shadows, cinematic lighting."},
+        {"id":"join","kind":"combine","label":"Combine","x":396,"y":115,"lite":false,"separator":"\n","entries":[{"id":"a","prefix":"","postfix":""},{"id":"b","prefix":"","postfix":""}]},
+        {"id":"art","kind":"anima","label":"Anima Turbo","x":766,"y":30,"lite":true}
+      ],
+      "links": [
+        {"from":"scene","port":"text","to":"join","input":"a"},
+        {"from":"style","port":"text","to":"join","input":"b"},
+        {"from":"join","port":"text","to":"art","input":"text"}
+      ]
+    },
+    {
+      "version": 1, "id": "chat", "name": "Chat Assistant",
+      "nodes": [
+        {"id":"persona","kind":"text","label":"System message","x":0,"y":0,"lite":true,"text":"You are a helpful writing partner. Answer clearly and use specific examples."},
+        {"id":"history","kind":"history","label":"Chat History","x":0,"y":294,"lite":false,"postRole":"user","postMessage":""},
+        {"id":"model","kind":"llm","label":"LLM Request","x":396,"y":68,"lite":false,"provider":"Custom","model":"gpt-4o-mini","maxTokens":1024},
+        {"id":"reply","kind":"return","label":"Return Chat Response","x":810,"y":170,"lite":false}
+      ],
+      "links": [
+        {"from":"persona","port":"text","to":"model","input":"system"},
+        {"from":"history","port":"history","to":"model","input":"history"},
+        {"from":"model","port":"reply","to":"reply","input":"text"}
+      ]
+    },
+    {
       "version": 1, "id": "prompt", "name": "Prompt Builder",
       "nodes": [
         {"id":"role","kind":"text","label":"Role","x":0,"y":0,"lite":true,"text":"a travel writer who knows the back streets of Kyoto"},
@@ -47,7 +75,7 @@
       "nodes": [
         {"id":"instruction","kind":"text","label":"Instructions","x":0,"y":0,"lite":false,"text":"Summarize the passage in one clear sentence. Preserve the most important details."},
         {"id":"passage","kind":"text","label":"Passage","x":0,"y":294,"lite":true,"text":"A community garden opened on Saturday. The former parking lot now has twenty plots, two greenhouses and a free seed exchange."},
-        {"id":"model","kind":"llm","label":"LLM Request","x":396,"y":83,"lite":false,"provider":"OpenAI","model":"gpt-4o-mini","maxTokens":1024,"temperature":0.5},
+        {"id":"model","kind":"llm","label":"LLM Request","x":396,"y":83,"lite":false,"provider":"Custom","model":"gpt-4o-mini","maxTokens":1024,"temperature":0.5},
         {"id":"result","kind":"display","label":"Summary","x":805,"y":89,"lite":true,"text":""}
       ],
       "links": [
@@ -58,6 +86,17 @@
     }
   ],
   "presets": [
+    {
+      "version":1,"id":"krea2","name":"Krea 2 landscape",
+      "nodes":[
+        {"id":"input","kind":"text","label":"Scene","x":0,"y":0,"lite":true,"text":"A glass observatory at the edge of a pine forest under the northern lights."},
+        {"id":"avoid","kind":"text","label":"Negative prompt","x":0,"y":294,"lite":true,"text":"text, watermark"},
+        {"id":"art","kind":"krea","label":"Krea 2 Turbo","x":420,"y":65,"lite":true}
+      ],"links":[
+        {"from":"input","port":"text","to":"art","input":"text"},
+        {"from":"avoid","port":"text","to":"art","input":"negative"}
+      ]
+    },
     {
       "version":1,"id":"basic","name":"Text passthrough",
       "nodes":[
@@ -70,7 +109,7 @@
       "nodes":[
         {"id":"guide","kind":"text","label":"Prompt","x":0,"y":0,"lite":true,"text":"Write an accessible one-sentence caption for this image."},
         {"id":"image","kind":"image","label":"Photo","x":0,"y":266,"lite":true},
-        {"id":"model","kind":"llm","label":"LLM Request","x":396,"y":90,"lite":false,"provider":"OpenAI","model":"gpt-4o-mini","maxTokens":1024},
+        {"id":"model","kind":"llm","label":"LLM Request","x":396,"y":90,"lite":false,"provider":"Custom","model":"gpt-4o-mini","maxTokens":1024},
         {"id":"output","kind":"display","label":"Caption","x":804,"y":90,"lite":true}
       ],"links":[
         {"from":"guide","port":"text","to":"model","input":"user"},
@@ -82,7 +121,7 @@
       "version":1,"id":"review","name":"Reply and reasoning",
       "nodes":[
         {"id":"prompt","kind":"text","label":"Question","x":0,"y":135,"lite":true,"text":"What is the sum of the first 100 odd numbers?"},
-        {"id":"model","kind":"llm","label":"LLM Request","x":397,"y":88,"lite":false,"provider":"DeepSeek","model":"deepseek-flash","maxTokens":2048},
+        {"id":"model","kind":"llm","label":"LLM Request","x":397,"y":88,"lite":false,"provider":"Custom","model":"gpt-4o-mini","maxTokens":2048},
         {"id":"a","kind":"display","label":"Reply","x":807,"y":-90,"lite":true},
         {"id":"b","kind":"display","label":"Thinking","x":807,"y":294,"lite":true}
       ],"links":[

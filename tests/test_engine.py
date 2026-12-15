@@ -19,9 +19,13 @@ class Workflows(unittest.TestCase):
         self.directory.cleanup()
 
     def test_examples(self):
-        self.assertEqual(len(self.store.library), 7)
+        self.assertEqual(len(self.store.library), 10)
         for doc, _, _ in self.store.library.values():
-            result, _ = execute(doc, request=lambda *args: {"reply": "Yes", "thinking": "Steps"})
+            result, _ = execute(
+                doc,
+                request=lambda *args: {"reply": "Yes", "thinking": "Steps"},
+                generate=lambda *args, **kwargs: "data:image/webp;base64,AAAA",
+            )
             validate(result)
             if doc["id"] in ("story", "prompt", "extract"):
                 self.assertEqual(doc, result)
@@ -41,6 +45,18 @@ class Workflows(unittest.TestCase):
         self.assertIn(") / The lighthouse", text)
         self.assertEqual(text, outputs[extra["id"]]["text"])
         self.assertNotEqual(text, node_by_id(doc, "story")["text"])
+
+    def test_image_caption_is_text_not_vision_data(self):
+        doc = self.store.library["story"][0]
+        pic = make_node("image", 0, 300)
+        pic["text"] = "The sky turned gold."
+        doc["nodes"].append(pic)
+        connect(doc, pic["id"], "caption", "join", "b")
+        _, result = execute(doc)
+        self.assertTrue(result["story"]["text"].endswith(pic["text"]))
+        self.assertEqual(result[pic["id"]]["image"], "")
+        with self.assertRaises(WorkflowError):
+            connect(doc, pic["id"], "image", "join", "b")
 
     def test_invalid_connections_are_atomic(self):
         doc = self.store.library["story"][0]
@@ -66,18 +82,21 @@ class Workflows(unittest.TestCase):
     def test_chat(self):
         n = make_node("llm", 0, 0)
         self.assertEqual(
-            payload(n, {"system": "context"})["messages"], [{"role": "system", "content": "context"}]
+            payload(n, {"system": "context"})["messages"],
+            [{"role": "system", "content": "context"}],
         )
         data = payload(n, {"user": "look", "image": "data:image/png;base64,AAAA"})
         self.assertEqual(data["messages"][0]["content"][1]["type"], "image_url")
         with self.assertRaises(WorkflowError):
             payload(n, {})
-        with patch("nodeway.engine.build_opener") as client:
+        with patch("nodeway.remote.build_opener") as client:
             response = client.return_value.open.return_value.__enter__.return_value
             response.read.return_value = json.dumps(
                 {"choices": [{"message": {"content": "reply", "reasoning_content": "notes"}}]}
             ).encode()
-            result = completion(n, {"user": "hello"}, {"OpenAI": "test-only"})
+            result = completion(
+                n, {"user": "hello"}, {"Custom": "test-only", "url": "https://example.org/v1"}
+            )
             self.assertEqual(result, {"reply": "reply", "thinking": "notes"})
 
     def test_session_and_presets(self):
