@@ -16,11 +16,11 @@ from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLineEdit,
-    QSizePolicy,
     QMainWindow,
     QMenu,
     QMessageBox,
     QScrollArea,
+    QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -40,6 +40,7 @@ from .model import (
     HORDE_MODELS,
     IMAGE_KINDS,
     IMAGE_VIEWS,
+    LLM_KINDS,
     SEPARATORS,
     ST_KINDS,
     TITLES,
@@ -75,6 +76,8 @@ set its order, prefix and postfix. XML Parser can discover output tags.
 
 Image Input can limit the long edge, short edge or total megapixels.
 Size Pick supplies width and height to either Stable Horde model.
+Wire up to five LoRA outputs to a model. Triggers follow the positive
+prompt in socket order. Fetch samplers in Generation settings.
 Display Image previews in memory. Save Image writes to images/ on Run.
 Use the image menu to view full-screen, copy or save manually.
 
@@ -88,7 +91,11 @@ Ctrl+Z         Undo                               Ctrl+Y   Redo
 Ctrl+D         Duplicate selection      Ctrl+K   Find a node
 F                 Fit graph                         Esc       Cancel connection
 
-Set a hosted HTTPS chat completion URL in API settings. Only the URL
+LLM Request can end with an assistant Prefill for supported models.
+Text Completion sends a raw Prompt to /completions, with an optional
+Suffix for insertion. Wires override typed Prefill and Suffix values.
+
+Set a hosted HTTPS API base URL in API settings. Only the URL
 and Stable Horde key are saved to config/settings.json. The LLM key
 is kept in memory. Connected inputs may go to paid APIs. Anonymous
 image requests are shared. Review imported workflows before running.
@@ -163,7 +170,9 @@ class Window(QMainWindow):
         self.running = False
         self.mode = 0
         self.setWindowIcon(icon("brand"))
-        self.resize(1430, 890)
+        # Keep the restored size usable even if the desktop ignores maximization.
+        area = self.screen().availableGeometry()
+        self.resize(min(1430, area.width()), min(890, area.height() - 40))
         self.setMinimumSize(720, 460)
         self.setObjectName("main")
         self.base = QWidget()
@@ -333,9 +342,16 @@ class Window(QMainWindow):
 
     def filter_nodes(self, text):
         term = text.strip().casefold()
+        aliases = {
+            "llm": "chat completion prefill",
+            "text_completion": "llm prompt",
+            "lora": "stable horde adapter",
+            "anima": "stable horde image request",
+            "krea": "stable horde image request",
+        }
         matched = False
         for kind, btn in self.node_buttons.items():
-            show = term in (TITLES[kind] + " " + kind).casefold()
+            show = term in f"{TITLES[kind]} {kind} {aliases.get(kind, '')}".casefold()
             btn.setVisible(show)
             matched |= show
         self.no_nodes.setVisible(not matched)
@@ -819,10 +835,14 @@ class Window(QMainWindow):
             ]
             height = (
                 490
-                if kind in ("image", *HORDE_MODELS, *ST_KINDS)
-                else (410 if kind in IMAGE_VIEWS else 344)
+                if kind in ("image", *ST_KINDS)
+                else (410 if kind in (*IMAGE_VIEWS, *HORDE_MODELS) else 344)
             )
-            side = -395 if kind in ("text", "image", "size", "history", "read_st_card") else 395
+            side = (
+                -395
+                if kind in ("text", "image", "size", "lora", "history", "read_st_card")
+                else 395
+            )
             offsets = [
                 (0, 0),
                 (side, 0),
@@ -1097,7 +1117,7 @@ class Window(QMainWindow):
         try:
             branch = chat_branch(self.doc) if chat_only else self.doc["nodes"]
             services = []
-            if any(n["kind"] == "llm" for n in branch):
+            if any(n["kind"] in LLM_KINDS for n in branch):
                 api_base(self.credentials)
                 services.append("your custom LLM endpoint")
             if any(n["kind"] in HORDE_MODELS for n in branch):
@@ -1112,6 +1132,9 @@ class Window(QMainWindow):
             return
         if services and not (chat_only and self.chat.approved):
             text = "Send connected inputs to " + " and ".join(services) + "? API charges may apply."
+            candidates = max(n.get("bestOf", 1) for n in branch)
+            if candidates > 1:
+                text += f"\nBest of can bill up to {candidates} candidates per text completion."
             if any(n["kind"] == "history" for n in branch):
                 text += "\nThis includes the active chat history."
             if any(

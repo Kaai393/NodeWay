@@ -5,7 +5,7 @@ import unittest
 import zlib
 from unittest.mock import Mock
 
-from PyQt6.QtGui import QImage, QColor
+from PyQt6.QtGui import QColor, QImage
 
 from nodeway.engine import execute
 from nodeway.images import encode, save_images

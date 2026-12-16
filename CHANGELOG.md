@@ -1,3 +1,14 @@
+# NodeWay 1.4.0
+
+Changes since [1.3.0](https://github.com/LeiLeiMio393/NodeWay/tree/e6e7905da6d83d72b783f2512a90de1d94b9afc1):
+
+- Add a LoRA node with name or Civitai ID, explicit version selection, model and CLIP strengths, trigger words and bypass. Both Horde nodes accept five typed inputs in numbered order.
+- Keep the recommended `er_sde` sampler and `simple` scheduler for both Turbo models. Add optional per-request overrides, asynchronous public sampler discovery and offline fallback choices.
+- Remove the manual Image Generation placeholder. Older graphs load it as a local Image Input, preserving the preview and outgoing wires. The unused incoming text wire is removed.
+- Add optional assistant prefill to LLM Request and an overriding Prefill input. Include prefill after history, text and vision parts without changing chat storage.
+- Add a separate Text Completion node for raw `/completions` prompts, insertion suffixes, stops, penalties, seed, best of, echo, token log probabilities and provider-specific sampling. Both LLM modes accept either full endpoint or the API base in settings.
+- Add Lite controls, compact settings, search aliases, API consent for text completions and regression tests. No new runtime dependencies. Back up workflows before upgrading; older versions cannot open the new fields or nodes.
+
 # NodeWay 1.3.0
 
 Changes since 1.2.0:

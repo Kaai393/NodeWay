@@ -5,9 +5,11 @@ from __future__ import annotations
 import base64
 import logging
 import os
+import re
 from pathlib import Path
 
 from PyQt6.QtCore import (
+    QEvent,
     QObject,
     QRunnable,
     Qt,
@@ -16,6 +18,7 @@ from PyQt6.QtCore import (
 )
 from PyQt6.QtGui import QImageReader, QPixmap
 from PyQt6.QtWidgets import (
+    QAbstractSpinBox,
     QApplication,
     QCheckBox,
     QComboBox,
@@ -34,10 +37,19 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from .horde import ANONYMOUS, horde_key
+from .horde import ANONYMOUS, SAMPLERS, SCHEDULER, fetch_samplers, horde_key
 from .images import MAX_PNG_BYTES, decode, encode, fit_image
-from .model import DEFAULT_GENERATION, HORDE_MODELS, TITLES, WorkflowError, size_links
+from .model import (
+    DEFAULT_GENERATION,
+    DEFAULT_SAMPLER,
+    HORDE_MODELS,
+    TITLES,
+    WorkflowError,
+    incoming,
+    size_links,
+)
 from .remote import fetch_models
+from .sampling import COMMON, EXTENSIONS, TEXT_ONLY
 from .sizes import horde_pixels
 from .visuals import button, label
 
@@ -79,6 +91,9 @@ class Form(QDialog):
 
     def exec(self):
         # Keep the title and OK/Cancel buttons fixed even at 800 × 600.
+        for field in self.field_body.findChildren((QAbstractSpinBox, QComboBox)):
+            field.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            field.installEventFilter(self)
         screen = self.screen().availableGeometry()
         wanted = self.field_body.sizeHint()
         self.scroller.setMinimumHeight(min(74, wanted.height() + 2))
@@ -86,6 +101,13 @@ class Form(QDialog):
         height = wanted.height() + (181 if self.body.count() > 3 else 127)
         self.resize(w, min(screen.height() - 78, height))
         return super().exec()
+
+    def eventFilter(self, field, event):
+        # Scrolling a long form must not change a sampler or token budget in passing.
+        if event.type() == QEvent.Type.Wheel and not field.hasFocus():
+            event.ignore()
+            return True
+        return super().eventFilter(field, event)
 
     def line(self, title, value, limit=80):
         field = QLineEdit(value)
@@ -128,7 +150,8 @@ def api_settings(owner, session):
     dialog = Form(
         owner,
         "API settings",
-        "Custom OpenAI-compatible chat completions only. Enter an HTTPS base URL or the full endpoint. Leave fields blank to use environment variables. The LLM key is session-only.",
+        "OpenAI-compatible chat and text completions. Enter an HTTPS base URL or either full "
+        "endpoint. Leave fields blank to use environment variables. The LLM key is session-only.",
     )
     fields = {"url": dialog.line("API URL", session.get("url", ""), 2048)}
     fields["url"].setPlaceholderText(
@@ -153,46 +176,44 @@ def api_settings(owner, session):
         return {k: f.text().strip() for k, f in fields.items()}
 
 
-class ModelSignals(QObject):
+class CatalogSignals(QObject):
     finished = pyqtSignal(list, str)
 
 
-class ModelFetch(QRunnable):
-    def __init__(self, credentials):
+class CatalogFetch(QRunnable):
+    def __init__(self, loader, *args):
         super().__init__()
-        self.settings = credentials.copy()
-        self.signals = ModelSignals()
+        self.loader, self.args = loader, args
+        self.signals = CatalogSignals()
 
     def run(self):
         try:
-            self.signals.finished.emit(fetch_models(self.settings), "")
+            self.signals.finished.emit(self.loader(*self.args), "")
         except WorkflowError as exc:
-            log.error("Model list: %s", exc)
+            log.error("Catalog: %s", exc)
             self.signals.finished.emit([], str(exc))
-        except Exception:
-            log.exception("Unexpected model list failure")
-            self.signals.finished.emit([], "Could not load models. Enter a model ID manually.")
+        except Exception as exc:
+            log.error("Unexpected catalog failure (%s)", type(exc).__name__)
+            self.signals.finished.emit([], "Could not load the list. Kept existing choices.")
         finally:
-            self.settings.clear()
+            self.args = ()
 
 
-class ModelPicker(QWidget):
-    def __init__(self, form, current, credentials):
+class CatalogPicker(QWidget):
+    def __init__(self, form, subject):
         super().__init__(form)
-        self.credentials = credentials
+        self.subject = subject
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
         row = QHBoxLayout()
         box.addLayout(row)
         self.combo = QComboBox()
-        self.combo.setEditable(True)
+        self.combo.setAccessibleName(subject.title())
         self.combo.setMinimumContentsLength(16)
         self.combo.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
-        self.combo.lineEdit().setMaxLength(200)
-        self.combo.setCurrentText(current)
-        self.fetch = button("Fetch models", "retry", self.start)
+        self.fetch = button("Fetch " + subject, "retry", self.start)
         row.addWidget(self.combo, 1)
         row.addWidget(self.fetch)
         self.status = label(name="muted")
@@ -202,77 +223,194 @@ class ModelPicker(QWidget):
 
     def start(self):
         self.fetch.setEnabled(False)
-        self.status.setText("Fetching available models...")
+        self.status.setText(f"Fetching {self.subject}...")
         self.status.show()
-        job = ModelFetch(self.credentials)
+        job = self.new_job()
         job.signals.finished.connect(self.loaded)
         QThreadPool.globalInstance().start(job)
 
     def loaded(self, ids, error):
         self.fetch.setEnabled(True)
-        self.status.setText(error or f"{len(ids)} models available. Choose a model or enter an ID.")
+        self.status.setText(error or f"Loaded {len(ids)} {self.subject}.")
         if ids:
-            previous = self.combo.currentText()
-            self.combo.clear()
-            self.combo.addItems(ids)
-            self.combo.setCurrentText(previous or ids[0])
+            self.replace_choices(ids)
             if self.isVisible():
                 self.combo.showPopup()
 
 
+class ModelPicker(CatalogPicker):
+    def __init__(self, form, current, credentials):
+        super().__init__(form, "models")
+        self.credentials = credentials
+        self.combo.setEditable(True)
+        self.combo.lineEdit().setMaxLength(200)
+        self.combo.lineEdit().setPlaceholderText("Enter model ID")
+        self.combo.setCurrentText(current)
+
+    def new_job(self):
+        return CatalogFetch(fetch_models, self.credentials.copy())
+
+    def replace_choices(self, ids):
+        previous = self.combo.currentText()
+        self.combo.clear()
+        self.combo.addItems(ids)
+        self.combo.setCurrentText(previous or ids[0])
+
+
+class SamplerPicker(CatalogPicker):
+    def __init__(self, form, current):
+        super().__init__(form, "samplers")
+        self.combo.setMaxVisibleItems(10)
+        self.combo.setToolTip("Use the recommended default or override it for this request only.")
+        self.replace_choices(SAMPLERS, current)
+
+    def new_job(self):
+        return CatalogFetch(fetch_samplers)
+
+    def replace_choices(self, ids, current=None):
+        if current is None:
+            current = self.combo.currentData()
+        self.combo.clear()
+        self.combo.addItem(f"Default ({DEFAULT_SAMPLER})", "")
+        if current and current not in ids:
+            self.combo.addItem(current + " (saved)", current)
+        for sampler in ids:
+            self.combo.addItem(sampler, sampler)
+        self.combo.setCurrentIndex(self.combo.findData(current))
+
+
+def sampling_controls(form, node, params, controls):
+    for param in params:
+        box = QSpinBox() if isinstance(param.step, int) else QDoubleSpinBox()
+        if isinstance(box, QDoubleSpinBox):
+            box.setDecimals(3)
+        box.setAccessibleName(param.title)
+        default = param.minimum - param.step
+        box.setRange(default, param.maximum)
+        box.setSingleStep(param.step)
+        box.setSpecialValueText("Default")
+        box.setValue(node.get(param.field, default))
+        form.fields.addRow(param.title, box)
+        controls[param] = box
+
+
+def parse_stops(text):
+    escapes = {"n": "\n", "r": "\r", "\\": "\\"}
+    stops = [
+        re.sub(r"\\([nr\\])", lambda m: escapes[m[1]], line) for line in text.split("\n") if line
+    ]
+    if len(stops) > 4 or any(len(s) > 1024 or "\0" in s for s in stops):
+        raise WorkflowError("Use up to 4 stop sequences of at most 1,024 characters each.")
+    return stops
+
+
+def stop_lines(stops):
+    return "\n".join(
+        s.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r") for s in stops
+    )
+
+
 def request_settings(owner, node):
+    text_mode = node["kind"] == "text_completion"
     form = Form(
         owner,
-        "Chat completion",
-        "Custom OpenAI-compatible API. Enter a model ID or fetch the list from the URL in API settings. Leave unsupported sampling options on Default.",
+        "Text completion" if text_mode else "Chat completion",
+        "Raw prompt via /completions. Best of can multiply token charges. Leave unsupported options on Default."
+        if text_mode
+        else "Messages via /chat/completions. Prefill adds a final assistant message. "
+        "Use it only with a model that supports continuation.",
     )
+    form.fields.setSpacing(8)
+    form.body.setSpacing(10)
     model = ModelPicker(form, node["model"], owner.credentials)
     form.fields.addRow("Model ID", model)
-    tokens = QSpinBox()
-    tokens.setRange(0, 1000000)
-    tokens.setSpecialValueText("Default")
-    tokens.setValue(node.get("maxTokens", 0))
-    form.fields.addRow("Max tokens", tokens)
-    completion_tokens = QCheckBox("Use max_completion_tokens")
-    completion_tokens.setChecked(node.get("completionTokens", False))
-    form.fields.addRow("Token field", completion_tokens)
+    option = "suffix" if text_mode else "prefill"
+    tail = QPlainTextEdit(node.get(option, ""))
+    tail.setFixedHeight(78)
+    tail.setAccessibleName(option.title())
+    tail.setPlaceholderText(
+        "Optional insertion suffix" if text_mode else "Optional assistant prefix"
+    )
+    wired = incoming(owner.doc, node, option)
+    form.fields.addRow(option.title() + (" (wired)" if wired else ""), tail)
+    if wired:
+        form.fields.addRow(label("The connected input overrides this local value.", name="hint"))
     sampling = {}
-    for name, title, upper in [("temperature", "Temperature", 2), ("topP", "Top P", 1)]:
-        box = QDoubleSpinBox()
-        box.setRange(-0.05, upper)
-        box.setSingleStep(0.05)
-        box.setSpecialValueText("Default")
-        box.setValue(node.get(name, -0.05))
-        form.fields.addRow(title, box)
-        sampling[name] = box
-    effort = QComboBox()
-    effort.addItems(["Default", "none", "low", "medium", "high"])
-    effort.setCurrentText(node.get("effort") or "Default")
-    form.fields.addRow("Reasoning effort", effort)
-    json_mode = QCheckBox("Request JSON object")
-    json_mode.setChecked(node.get("jsonMode", False))
-    form.fields.addRow("Response format", json_mode)
-    if form.exec():
+    sampling_controls(form, node, COMMON, sampling)
+    if text_mode:
+        sampling_controls(form, node, TEXT_ONLY, sampling)
+        seed = form.line("Seed", str(node.get("completionSeed", "")), 20)
+        seed.setAccessibleName("Completion seed")
+        seed.setPlaceholderText("Default")
+        stops = QPlainTextEdit(stop_lines(node.get("stop", [])))
+        stops.setAccessibleName("Stop sequences")
+        stops.setFixedHeight(96)
+        stops.setPlaceholderText("Up to 4, one per line. Use \\n for a line break.")
+        form.fields.addRow("Stop sequences", stops)
+        echo = QCheckBox("Include the prompt in the returned text")
+        echo.setChecked(node.get("echo", False))
+        form.fields.addRow("Echo", echo)
+        form.fields.addRow(label("Provider extensions (optional)", name="eyebrow"))
+        sampling_controls(form, node, EXTENSIONS, sampling)
+    else:
+        completion_tokens = QCheckBox("Use max_completion_tokens")
+        completion_tokens.setChecked(node.get("completionTokens", False))
+        form.fields.addRow("Token field", completion_tokens)
+        effort = QComboBox()
+        effort.addItems(["Default", "none", "low", "medium", "high"])
+        effort.setCurrentText(node.get("effort") or "Default")
+        form.fields.addRow("Reasoning effort", effort)
+        json_mode = QCheckBox("Request JSON object")
+        json_mode.setChecked(node.get("jsonMode", False))
+        form.fields.addRow("Response format", json_mode)
+    while form.exec():
+        ending = tail.toPlainText()
         patch = {
             "provider": "Custom",
             "model": model.combo.currentText().strip(),
-            "maxTokens": tokens.value() or None,
-            "completionTokens": completion_tokens.isChecked(),
-            "effort": effort.currentText() if effort.currentIndex() else None,
-            "jsonMode": json_mode.isChecked(),
+            option: ending or None,
         }
-        for key, box in sampling.items():
-            patch[key] = box.value() if box.value() >= 0 else None
+        if len(ending) > 2_000_000 or "\0" in ending:
+            QMessageBox.warning(
+                owner, option.title(), "Use up to two million characters, without NUL."
+            )
+            continue
+        for param, box in sampling.items():
+            patch[param.field] = box.value() if param.accepts(box.value()) else None
+        if text_mode:
+            raw_seed = seed.text().strip()
+            if raw_seed and (
+                not re.fullmatch(r"-?[0-9]+", raw_seed) or not -(2**63) <= int(raw_seed) < 2**63
+            ):
+                QMessageBox.warning(
+                    owner, "Seed", "Use a signed 64-bit integer or leave the seed blank."
+                )
+                continue
+            try:
+                patch["stop"] = parse_stops(stops.toPlainText()) or None
+            except WorkflowError as exc:
+                QMessageBox.warning(owner, "Stop sequences", str(exc))
+                continue
+            patch.update(completionSeed=int(raw_seed) if raw_seed else None, echo=echo.isChecked())
+        else:
+            patch.update(
+                completionTokens=completion_tokens.isChecked(),
+                effort=effort.currentText() if effort.currentIndex() else None,
+                jsonMode=json_mode.isChecked(),
+            )
+        form.deleteLater()
         return patch
+    form.deleteLater()
 
 
 def generation_settings(owner, node):
     anon = horde_key(owner.credentials) == ANONYMOUS
+    steps = "8 to 12" if node["kind"] == "anima" else "8"
     form = Form(
         owner,
         TITLES[node["kind"]] + " / Stable Horde",
-        HORDE_MODELS[node["kind"]] + "   |   er_sde / simple\n"
-        "Defaults target no upfront kudos. Availability and costs depend on the Horde. "
+        HORDE_MODELS[node["kind"]] + "\n"
+        f"Recommended: {DEFAULT_SAMPLER} / {SCHEDULER}, {steps} steps, CFG 1. Other samplers may be unsupported. "
         + (
             "Anonymous generations are always shared with LAION."
             if anon
@@ -284,6 +422,8 @@ def generation_settings(owner, node):
     wired = size_links(owner.doc, node)
     form.fields.setSpacing(8)
     form.body.setSpacing(10)
+    sampler = SamplerPicker(form, cfg["sampler"])
+    form.fields.addRow("Sampler", sampler)
     fields = {}
     for key, title, lo, hi, step in [
         ("width", "Width", 64, 3072, 64),
@@ -321,6 +461,7 @@ def generation_settings(owner, node):
 
     def reset():
         seed.clear()
+        sampler.combo.setCurrentIndex(0)
         for key, box in fields.items():
             if key not in wired:
                 box.setValue(defaults[key])
@@ -328,10 +469,13 @@ def generation_settings(owner, node):
             toggle.setChecked(defaults[key])
 
     form.fields.addRow(button("Restore defaults", "retry", reset))
-    if form.exec():
+    accepted = form.exec()
+    form.deleteLater()
+    if accepted:
         result = {key: box.value() for key, box in fields.items()}
         result.update({k: v.isChecked() for k, v in options.items()})
         result["seed"] = seed.text().strip()
+        result["sampler"] = sampler.combo.currentData()
         for key in ("width", "height"):
             result[key] = cfg[key] if key in wired else horde_pixels(result[key])
         return result

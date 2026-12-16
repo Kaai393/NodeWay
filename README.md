@@ -1,10 +1,10 @@
-# NodeWay 1.3.0
+# NodeWay 1.4.0
 
 A portable, node-based text editor and LLM client for **Python 3.10 and PyQt6**. Compose a document, extract XML, sample a prompt or resize an image offline. Connect an OpenAI-compatible HTTPS endpoint or Stable Horde when you want generation. There are no local model backends.
 
 ![NodeWay Editor with a small text workflow](docs/editor.png)
 
-The screenshot shows a working session. **First launch is empty.** No example workflows or presets are shipped or installed. Existing user files are not deleted. This release continues [NodeWay 1.2.0](https://github.com/LeiLeiMio393/NodeWay/tree/74d4055b45941d1935542b02cd6fd337daf1cf57) and reads version 1 workflow JSON. See [changes](CHANGELOG.md).
+The screenshots show working sessions. **First launch is empty.** No example workflows or presets are installed. This desktop release continues [NodeWay 1.3.0](https://github.com/LeiLeiMio393/NodeWay/tree/e6e7905da6d83d72b783f2512a90de1d94b9afc1) and reads version 1 workflow JSON. See [changes](CHANGELOG.md).
 
 ## Install and run
 
@@ -91,14 +91,42 @@ The 17 text sockets are Name, Description, Personality, Scenario, First message,
 - **Image Input** accepts a file or a clipboard image. Choose **Resize down** and limit the **longest side** or **shortest side** in pixels, or choose **megapixels** (1 MP = 1,000,000 pixels). The dimensions beside the checkbox show the outgoing size. Rounding uses whole pixels. The app preserves proportions, never enlarges an image and does not crop. Change the target or turn resizing off to return to the embedded source. If a source exceeds the PNG limit, enable resizing before importing and confirm whether to embed only the smaller copy. The original file is never changed.
 - The **Image** port supplies pixels to an image viewer, saver or vision-capable LLM. **Caption** is a separate, editable text output. The image menu offers full screen, clipboard copy and manual PNG save.
 - **Display Image** previews the result in memory. It writes no file unless you save manually. **Save Image** previews and saves a new PNG in `images/` after a successful run. Neither duplicates the preview in workflow JSON.
-- **Image Generation** is deliberately a manual preview placeholder. It accepts a text wire and a local preview image and never contacts a model.
+- Old **Image Generation** placeholders open as **Image Input**. The local preview, ID, custom label and outgoing image wires survive. The unused incoming prompt wire is discarded, but its source is kept. This never creates an API request. Save a copy to keep the converted graph.
 - **Size Pick** offers landscape and portrait choices near 1 MP, including [Krea 2 Turbo’s 1K anchors](https://www.krea.ai/docs/user-guide/features/krea-2-turbo) and Anima shapes. Swap width and height with the arrows. Wire the numeric outputs to either image request. A wire overrides just its corresponding manual setting. Ports carry native values; the request shows the nearest legal multiple of 64 for Stable Horde, rounding half steps down. For example, 1376 × 768 requests 1344 × 768.
 
 ## Hosted models
 
-In **API settings**, use an HTTPS OpenAI-compatible base URL ending in e.g. `/v1` or a full `/chat/completions` endpoint. Supply the corresponding bearer key if needed. **LLM Request** accepts a System message alone, a User message alone, both, structured History and/or an image. In **Request settings**, enter a model ID or use **Fetch models** (`GET /models`). Configure the token cap, token field, temperature, top P, reasoning effort and JSON mode as supported. Reply and Thinking are separate outputs. Thinking is populated only when the provider returns `reasoning_content` or `reasoning`.
+Set the **API URL** to your hosted OpenAI-compatible HTTPS base (for example `https://api.example.org/v1`) or a full `/chat/completions` or `/completions` URL. NodeWay uses the same base and bearer key for both modes. In **Request settings**, enter a model ID or click **Fetch models** (`GET /models`). A model appearing in this list does not imply that it supports both endpoints. Use only options supported by that provider. Default-valued optional controls are omitted. The request settings are also accessible when a node is marked for Lite.
+
+### LLM Request: chat completion
+
+Connect System, User, structured History and/or a vision image. The chat endpoint receives a `messages` array. Set the token cap and field, temperature, top P, reasoning effort and JSON mode as supported. Reply and Thinking are separate outputs. Thinking is populated only when the provider returns `reasoning_content` or `reasoning`.
+
+**Prefill** is optional. Type the beginning of an answer on the node or in **Request settings**, or wire a text output to Prefill. A connected value takes priority, including an empty string. A nonempty value is sent verbatim as the **final assistant message**, after all system, history, post-history, user and image content. It is not added to the transcript or automatically prepended to Reply. Some providers reject this or treat it as an ordinary turn instead of continuing. Clear or disconnect the input in that case; NodeWay does not retry a paid request automatically.
+
+### Text Completion: raw prompt
+
+1. Wire **Text Input** to **Prompt** on **Text Completion**. Choose a model supporting the [text completion protocol](https://developers.openai.com/api/reference/resources/completions/methods/create/). This is not a chat endpoint. No chat template or history is added.
+2. Optionally set **Suffix** for insertion models. A wire overrides the local suffix. Whitespace in the prompt, suffix and returned text is preserved.
+3. Set max tokens, temperature, top P, presence and frequency penalties, seed, stops, echo or best of. **Best of** can bill multiple candidates for one result. Enter up to four stop sequences, one per line. Use `\n` for a line break, `\r` for a carriage return and `\\` for a literal backslash. Leave the provider extensions top K, min P and repetition penalty on Default unless your [provider supports them](https://docs.together.ai/reference/completions).
+4. Connect **Text** to Text Display and press **Run**. The API receives `POST /completions` and NodeWay uses `choices[0].text`. With log probabilities requested (0 to 5), the **Logprobs** port emits the provider's token data as JSON text, or empty text when absent.
+
+### Stable Horde and samplers
 
 **Anima Turbo** (`Anima-Turbo-v1.1`) and **Krea 2 Turbo** (`Krea2-Turbo_fp8`) each request one image via [Stable Horde](https://aihorde.net/api/). Connect a prompt and, optionally, a negative prompt. Defaults are 1024 × 1024, 8 steps, CFG 1, `er_sde` and `simple`, random seed, slow workers allowed and automatic downgrading enabled. Adjust generation settings on the node. Requests use the service’s SFW settings. Anonymous requests have low priority and are shared. Worker availability, model licenses, costs and limits can change. Cancel stops queued work after the active network operation; completed work may still incur charges. The queue timeout is ten minutes.
+
+Both Turbo defaults match the [Horde recommendations](https://haidra.net/an-image-generation-studio-and-documentation-on-aihorde-net/). [Anima Turbo](https://aihorde.net/details/models/image/Anima-Turbo-v1.1) recommends 8 to 12 steps. [Krea 2 Turbo FP8](https://huggingface.co/AlperKTS/Krea2_FP8) recommends 8. These are recommended settings, not a guarantee of the best result for every prompt.
+
+In **Generation settings**, choose an override or leave **Default (er_sde)**. **Fetch samplers** reads the [public Horde sampler contract](https://aihorde.net/api/v2/status/sampler_constraints) in the background, with no API key or prompt. The list is service-wide, not a promise of model or worker support. Pairs explicitly rejected for `simple` are excluded. The built-in list works offline. Refreshing never silently changes a saved override, and a failed fetch leaves the existing choices usable. **Restore defaults** resets the override and other generation settings. Overrides are per node, not global.
+
+### LoRA
+
+![A prompt and LoRA connected to an Anima Turbo request](docs/requests.png)
+
+1. Add **LoRA**. Enter the exact LoRA name or Civitai model page ID. Check **Version ID** only for a specific numeric Civitai **version** ID. Choose a LoRA compatible with the model's base. NodeWay never downloads weights.
+2. Set Model and CLIP strength independently from -5 to 5. Both default to 1. Optional trigger words are literal prompt text, not automatic trigger discovery.
+3. Connect the purple output to a numbered LoRA input on either Horde node. An output can feed both nodes. Stable Horde accepts **at most five adapters per generation** ([server validator](https://github.com/Haidra-Org/AI-Horde/blob/469a9b65d3f3e46009fffa6536dc92ce244aea4c/horde/validation.py#L239-L244), [payload specification](https://aihorde.net/api/swagger.json)). Uncheck **Enabled** to bypass an adapter and its triggers without deleting wires.
+4. Active adapters go into `params.loras` in socket order. If the prompt is `valley`, the triggers are `soft ink` and `grain`, and the negative input is `fog`, the submitted text is `valley, soft ink, grain###fog`. The source text is unchanged. With no active adapters the LoRA field is omitted. Adapter availability depends on the worker; reported download, format and base-model problems are recorded in **Logs**.
 
 ## Chat
 
@@ -116,7 +144,7 @@ Review imported graphs before running. API requests may cost money and send conn
 
 ## Publish with GitHub Desktop
 
-1. Fully extract **NodeWay.zip** outside another Git repository. Select the **NodeWay** directory that contains `nw.py`, `nodeway/`, `README.md`, `.gitignore`, `.gitattributes` and the hidden `.git/` directory. Do not select the ZIP or its parent folder.
+1. Sign in to GitHub Desktop. Fully extract **NodeWay.zip** outside another Git repository, preserving hidden files. Select the nested **NodeWay** directory that contains `nw.py`, `nodeway/`, `docs/`, `tests/`, `README.md`, `requirements.txt`, `LICENSE`, `.gitignore`, `.gitattributes` and the hidden `.git/` directory. Do not select the ZIP or its parent folder.
 2. For a new repository, use **File → Add Local Repository** in GitHub Desktop. Choose that directory, then **Publish repository**. The archive has one local commit on `main`, no remote and no hooks. A clean Changes tab is expected. Nothing has been published automatically.
 3. If you already made a blank remote, use **File → Clone Repository** in GitHub Desktop to clone it into a separate directory. Copy the extracted **source files and folders** into the clone, including `.gitignore` and `.gitattributes`, but **not** the archive’s `.git/`, `.venv/` or runtime folders. Review Changes, commit to `main`, then publish the branch or push origin. Keep the clone’s own `.git/` directory.
 

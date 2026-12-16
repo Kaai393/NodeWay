@@ -6,6 +6,7 @@ from PyQt6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QHBoxLayout,
+    QLineEdit,
     QSpinBox,
     QStackedWidget,
     QVBoxLayout,
@@ -13,7 +14,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .images import scaled_size
-from .model import RESIZE_DEFAULTS
+from .model import LORA_DEFAULTS, RESIZE_DEFAULTS
 from .sizes import SIZES, horde_pixels
 from .visuals import button, label
 
@@ -27,6 +28,76 @@ def dynamic_toggle(app, node, parent=None):
     control.setChecked(node.get("dynamicPrompts", False))
     control.toggled.connect(lambda on: app.patch(node["id"], {"dynamicPrompts": on}, False))
     return control
+
+
+class LoraControl(QWidget):
+    """Editing a field does not rebuild the canvas or lose keyboard focus."""
+
+    def __init__(self, app, node, parent=None):
+        super().__init__(parent)
+        cfg = {**LORA_DEFAULTS, **node}
+        key = node["id"]
+
+        def change(field, value):
+            app.patch(key, {field: value}, False, (key, field))
+
+        body = QVBoxLayout(self)
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(7)
+        flags = QHBoxLayout()
+        self.enabled = QCheckBox("Enabled")
+        self.enabled.setChecked(cfg["loraEnabled"])
+        self.enabled.setToolTip("Turn off to bypass this LoRA and its triggers without rewiring.")
+        flags.addWidget(self.enabled)
+        flags.addSpacing(8)
+        self.version = QCheckBox("Version ID")
+        self.version.setChecked(cfg["isVersion"])
+        self.version.setToolTip("Use a specific numeric Civitai version ID, not a model page ID.")
+        flags.addWidget(self.version)
+        flags.addStretch()
+        if parent:
+            flags.addWidget(label("LoRA", name="muted"))
+        body.addLayout(flags)
+        self.name = QLineEdit(cfg["loraName"])
+        self.name.setMaxLength(255)
+        self.name.setAccessibleName("LoRA name or Civitai ID")
+        self.name.textChanged.connect(lambda text: change("loraName", text))
+        body.addWidget(self.name)
+
+        strengths = QHBoxLayout()
+        strengths.setSpacing(6)
+        self.weights = {}
+        for field, title in (("modelWeight", "Model"), ("clipWeight", "CLIP")):
+            box = QDoubleSpinBox()
+            box.setAccessibleName(title + " strength")
+            box.setRange(-5, 5)
+            box.setSingleStep(0.05)
+            box.setValue(cfg[field])
+            box.valueChanged.connect(lambda value, k=field: change(k, value))
+            self.weights[field] = box
+            strengths.addWidget(label(title))
+            strengths.addWidget(box, 1)
+        body.addLayout(strengths)
+        body.addWidget(label("Trigger words (optional)", name="small"))
+        self.triggers = QLineEdit(cfg["triggerWords"])
+        self.triggers.setMaxLength(2000)
+        self.triggers.setPlaceholderText("Append to positive prompt")
+        self.triggers.setAccessibleName("Trigger words")
+        self.triggers.textChanged.connect(lambda text: change("triggerWords", text))
+        body.addWidget(self.triggers)
+
+        self.enabled.toggled.connect(lambda value: change("loraEnabled", value))
+        self.version.toggled.connect(lambda value: change("isVersion", value))
+        self.enabled.toggled.connect(self.refresh)
+        self.version.toggled.connect(self.refresh)
+        self.refresh()
+
+    def refresh(self):
+        self.name.setPlaceholderText(
+            "Numeric Civitai version ID" if self.version.isChecked() else "LoRA name or Civitai ID"
+        )
+        for control in (self.name, self.version, self.triggers, *self.weights.values()):
+            control.setEnabled(self.enabled.isChecked())
 
 
 class ResizeControl(QWidget):

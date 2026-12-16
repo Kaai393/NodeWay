@@ -17,7 +17,8 @@ COLORS = {
     "combine": "#be95ff",
     "display": "#60e4b5",
     "llm": "#ffce65",
-    "generate": "#f58dc8",
+    "text_completion": "#8fd7ff",
+    "lora": "#d69dff",
     "anima": "#ff87c5",
     "krea": "#ff9d6c",
     "history": "#69e4cd",
@@ -44,7 +45,9 @@ PATHS = {
     "combine": "M4 5H7C12 5 10 12 16 12H21M4 19H7C12 19 10 12 16 12M17 8L21 12L17 16",
     "display": "M3 4H21V17H3ZM12 17V21M8 21H16M7 8H17M7 12H13",
     "llm": "M10 4C11 11 12 12 19 13C12 14 11 15 10 22C9 15 8 14 1 13C8 12 9 11 10 4ZM19 2V8M16 5H22",
-    "generate": "M3 4H13M3 4V21H21V11M3 17L9 11L13 15L17 11M19 2V8M16 5H22",
+    "text_completion": "M3 5H15M3 11H12M3 17H10M16 10L21 15L16 20",
+    "lora": "M2 7L12 2L22 7L12 12ZM2 12L12 17L22 12M2 17L12 22L22 17",
+    "anima": "M3 4H13M3 4V21H21V11M3 17L9 11L13 15L17 11M19 2V8M16 5H22",
     "xml": "M7 7L2 12L7 17M17 7L22 12L17 17M14 3L10 21",
     "graph": "M3 3H10V10H3ZM14 14H21V21H14ZM6.5 10V15Q6.5 17.5 9 17.5H14",
     "folder": "M3 6Q3 4 5 4H10L13 7H21V20H3Z",
@@ -78,7 +81,6 @@ PATHS = {
     "send": "M3 3L21 12L3 21L6 12ZM6 12H20",
     "delete": "M3 6H21M6 6L7 21H17L18 6M9 6V3H15V6M10 10V17M14 10V17",
 }
-PATHS["anima"] = PATHS["generate"]
 
 
 @lru_cache(maxsize=256)

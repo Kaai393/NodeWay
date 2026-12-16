@@ -83,10 +83,13 @@ def api_base(credentials):
             and not parts.fragment
             and not any(ch.isspace() for ch in value)
         ):
-            return value.removesuffix("/chat/completions")
+            for suffix in ("/chat/completions", "/completions"):
+                if parts.path.endswith(suffix):
+                    return value.removesuffix(suffix)
+            return value
     except ValueError:
         pass
-    raise WorkflowError("Enter the HTTPS API base or chat completions URL in API settings.")
+    raise WorkflowError("Enter an HTTPS API base or completions URL in API settings.")
 
 
 def authorization(credentials):

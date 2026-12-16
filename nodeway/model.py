@@ -7,6 +7,7 @@ import re
 from collections import deque
 from uuid import uuid4
 
+from .sampling import COMMON, TEXT_FIELDS, TEXT_OPTIONS
 from .sizes import SIZES
 
 TITLES = {
@@ -14,10 +15,12 @@ TITLES = {
     "image": "Image Input",
     "combine": "Combine",
     "llm": "LLM Request",
+    "text_completion": "Text Completion",
     "xml": "XML Parser",
     "read_st_card": "Read ST card",
     "write_st_card": "Write ST card",
     "size": "Size Pick",
+    "lora": "LoRA",
     "anima": "Anima Turbo",
     "krea": "Krea 2 Turbo",
     "display": "Text Display",
@@ -25,9 +28,21 @@ TITLES = {
     "save_image": "Save Image",
     "history": "Chat History",
     "return": "Return Chat Response",
-    "generate": "Image Generation",
 }
+LLM_KINDS = ("llm", "text_completion")
 HORDE_MODELS = {"anima": "Anima-Turbo-v1.1", "krea": "Krea2-Turbo_fp8"}
+DEFAULT_SAMPLER = "er_sde"
+SAMPLER_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
+# Stable Horde's image validator accepts at most five adapters per generation.
+LORA_PORTS = tuple(f"lora{i}" for i in range(1, 6))
+LORA_DEFAULTS = {
+    "loraName": "",
+    "isVersion": False,
+    "modelWeight": 1.0,
+    "clipWeight": 1.0,
+    "triggerWords": "",
+    "loraEnabled": True,
+}
 IMAGE_VIEWS = ("display_image", "save_image")
 ST_KINDS = ("read_st_card", "write_st_card")
 ST_FIELDS = {
@@ -49,7 +64,7 @@ ST_FIELDS = {
     "character_book": "Character book (JSON)",
     "extensions": "Extensions (JSON)",
 }
-IMAGE_KINDS = ("image", "generate", *HORDE_MODELS, *IMAGE_VIEWS, *ST_KINDS)
+IMAGE_KINDS = ("image", *HORDE_MODELS, *IMAGE_VIEWS, *ST_KINDS)
 RESIZE_DEFAULTS = {"resize": False, "resizeMode": "longest", "resizePixels": 1024, "resizeMP": 1.0}
 DEFAULT_GENERATION = {
     "width": 1024,
@@ -57,6 +72,7 @@ DEFAULT_GENERATION = {
     "steps": 8,
     "cfg": 1.0,
     "seed": "",
+    "sampler": "",
     "replaceUnsafe": True,
     "shared": False,
     "downgrade": True,
@@ -92,7 +108,7 @@ def make_node(kind: str, x: int, y: int) -> dict:
         "label": TITLES[kind],
         "x": x,
         "y": y,
-        "lite": kind in ("text", "display", "size", *IMAGE_KINDS),
+        "lite": kind in ("text", "display", "size", "lora", *IMAGE_KINDS),
     }
     if kind == "text":
         node["dynamicPrompts"] = False
@@ -104,8 +120,10 @@ def make_node(kind: str, x: int, y: int) -> dict:
         node.update(width=1024, height=1024)
     elif kind == "combine":
         node.update(entries=[entry(), entry()], separator="\n\n")
-    elif kind == "llm":
-        node.update(provider="Custom", model="gpt-4o-mini", maxTokens=1024)
+    elif kind in LLM_KINDS:
+        node.update(provider="Custom", model="gpt-4o-mini" if kind == "llm" else "", maxTokens=1024)
+    elif kind == "lora":
+        node.update(LORA_DEFAULTS)
     elif kind in HORDE_MODELS:
         node.update(DEFAULT_GENERATION)
     elif kind == "history":
@@ -134,6 +152,10 @@ def ports(node: dict, output: bool) -> list[str]:
             return node["tags"]
         if k == "llm":
             return ["reply", "thinking"]
+        if k == "text_completion":
+            return ["text", "logprobs"]
+        if k == "lora":
+            return ["lora"]
         if k == "image":
             return ["image", "caption"]
         if k == "size":
@@ -152,20 +174,24 @@ def ports(node: dict, output: bool) -> list[str]:
     if k == "combine":
         return [row["id"] for row in node["entries"]]
     if k == "llm":
-        return ["system", "history", "user", "image"]
+        return ["system", "history", "user", "image", "prefill"]
+    if k == "text_completion":
+        return ["prompt", "suffix"]
     if k == "history":
         return ["post"]
     if k in HORDE_MODELS:
-        return ["text", "negative", "width", "height"]
+        return ["text", "negative", "width", "height", *LORA_PORTS]
     if k in IMAGE_VIEWS:
         return ["image"]
-    return [] if k in ("text", "image", "size") else ["text"]
+    return [] if k in ("text", "image", "size", "lora") else ["text"]
 
 
 def port_type(node: dict, port: str, output: bool) -> str:
     """Use the node kind as well as the name (XML tags may be named 'image')."""
     kind = node["kind"]
     if output:
+        if kind == "lora":
+            return "lora"
         if kind == "size":
             return "number"
         if kind == "history":
@@ -173,6 +199,8 @@ def port_type(node: dict, port: str, output: bool) -> str:
         if kind in IMAGE_KINDS and port == "image":
             return "image"
     else:
+        if kind in HORDE_MODELS and port in LORA_PORTS:
+            return "lora"
         if kind in HORDE_MODELS and port in ("width", "height"):
             return "number"
         if kind == "llm" and port == "history":
@@ -277,7 +305,15 @@ def validate(doc: dict) -> dict:
         string(doc["name"], 80, True)
         check(isinstance(doc["nodes"], list) and len(doc["nodes"]) <= 300)
         check(isinstance(doc["links"], list) and len(doc["links"]) <= 3000)
+        previews = set()
         for n in doc["nodes"]:
+            # The old preview was a local image, not an API request. Keep its
+            # picture and outgoing wires, without ever converting it to a paid job.
+            if n["kind"] == "generate":
+                previews.add(n["id"])
+                n.update(RESIZE_DEFAULTS, kind="image")
+                if n["label"] == "Image Generation":
+                    n["label"] = TITLES["image"]
             check(
                 not (
                     set(n)
@@ -307,6 +343,9 @@ def validate(doc: dict) -> dict:
                         "postRole",
                         "postMessage",
                         "completionTokens",
+                        "prefill",
+                        *TEXT_FIELDS,
+                        *LORA_DEFAULTS,
                         "dynamicPrompts",
                         "stFields",
                         "stVersion",
@@ -373,6 +412,16 @@ def validate(doc: dict) -> dict:
             if n["kind"] == "history":
                 check(n.get("postRole", "user") in ("user", "system"))
                 string(n.get("postMessage", ""), 2_000_000)
+            if n["kind"] == "lora":
+                adapter = {**LORA_DEFAULTS, **n}
+                string(adapter["loraName"], 255)
+                string(adapter["triggerWords"], 2000)
+                for key in ("isVersion", "loraEnabled"):
+                    check(type(adapter[key]) is bool)
+                for key in ("modelWeight", "clipWeight"):
+                    check(type(adapter[key]) in (int, float) and -5 <= adapter[key] <= 5)
+            else:
+                check(LORA_DEFAULTS.keys().isdisjoint(n))
             if n["kind"] in HORDE_MODELS:
                 settings = {**DEFAULT_GENERATION, **n}
                 for field in ("width", "height"):
@@ -381,25 +430,50 @@ def validate(doc: dict) -> dict:
                 check(type(settings["steps"]) is int and 1 <= settings["steps"] <= 500)
                 check(type(settings["cfg"]) in (int, float) and 0 <= settings["cfg"] <= 100)
                 string(settings["seed"], 128)
+                check(settings["sampler"] == "" or SAMPLER_NAME.fullmatch(settings["sampler"]))
                 for field, default in DEFAULT_GENERATION.items():
                     if type(default) is bool:
                         check(type(settings[field]) is bool)
-            if n["kind"] == "llm":
+            else:
+                check("sampler" not in n)
+            if n["kind"] in LLM_KINDS:
                 # Old v1 files keep their model ID, never a provider-specific transport.
                 check(n.get("provider", "Custom") in ("OpenAI", "OpenRouter", "DeepSeek", "Custom"))
                 n["provider"] = "Custom"
-                check(type(n.get("completionTokens", False)) is bool)
                 string(n["model"], 200)
-                check(0 <= n.get("temperature", 1) <= 2 and 0 <= n.get("topP", 1) <= 1)
-                check(
-                    isinstance(n.get("maxTokens", 1), int) and 1 <= n.get("maxTokens", 1) <= 1000000
-                )
+                for param in COMMON if n["kind"] == "llm" else TEXT_OPTIONS:
+                    if param.field in n:
+                        check(param.accepts(n[param.field]))
+            if n["kind"] == "llm":
+                string(n.get("prefill", ""), 2_000_000)
+                check(type(n.get("completionTokens", False)) is bool)
                 check(n.get("effort", "") in ("", "none", "low", "medium", "high"))
+            else:
+                check("prefill" not in n)
+            if n["kind"] == "text_completion":
+                check({"jsonMode", "effort", "completionTokens"}.isdisjoint(n))
+                string(n.get("suffix", ""), 2_000_000)
+                check(type(n.get("echo", False)) is bool)
+                seed = n.get("completionSeed", 0)
+                check(type(seed) is int and -(2**63) <= seed < 2**63)
+                stops = n.get("stop", [])
+                check(isinstance(stops, list) and len(stops) <= 4)
+                for stop in stops:
+                    string(stop, 1024)
+                    check(stop)
+            else:
+                check(TEXT_FIELDS.isdisjoint(n))
         for link in doc["links"]:
             check(
                 set(link) == {"from", "to", "port", "input"}
                 and all(isinstance(v, str) for v in link.values())
             )
+        if previews:
+            doc["links"] = [
+                link
+                for link in doc["links"]
+                if not (link["to"] in previews and link["input"] == "text")
+            ]
         order(doc)
         return doc
     except (KeyError, TypeError, AttributeError, IndexError, OverflowError) as exc:

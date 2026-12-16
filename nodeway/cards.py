@@ -17,13 +17,17 @@ from PyQt6.QtWidgets import (
 )
 
 from .card_editor import choose_card, edit_fields, field_values, portrait
-from .controls import ResizeControl, SizeControl, dynamic_toggle
+from .controls import LoraControl, ResizeControl, SizeControl, dynamic_toggle
 from .dialogs import image_pixmap
+from .horde import SCHEDULER
 from .model import (
     DEFAULT_GENERATION,
+    DEFAULT_SAMPLER,
     HORDE_MODELS,
     IMAGE_KINDS,
     IMAGE_VIEWS,
+    LLM_KINDS,
+    LORA_PORTS,
     SEPARATORS,
     ST_FIELDS,
     ST_KINDS,
@@ -46,9 +50,10 @@ WIDTHS = {
     "write_st_card": 340,
     "combine": 270,
     "llm": 306,
+    "text_completion": 312,
     "xml": 288,
     "display": 310,
-    "generate": 296,
+    "lora": 316,
     "anima": 326,
     "krea": 326,
     "history": 296,
@@ -133,8 +138,13 @@ class Card(QFrame):
             height = self.text_card()
         elif self.kind == "combine":
             height = self.combine_card()
-        elif self.kind == "llm":
-            height = self.chat_card()
+        elif self.kind in LLM_KINDS:
+            height = self.request_card()
+        elif self.kind == "lora":
+            control = LoraControl(app, node, self)
+            control.setGeometry(16, 57, self.w - 32, max(165, control.sizeHint().height()))
+            self.port(True, "lora", 67)
+            height = control.height() + 74
         elif self.kind == "xml":
             height = self.xml_card()
         elif self.kind == "size":
@@ -300,49 +310,84 @@ class Card(QFrame):
             y += 33
         return y - 10
 
-    def chat_card(self):
-        for i, (port, title) in enumerate(
-            [
-                ("system", "System"),
-                ("history", "History"),
-                ("user", "User"),
-                ("image", "Image (optional)"),
-            ]
-        ):
-            self.port(False, port, 65 + 30 * i, title)
-        self.caption(self.n["provider"] + " / " + self.n["model"], 191, muted=False)
+    def request_card(self):
+        if self.kind == "llm":
+            self.port(False, "system", 65, "System")
+            self.port(False, "history", 95, "History")
+            self.port(False, "user", 125, "User")
+            self.port(False, "image", 155, "Image (optional)")
+            self.port(True, "reply", 65, "Reply")
+            self.port(True, "thinking", 95, "Thinking")
+            option, y = "prefill", 185
+            hint = "Start the assistant response..."
+        else:
+            self.port(False, "prompt", 65, "Prompt")
+            self.port(True, "text", 65, "Text")
+            self.port(True, "logprobs", 95, "Logprobs")
+            option, y = "suffix", 95
+            hint = "Text after the insertion..."
+        self.port(False, option, y, option.title() + " (optional)")
+        link = incoming(self.app.doc, self.n, option)
+        if link:
+            source = node_by_id(self.app.doc, link["from"])
+            self.caption("Wired: " + source["label"], y + 29).setToolTip(source["label"])
+            y += 54
+        else:
+            field = QPlainTextEdit(self)
+            field.setAccessibleName(option.title())
+            field.setPlaceholderText(hint)
+            field.setPlainText(self.n.get(option, ""))
+            field.setGeometry(16, y + 17, self.w - 32, 55)
+            field.textChanged.connect(
+                lambda: self.app.patch(
+                    self.key, {option: field.toPlainText()}, False, (self.key, option)
+                )
+            )
+            y += 92
+        model = self.n["model"] or "Choose a model in settings"
+        self.caption(model, y, muted=False).setToolTip(model)
         self.action(
             16,
-            231,
+            y + 36,
             self.w - 32,
             "Request settings",
             lambda: self.app.request_options(self.key),
             "tune",
         )
-        self.port(True, "reply", 276, "Reply")
-        self.port(True, "thinking", 310, "Thinking")
-        return 334
+        return y + 67
 
     def generation_card(self):
         cfg = {**DEFAULT_GENERATION, **self.n}
-        self.port(False, "text", 69, "Prompt")
-        self.port(True, "image", 69, "Image")
-        self.port(False, "negative", 102, "Negative prompt (optional)")
+        self.port(False, "text", 65, "Prompt")
+        self.port(True, "image", 65, "Image")
+        self.port(False, "negative", 94, "Negative prompt (optional)")
         wired = size_links(self.app.doc, self.n)
-        for key, y in (("width", 132), ("height", 162)):
-            value = cfg[key] = horde_pixels(wired.get(key, cfg[key]))
-            suffix = f"{value} px" + ("  ·  wired" if key in wired else "")
-            self.port(False, key, y, f"{key.title()}   {suffix}")
-        holder = label("Run to generate an image", self)
-        holder.setGeometry(16, 185, self.w - 32, 210)
-        thumbnail(holder, self.n.get("image"), self.w - 34, 208)
-        self.caption(
-            f"{cfg['width']} x {cfg['height']}    /    {cfg['steps']} steps    /    CFG {cfg['cfg']:g}",
-            417,
-        )
+        for key, y in (("width", 124), ("height", 153)):
+            value = horde_pixels(wired.get(key, cfg[key]))
+            self.port(False, key, y)
+            title = f"{key.title()}   {value} px"
+            self.caption(title, y, width=118).setToolTip(
+                title + (" (wired)" if key in wired else "")
+            )
+        for i, port in enumerate(LORA_PORTS, 1):
+            y = 155 + 29 * i
+            self.port(False, port, y)
+            link = incoming(self.app.doc, self.n, port)
+            title = f"LoRA {i}"
+            hint = "Optional LoRA, applied in numbered order"
+            if link:
+                name = node_by_id(self.app.doc, link["from"])["label"]
+                title, hint = f"{i}. {name}", f"LoRA {i}: {name}"
+            self.caption(title, y, muted=not link, width=118).setToolTip(hint)
+        holder = label("Run to generate", self)
+        holder.setGeometry(142, 114, self.w - 158, 198)
+        thumbnail(holder, self.n.get("image"), self.w - 160, 196)
+        sampler = cfg["sampler"] or DEFAULT_SAMPLER
+        note = f"{sampler}  /  {SCHEDULER}  /  {cfg['steps']} steps  /  CFG {cfg['cfg']:g}"
+        self.caption(note, 335).setToolTip(note)
         self.action(
             16,
-            459,
+            375,
             self.w - 86,
             "Generation settings",
             lambda: self.app.generation_options(self.key),
@@ -350,7 +395,7 @@ class Card(QFrame):
         )
         more = self.action(
             self.w - 54,
-            459,
+            375,
             38,
             "",
             lambda: self.app.image_actions(self.key),
@@ -358,7 +403,7 @@ class Card(QFrame):
             tip="Full screen, copy or save image",
         )
         more.setEnabled(bool(self.n.get("image")))
-        return 490
+        return 405
 
     def st_card(self):
         reader = self.kind == "read_st_card"
@@ -499,18 +544,15 @@ class Card(QFrame):
         return 406
 
     def image_card(self):
-        generated = self.kind == "generate"
         self.port(True, "image", 69, "Image")
-        if generated:
-            self.port(False, "text", 69, "Prompt")
-        holder = label("Manual preview only" if generated else "Choose or paste an image", self)
+        holder = label("Choose or paste an image", self)
         holder.setGeometry(16, 93, self.w - 32, 144)
         dims = thumbnail(holder, self.n.get("image"), self.w - 34, 142)
         self.action(
             16,
             266,
             self.w - 165,
-            "Load preview" if generated else "Choose file",
+            "Choose file",
             lambda: self.app.load_image(self.key),
             "folder",
         )
@@ -527,8 +569,6 @@ class Card(QFrame):
             tip="Preview, copy or save the output",
         )
         more.setEnabled(bool(self.n.get("image")))
-        if generated:
-            return 298
         resize = ResizeControl(self.app, self.n, dims, self)
         resize.setGeometry(16, 297, self.w - 32, 65)
         self.port(True, "caption", 383, "Caption")
@@ -583,6 +623,10 @@ class Lite(QScrollArea):
             if kind == "size":
                 control = SizeControl(self.app, node)
                 control.setMaximumWidth(425)
+                wrap.addWidget(control)
+            elif kind == "lora":
+                control = LoraControl(self.app, node)
+                control.setMaximumWidth(475)
                 wrap.addWidget(control)
             elif kind in ST_KINDS:
                 reader = kind == "read_st_card"
@@ -695,6 +739,10 @@ class Lite(QScrollArea):
                 if kind not in ("text", "display"):
                     outputs = self.app.results.get(key, {})
                     value = "\n\n".join(f"{k}: {v}" for k, v in outputs.items())
+                if kind in LLM_KINDS:
+                    bar.addWidget(
+                        button("Settings", "tune", lambda k=key: self.app.request_options(k))
+                    )
                 field.setPlainText(value)
                 field.setReadOnly(kind != "text")
                 field.setPlaceholderText("Enter text…" if kind == "text" else "Run to see output…")

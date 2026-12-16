@@ -372,11 +372,7 @@ class Canvas(QGraphicsView):
         elif event.key() == Qt.Key.Key_F:
             self.fit()
         elif event.matches(QKeySequence.StandardKey.Paste) and self.selected:
-            if node_by_id(self.app.doc, self.selected)["kind"] in (
-                "image",
-                "generate",
-                "write_st_card",
-            ):
+            if node_by_id(self.app.doc, self.selected)["kind"] in ("image", "write_st_card"):
                 self.app.load_image(self.selected, True)
         else:
             super().keyPressEvent(event)

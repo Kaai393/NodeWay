@@ -1,8 +1,9 @@
-"""Single-pass workflow execution and optional remote chat-completion transport."""
+"""Single-pass workflows with optional hosted chat and raw text completions."""
 
 from __future__ import annotations
 
 import copy
+import json
 import logging
 import re
 from xml.dom import minidom
@@ -15,6 +16,8 @@ from .model import (
     HORDE_MODELS,
     IMAGE_KINDS,
     IMAGE_VIEWS,
+    LLM_KINDS,
+    LORA_DEFAULTS,
     WorkflowError,
     clean_tags,
     order,
@@ -22,6 +25,7 @@ from .model import (
 )
 from .prompts import expand
 from .remote import api_base, authorization, exchange
+from .sampling import COMMON, TEXT_OPTIONS
 from .storage import ROOT
 from .tavern import read_outputs, vision_pixels, write_card
 
@@ -71,6 +75,29 @@ def parse_xml(text: str, tags: list[str], first_level: bool) -> dict[str, str]:
 
 
 def payload(node: dict, inputs: dict) -> dict:
+    model = node["model"].strip()
+    if not model:
+        raise WorkflowError("Set the model in request settings.")
+    text_mode = node["kind"] == "text_completion"
+    data = {"model": model, "stream": False}
+    for param in TEXT_OPTIONS if text_mode else COMMON:
+        if param.field in node:
+            data[param.api_name] = node[param.field]
+    if text_mode:
+        if not inputs.get("prompt"):
+            raise WorkflowError("Connect a prompt to Text Completion.")
+        data["prompt"] = inputs["prompt"]
+        suffix = inputs.get("suffix", node.get("suffix", ""))
+        if suffix:
+            data["suffix"] = suffix
+        if node.get("echo"):
+            data["echo"] = True
+        if node.get("stop"):
+            data["stop"] = node["stop"]
+        if "completionSeed" in node:
+            data["seed"] = node["completionSeed"]
+        return data
+
     messages = []
     if inputs.get("system"):
         messages.append({"role": "system", "content": inputs["system"]})
@@ -84,17 +111,12 @@ def payload(node: dict, inputs: dict) -> dict:
         messages.append({"role": "user", "content": content})
     if not messages:
         raise WorkflowError("Connect a message, chat history or an image.")
-    if not node["model"].strip():
-        raise WorkflowError("Set the model in request settings.")
-    data = {"model": node["model"].strip(), "messages": messages, "stream": False}
-    if "maxTokens" in node:
-        data["max_completion_tokens" if node.get("completionTokens") else "max_tokens"] = node[
-            "maxTokens"
-        ]
-    if "temperature" in node:
-        data["temperature"] = node["temperature"]
-    if "topP" in node:
-        data["top_p"] = node["topP"]
+    prefill = inputs.get("prefill", node.get("prefill", ""))
+    if prefill:
+        messages.append({"role": "assistant", "content": prefill})
+    data["messages"] = messages
+    if node.get("completionTokens") and "max_tokens" in data:
+        data["max_completion_tokens"] = data.pop("max_tokens")
     if node.get("jsonMode"):
         data["response_format"] = {"type": "json_object"}
     if node.get("effort"):
@@ -104,11 +126,22 @@ def payload(node: dict, inputs: dict) -> dict:
 
 def completion(node: dict, inputs: dict, credentials: dict) -> dict:
     data = payload(node, inputs)
-    endpoint = api_base(credentials) + "/chat/completions"
-    log.info("Requesting chat completion")
-    response = exchange(endpoint, "Chat completion", authorization(credentials), data)
+    text_mode = node["kind"] == "text_completion"
+    endpoint = api_base(credentials) + ("/completions" if text_mode else "/chat/completions")
+    service = "Text completion" if text_mode else "Chat completion"
+    log.info("%s requested", service)
+    response = exchange(endpoint, service, authorization(credentials), data)
     try:
-        msg = response["choices"][0]["message"]
+        choice = response["choices"][0]
+        if text_mode:
+            text = choice["text"]
+            if not isinstance(text, str) or not text:
+                raise WorkflowError("The API returned no readable text completion.")
+            probs = choice.get("logprobs")
+            detail = json.dumps(probs, ensure_ascii=False) if isinstance(probs, dict) else ""
+            log.info("Text completion received")
+            return {"text": text, "logprobs": detail}
+        msg = choice["message"]
         reply = msg.get("content") or ""
         thinking = msg.get("reasoning_content") or msg.get("reasoning") or ""
         if not all(isinstance(s, str) for s in (reply, thinking)) or not (reply or thinking):
@@ -116,7 +149,7 @@ def completion(node: dict, inputs: dict, credentials: dict) -> dict:
         log.info("Chat completion received")
         return {"reply": reply, "thinking": thinking}
     except (TypeError, KeyError, IndexError, AttributeError):
-        raise WorkflowError("Unexpected chat completion format. Check your endpoint.") from None
+        raise WorkflowError(f"Unexpected {service.lower()} format. Check your endpoint.") from None
 
 
 def execute(
@@ -157,15 +190,15 @@ def execute(
                 out = {"text": expand(template, root) if node.get("dynamicPrompts") else template}
             elif kind == "size":
                 out = {"width": node["width"], "height": node["height"]}
+            elif kind == "lora":
+                out = {"lora": {k: node.get(k, v) for k, v in LORA_DEFAULTS.items()}}
             elif kind in HORDE_MODELS:
                 node["image"] = generate(
                     node, args, credentials or {}, cancel=cancel, progress=progress
                 )
                 out = {"image": node["image"]}
-            elif kind in ("image", "generate"):
-                out = {"image": node.get("image", "")}
-                if kind == "image":
-                    out = {"image": input_value(node), "caption": node.get("text", "")}
+            elif kind == "image":
+                out = {"image": input_value(node), "caption": node.get("text", "")}
             elif kind == "read_st_card":
                 out = read_outputs(node, args)
             elif kind == "write_st_card":
@@ -195,7 +228,7 @@ def execute(
             elif kind == "xml":
                 out = parse_xml(args.get("text", ""), node["tags"], node.get("firstLevel", False))
                 node["tags"] = list(out)
-            elif kind == "llm":
+            elif kind in LLM_KINDS:
                 if args.get("image"):
                     args["image"] = vision_pixels(args["image"])
                 out = request(node, args, credentials or {})

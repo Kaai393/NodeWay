@@ -11,18 +11,101 @@ from threading import Event
 from urllib.parse import urlsplit
 
 from . import __version__
-from .model import DEFAULT_GENERATION, HORDE_MODELS, WorkflowError
+from .model import (
+    DEFAULT_GENERATION,
+    DEFAULT_SAMPLER,
+    HORDE_MODELS,
+    LORA_DEFAULTS,
+    LORA_PORTS,
+    SAMPLER_NAME,
+    WorkflowError,
+)
 from .remote import exchange
 from .sizes import horde_pixels
 
-BASE = "https://aihorde.net/api/v2/generate/"
+API = "https://aihorde.net/api/v2/"
+BASE = API + "generate/"
 ANONYMOUS = "0000000000"
 AGENT = {"Client-Agent": f"NodeWay:{__version__}:github.com/LeiLeiMio393/NodeWay"}
 log = logging.getLogger(__name__)
 
+# Offline snapshot of the public sampler contract, not a per-model guarantee.
+SAMPLERS = """
+DDIM ddpm deis dpmpp_2m_cfg_pp dpmpp_2m_sde dpmpp_2m_sde_heun dpmpp_2s_ancestral_cfg_pp
+dpmpp_3m_sde dpmsolver er_sde euler_ancestral_cfg_pp euler_cfg_pp exp_heun_2_x0
+exp_heun_2_x0_sde gradient_estimation gradient_estimation_cfg_pp heunpp2 ipndm ipndm_v
+k_dpm_2 k_dpm_2_a k_dpm_adaptive k_dpm_fast k_dpmpp_2m k_dpmpp_2s_a k_dpmpp_sde k_euler
+k_euler_a k_heun k_lms lcm res_multistep res_multistep_ancestral
+res_multistep_ancestral_cfg_pp res_multistep_cfg_pp sa_solver sa_solver_pece seeds_2
+seeds_3 uni_pc uni_pc_bh2
+""".split()
+SCHEDULER = "simple"
+
+
+def fetch_samplers():
+    """Public metadata only. Never forward either provider's credentials."""
+    data = exchange(API + "status/sampler_constraints", "Horde samplers", AGENT, timeout=20)
+    catalog = data.get("samplers")
+    constraints = data.get("hard_constraints", {})
+    if not isinstance(catalog, dict) or not isinstance(constraints, dict):
+        raise WorkflowError("Unexpected sampler list. Kept the existing choices.")
+    rejected = constraints.get("rejected_sampler_scheduler_pairings", [])
+    if not isinstance(rejected, list):
+        raise WorkflowError("Unexpected sampler constraints. Kept the existing choices.")
+    excluded = {
+        pair["sampler"]
+        for pair in rejected
+        if isinstance(pair, dict)
+        and pair.get("scheduler") == SCHEDULER
+        and isinstance(pair.get("sampler"), str)
+    }
+    names = [
+        name
+        for name, details in catalog.items()
+        if SAMPLER_NAME.fullmatch(name) and isinstance(details, dict) and name not in excluded
+    ]
+    if not 1 <= len(names) <= 1024:
+        raise WorkflowError("No usable sampler list. Kept the existing choices.")
+    log.info("Loaded %d Stable Horde samplers", len(names))
+    return sorted(names, key=str.casefold)
+
 
 def horde_key(credentials):
     return credentials.get("Horde") or os.getenv("STABLE_HORDE_API_KEY") or ANONYMOUS
+
+
+def adapters(inputs):
+    """Return the wire payload and literal triggers separately, in socket order."""
+    if any(key.startswith("lora") and key not in LORA_PORTS for key in inputs):
+        raise WorkflowError(f"Stable Horde accepts at most {len(LORA_PORTS)} LoRAs per image.")
+    loras, triggers = [], []
+    for index, port in enumerate(LORA_PORTS, 1):
+        if port not in inputs:
+            continue
+        value = {**LORA_DEFAULTS, **inputs[port]}
+        if not value["loraEnabled"]:
+            continue
+        name = value["loraName"].strip()
+        if not name:
+            raise WorkflowError(f"LoRA {index}: enter a name or Civitai ID, or disable the LoRA.")
+        if value["isVersion"] and not re.fullmatch(r"[0-9]+", name):
+            raise WorkflowError(f"LoRA {index}: use a numeric Civitai version ID.")
+        loras.append(
+            {
+                "name": name,
+                "model": value["modelWeight"],
+                "clip": value["clipWeight"],
+                "is_version": value["isVersion"],
+            }
+        )
+        trigger = value["triggerWords"].strip()
+        if "###" in trigger:
+            raise WorkflowError(
+                f"LoRA {index}: remove the negative prompt delimiter from triggers."
+            )
+        if trigger:
+            triggers.append(trigger)
+    return loras, triggers
 
 
 def generation_payload(node, inputs, anonymous=False):
@@ -30,17 +113,26 @@ def generation_payload(node, inputs, anonymous=False):
     prompt, negative = inputs.get("text", "").strip(), inputs.get("negative", "").strip()
     if not prompt:
         raise WorkflowError("Connect a nonempty prompt.")
+    loras, triggers = adapters(inputs)
+    if triggers:
+        # The prompt wire may itself contain the Horde negative separator.
+        positive, sep, tail = prompt.partition("###")
+        prompt = ", ".join([positive.rstrip(), *triggers]) + sep + tail
     if negative:
         prompt += "###" + negative
+    if len(prompt.split()) > 7500:
+        raise WorkflowError("The combined Stable Horde prompt exceeds 7,500 words.")
     params = {
         "width": horde_pixels(inputs.get("width", cfg["width"])),
         "height": horde_pixels(inputs.get("height", cfg["height"])),
         "steps": cfg["steps"],
         "cfg_scale": cfg["cfg"],
         "n": 1,
-        "sampler_name": "er_sde",
-        "scheduler": "simple",
+        "sampler_name": cfg["sampler"] or DEFAULT_SAMPLER,
+        "scheduler": SCHEDULER,
     }
+    if loras:
+        params["loras"] = loras
     if cfg["seed"].strip():
         params["seed"] = cfg["seed"].strip()
     return {
@@ -141,5 +233,13 @@ def generate_image(node, inputs, credentials, *, cancel=None, progress=lambda me
     ):
         raise WorkflowError("Stable Horde finished without an image.")
     image = read_image(images[0])
+    for item in images[0].get("gen_metadata") or []:
+        if (
+            isinstance(item, dict)
+            and item.get("type") == "lora"
+            and item.get("value") in ("download_failed", "parse_failed", "baseline_mismatch")
+        ):
+            log.warning("Stable Horde worker could not apply a LoRA: %s", item["value"])
+            progress("Stable Horde: a LoRA was not applied. Check Logs for details.")
     log.info("Stable Horde generation received")
     return image
