@@ -9,7 +9,7 @@ import re
 from xml.dom import minidom
 from xml.parsers.expat import ExpatError
 
-from .conversation import chat_branch
+from .conversation import latest_input, send_branch
 from .horde import generate_image
 from .images import decode, input_value, save_images
 from .metadata import read_metadata, strip_metadata
@@ -182,7 +182,7 @@ def execute(
 ) -> tuple[dict, dict]:
     """Return an updated copy plus per-port results. No partial edits on failure."""
     graph = validate(copy.deepcopy(doc))
-    needed = {n["id"] for n in chat_branch(graph)} if chat_only else None
+    needed = {n["id"] for n in send_branch(graph)} if chat_only else None
     if sum(n["kind"] == "return" for n in graph["nodes"]) > 1:
         raise WorkflowError("Use only one Return Chat Response node per workflow.")
     results = {}
@@ -255,6 +255,8 @@ def execute(
                         if len(args.get("history", ())) > len(history or ()):
                             args["_hasPost"] = True
                 out = request(node, args, credentials or {})
+            elif kind == "chat_input":
+                out = {"text": latest_input(history)}
             elif kind == "history":
                 messages = list(history or [])
                 post = args.get("post", node.get("postMessage", ""))

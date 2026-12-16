@@ -83,6 +83,8 @@ class Canvas(QGraphicsView):
         self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
         self.setMouseTracking(True)
         self.cards = {}
+        self.marked = set()
+        self.groups = {}
         self.link_colors = {}
         self.selected = self.moving = self.panning = self.pending = None
         self.cursor_pos = QPointF()
@@ -92,6 +94,7 @@ class Canvas(QGraphicsView):
         previous = {key: proxy.zValue() for key, proxy in self.cards.items()}
         self.scene().clear()
         self.cards.clear()
+        self.groups.clear()
         self.moving = self.panning = self.pending = None
         self.viewport().unsetCursor()
         self.z += 1
@@ -107,12 +110,21 @@ class Canvas(QGraphicsView):
             proxy.setZValue(self.z if self.selected == node["id"] else previous.get(node["id"], 1))
             self.cards[node["id"]] = proxy
             SocketLayer(self, proxy)
+            if group := node.get("group"):
+                self.groups.setdefault(group["id"], (group["name"], []))[1].append(node["id"])
         self.link_colors = {
             (edge["to"], edge["input"]): self.cards[edge["from"]].widget().color
             for edge in self.app.doc["links"]
         }
+        self.marked.intersection_update(self.cards)
         if self.selected not in self.cards:
             self.selected = None
+            self.marked.clear()
+        elif self.selected not in self.marked:
+            self.marked = {self.selected}
+        for _, keys in self.groups.values():
+            if self.marked.intersection(keys):
+                self.marked.update(keys)
         self.viewport().update()
 
     def zoom(self, factor):
@@ -125,6 +137,8 @@ class Canvas(QGraphicsView):
         box = self.scene().itemsBoundingRect()
         self.resetTransform()
         if not box.isNull():
+            if self.groups:
+                box = box.adjusted(-10, -30, 10, 10)
             pad = 36 if self.width() < 860 or self.height() < 570 else 80
             self.zoom(
                 min(1.0, (self.width() - pad) / box.width(), (self.height() - pad) / box.height())
@@ -194,6 +208,31 @@ class Canvas(QGraphicsView):
                 for y in range(top, int(rect.bottom()) + 1, step)
             ]
         )
+        painter.save()
+        group_font = QFont(self.font())
+        group_font.setPixelSize(14)
+        group_font.setBold(True)
+        painter.setFont(group_font)
+        for title, keys in self.groups.values():
+            box = QRectF()
+            for key in keys:
+                box = box.united(self.cards[key].sceneBoundingRect())
+            box.adjust(-19, -38, 19, 19)
+            if not rect.intersects(box):
+                continue
+            active = bool(self.marked.intersection(keys))
+            painter.setPen(QPen(QColor(ACCENT if active else "#717171"), 1.5, Qt.PenStyle.DashLine))
+            painter.setBrush(QColor(255, 255, 255, 12))
+            painter.drawRoundedRect(box, 13, 13)
+            painter.setPen(QColor(ACCENT if active else "#ccc"))
+            painter.drawPixmap(
+                box.topLeft().toPoint() + QPoint(14, 11), pixmap("group", ACCENT, 16)
+            )
+            name = painter.fontMetrics().elidedText(
+                title, Qt.TextElideMode.ElideRight, int(box.width() - 56)
+            )
+            painter.drawText(box.adjusted(39, 10, -10, 0), Qt.AlignmentFlag.AlignTop, name)
+        painter.restore()
         painter.setBrush(Qt.BrushStyle.NoBrush)
         for link in self.app.doc["links"]:
             a, b = link["from"], link["to"]
@@ -240,7 +279,7 @@ class Canvas(QGraphicsView):
         painter.setPen(QColor("#bdbdbd"))
         for y, line in [
             (36, "Double-click here to add a Text Input."),
-            (59, "Right-click or use the Node Palette for more nodes."),
+            (59, "Right-click for Nodes or use the Node Palette."),
         ]:
             painter.drawText(QRectF(-280, y, 560, 24), Qt.AlignmentFlag.AlignCenter, line)
         painter.restore()
@@ -248,18 +287,45 @@ class Canvas(QGraphicsView):
     def drawForeground(self, painter, rect):
         if not self.cards:
             self.empty_guide(painter)
-        elif self.selected in self.cards:
-            proxy = self.cards[self.selected]
+        for key in self.marked.intersection(self.cards):
+            proxy = self.cards[key]
             painter.setPen(QPen(QColor(proxy.widget().color), 1.6))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawRoundedRect(proxy.sceneBoundingRect().adjusted(-2, -2, 2, 2), 10, 10)
 
-    def select(self, key):
-        self.selected = key
-        if key:
+    def select(self, key, toggle=False):
+        keys = {key} if key else set()
+        for _, members in self.groups.values():
+            if key in members:
+                keys = set(members)
+                break
+        if toggle:
+            self.marked.symmetric_difference_update(keys)
+        else:
+            self.marked = keys
+        self.selected = key if key in self.marked else next(iter(self.marked), None)
+        if self.selected in self.cards:
             self.z += 1
-            self.cards[key].setZValue(self.z)
+            self.cards[self.selected].setZValue(self.z)
         self.viewport().update()
+
+    def select_all(self):
+        self.marked = set(self.cards)
+        self.selected = next(iter(self.cards), None)
+        self.viewport().update()
+
+    def move_selection(self, delta):
+        origins = self.moving[1]
+        dx = max(
+            -100000 - min(p.x() for p in origins.values()),
+            min(100000 - max(p.x() for p in origins.values()), delta.x()),
+        )
+        dy = max(
+            -100000 - min(p.y() for p in origins.values()),
+            min(100000 - max(p.y() for p in origins.values()), delta.y()),
+        )
+        for key, origin in origins.items():
+            self.cards[key].setPos(origin + QPointF(dx, dy))
 
     def finish_connection(self, end):
         start = self.pending
@@ -301,11 +367,19 @@ class Canvas(QGraphicsView):
             return
         if left and item in self.cards.values():
             widget = item.widget()
-            self.select(widget.key)
             local = pos - item.pos()
-            if local.y() < 44 and local.x() < widget.width() - 72:
+            header = local.y() < 44 and local.x() < widget.width() - 72
+            if header and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
                 self.scene().clearFocus()
-                self.moving = (item, local)
+                self.select(widget.key, toggle=True)
+                self.app.notify(f"{len(self.marked)} selected · Right-click a header to group")
+                return
+            if widget.key not in self.marked or local.y() >= 44:
+                self.select(widget.key)
+            if header:
+                self.scene().clearFocus()
+                self.selected = widget.key
+                self.moving = (pos, {k: self.cards[k].pos() for k in self.marked})
                 self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
                 return
         super().mousePressEvent(event)
@@ -324,9 +398,7 @@ class Canvas(QGraphicsView):
         point = event.position().toPoint()
         pos = self.mapToScene(point)
         if self.moving:
-            proxy, offset = self.moving
-            xy = pos - offset
-            proxy.setPos(max(-100000, min(100000, xy.x())), max(-100000, min(100000, xy.y())))
+            self.move_selection(pos - self.moving[0])
         elif self.panning is not None:
             delta = point - self.panning
             self.panning = point
@@ -344,11 +416,15 @@ class Canvas(QGraphicsView):
     def mouseReleaseEvent(self, event):
         self.viewport().unsetCursor()
         if self.moving:
-            proxy, _ = self.moving
+            _, origins = self.moving
             self.moving = None
-            self.app.patch(
-                proxy.widget().key, {"x": round(proxy.x()), "y": round(proxy.y())}, False
-            )
+            nodes = []
+            for n in self.app.doc["nodes"]:
+                if n["id"] in origins:
+                    pos = self.cards[n["id"]].pos()
+                    n = {**n, "x": round(pos.x()), "y": round(pos.y())}
+                nodes.append(n)
+            self.app.apply({**self.app.doc, "nodes": nodes}, redraw=False)
         elif self.panning is not None:
             self.panning = None
         elif self.pending:
@@ -374,7 +450,11 @@ class Canvas(QGraphicsView):
             else:
                 super().contextMenuEvent(event)
         elif not item:
+            self.pending = None
+            self.scene().clearFocus()
+            self.viewport().update()
             self.app.add_menu(event.globalPos(), spot)
+            event.accept()
         else:
             super().contextMenuEvent(event)
 
@@ -405,6 +485,8 @@ class Canvas(QGraphicsView):
             and event.modifiers() & Qt.KeyboardModifier.ControlModifier
         ):
             self.app.duplicate_node(self.selected)
+        elif event.matches(QKeySequence.StandardKey.SelectAll):
+            self.select_all()
         elif event.key() == Qt.Key.Key_F:
             self.fit()
         else:

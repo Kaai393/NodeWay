@@ -24,6 +24,7 @@ COLORS = {
     "moss": "#a3df82",
     "read_metadata": "#80cbff",
     "strip_metadata": "#f99a99",
+    "chat_input": "#79c6ff",
     "history": "#69e4cd",
     "return": "#ffa977",
     "xml": "#6edce9",
@@ -34,6 +35,14 @@ COLORS = {
     "write_st_card": "#ef91d7",
 }
 PATHS = {
+    "chat_input": "M4 4H20V16H11L5 21V16H4ZM8 8H16M12 8V13",
+    "group": "M3 8V3H8M16 3H21V8M21 16V21H16M8 21H3V16M7 7H12V12H7ZM12 12H17V17H12Z",
+    "ungroup": "M3 3H11V11H3ZM13 13H21V21H13ZM17 4V9M15 7L17 9L19 7M7 20V15M5 17L7 15L9 17",
+    "pause": "M6 4H9V20H6ZM15 4H18V20H15Z",
+    "check": "M4 12L9 17L20 6",
+    "clock": "M12 3A9 9 0 1 0 12.01 3M12 7V12L16 14",
+    "alert": "M12 3L22 21H2ZM12 10V14M12 17H12.1",
+    "socket": "M8 8V3M16 8V3M5 8H19V11A7 7 0 0 1 5 11ZM12 18V22",
     "moss": "M3 17C3 7 12 9 20 3C21 19 11 23 5 19M3 21L15 11M9 15V11M9 15H14",
     "read_metadata": "M10 3H3V21H10M14 3H21V21H14M12 11V17M12 7V7.5",
     "strip_metadata": "M12 4L21 13L13 21H9L2 14ZM7 9L16 18M13 21H22",
@@ -193,6 +202,7 @@ QLabel#speaker { font-size:14px; font-weight:600; color:#ff964d; }
 QPushButton, QComboBox { padding:6px 10px; color:#eee; background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #515151,stop:.55 #414141,stop:1 #393939); border:1px solid #191919; border-top-color:#656565; border-radius:5px; }
 QPushButton#square { padding:0; }
 QPushButton[flatStyle="true"] { padding:4px; background:transparent; border-color:transparent; }
+QPushButton[flatStyle="true"]:checked { background:#45362a; color:#ffb578; border-color:#9c613a; }
 QPushButton#tab { font-size:14px; padding:8px 20px; border-radius:0; }
 QPushButton#tab:checked { color:#ffb578; background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #393939,stop:1 #44362b); border-bottom:3px solid #ff964d; }
 QPushButton#palette { text-align:left; padding:3px 7px; }

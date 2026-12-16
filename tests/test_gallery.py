@@ -13,7 +13,14 @@ from PyQt6.QtWidgets import QApplication, QPlainTextEdit, QPushButton
 
 from nodeway import dialogs
 from nodeway.gallery import Gallery
-from nodeway.images import copy_pixels, data_url, decode, encode, image_bytes, save_images
+from nodeway.images import (
+    copy_pixels,
+    data_url,
+    decode,
+    encode,
+    image_bytes,
+    save_images,
+)
 from nodeway.metadata import read_metadata
 from nodeway.model import blank, connect, incoming, node_by_id, wired_images
 from nodeway.visuals import THEME
@@ -149,19 +156,22 @@ class GalleryTests(unittest.TestCase):
         self.assertEqual(len(Gallery(w).entries()), 1)
         w.show_gallery()
         QTest.qWait(50)
-        dialog = w.gallery_dialog
-        self.assertLess(dialog.width(), 800)
-        self.assertLess(dialog.height(), 600)
-        dialog.filter.setCurrentIndex(1)
-        self.assertEqual(dialog.value, a)
-        dialog.action("copy")
+        tab = w.gallery_tab
+        self.assertIs(w.stack.currentWidget(), tab)
+        self.assertFalse(tab.isWindow())
+        self.assertLess(tab.width(), 800)
+        self.assertLess(tab.height(), 600)
+        tab.filter.setCurrentIndex(1)
+        self.assertEqual(tab.value, a)
+        tab.action("copy")
         self.assertEqual(self.clipboard.image().size(), decode(a).size())
-        dialog.action("save")
+        tab.action("save")
         self.assertEqual(len(w.gallery.entries(1)), 0)
         self.assertEqual(len(w.gallery.entries(2)), 2)
-        dialog.filter.setCurrentIndex(2)
-        self.assertFalse(dialog.actions["save"].isEnabled())
-        dialog.action("use")
+        tab.filter.setCurrentIndex(2)
+        self.assertFalse(tab.actions["save"].isEnabled())
+        tab.action("use")
+        self.assertIs(w.stack.currentWidget(), w.view)
         self.assertEqual(w.doc["nodes"][-1]["kind"], "image")
         self.assertTrue(w.doc["nodes"][-1]["image"])
         w.gallery.discard()

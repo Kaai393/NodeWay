@@ -29,6 +29,7 @@ TITLES = {
     "display": "Text Display",
     "display_image": "Display Image",
     "save_image": "Save Image",
+    "chat_input": "Chat Input",
     "history": "Chat History",
     "return": "Return Chat Response",
 }
@@ -210,7 +211,7 @@ def ports(node: dict, output: bool) -> list[str]:
         return ["text", "negative", "width", "height", *LORA_PORTS]
     if k in IMAGE_VIEWS:
         return ["image"]
-    return [] if k in ("text", "image", "size", "lora") else ["text"]
+    return [] if k in ("text", "image", "size", "lora", "chat_input") else ["text"]
 
 
 def port_type(node: dict, port: str, output: bool) -> str:
@@ -335,6 +336,7 @@ def validate(doc: dict) -> dict:
         check(isinstance(doc["nodes"], list) and len(doc["nodes"]) <= 300)
         check(isinstance(doc["links"], list) and len(doc["links"]) <= 3000)
         previews = set()
+        groups = {}
         for n in doc["nodes"]:
             # The old preview was a local image, not an API request. Keep its
             # picture and outgoing wires, without ever converting it to a paid job.
@@ -356,6 +358,7 @@ def validate(doc: dict) -> dict:
                         "portraitY",
                         "lite",
                         "collapsed",
+                        "group",
                         "text",
                         "image",
                         "separator",
@@ -393,6 +396,12 @@ def validate(doc: dict) -> dict:
                 if key in n:
                     check(math.isfinite(n[key]) and abs(n[key]) <= 100000)
             string(n["label"], 80, True)
+            if "group" in n:
+                group = n["group"]
+                check(isinstance(group, dict) and set(group) == {"id", "name"})
+                check(ID.fullmatch(group["id"]))
+                string(group["name"], 48, True)
+                check(groups.setdefault(group["id"], group["name"]) == group["name"])
             check(type(n["lite"]) is bool)
             for key in ("collapsed", "firstLevel", "jsonMode", "dynamicPrompts", "resize"):
                 check(type(n.get(key, False)) is bool)

@@ -64,3 +64,19 @@ def chat_branch(doc):
             needed.add(current)
             targets.extend(parents.get(current, []))
     return [n for n in doc["nodes"] if n["id"] in needed]
+
+
+CHAT_SOURCES = ("history", "chat_input")
+
+
+def send_branch(doc):
+    """A chat send must actually deliver the message. Editor Run can return static text."""
+    branch = chat_branch(doc)
+    if not any(node["kind"] in CHAT_SOURCES for node in branch):
+        raise WorkflowError("Connect Chat History or Chat Input on the return path before sending.")
+    return branch
+
+
+def latest_input(messages):
+    """A retry receives the same prefix as the structured History port."""
+    return next((m["content"] for m in reversed(messages or ()) if m["role"] == "user"), "")

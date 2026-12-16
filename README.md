@@ -1,10 +1,10 @@
-# NodeWay 1.5.0
+# NodeWay 1.6.0
 
 A portable, node-based text editor and LLM client for **Python 3.10 and PyQt6**. Compose a document, extract XML, sample a prompt or resize an image offline. Connect an OpenAI-compatible HTTPS endpoint or Stable Horde when you want generation. There are no local model backends.
 
-![Two text inputs connected to Combine and MOSS-SFT in Editor](docs/editor.png)
+![Two text inputs feed Combine and Text Display in Editor](docs/editor.png)
 
-**First launch is empty.** Screenshots show the native interface with illustrative local data, not a benchmark of model output. No sample workflows or presets are installed. This desktop release continues [NodeWay 1.4.0](https://github.com/LeiLeiMio393/NodeWay/tree/e3d42de8107f5bcd5990edf2d4a0929a3ea60487) and reads version 1 workflow JSON and older chat files. See [changes](CHANGELOG.md). Back up your previous folder before upgrading: earlier versions cannot read the new node fields or multi-conversation chat format.
+**First launch is empty.** Screenshots show the native interface with illustrative local workflows, images, responses and timings, not a benchmark of model output. No sample workflows or presets are installed. This desktop release continues [NodeWay 1.5.0](https://github.com/LeiLeiMio393/NodeWay/tree/2c59ad91015ced5ee65ca3b523dab18a7603c0e9) and reads version 1 workflow JSON and older chat files. See [changes](CHANGELOG.md). Back up your previous folder before upgrading: 1.5 and older cannot read workflows that use named node groups or Chat Input. The version 1 file layout and 1.5 conversation format have not changed.
 
 ## Install and run
 
@@ -30,6 +30,8 @@ With an environment that already has the dependencies, run `python nw.py`. A JSO
 
 To upgrade, extract to a fresh directory. Back up your old folder. Copy only the portable data directories you want to keep, not old code, `.git` or `.venv`. Do not copy old workflows or presets if you want an empty library. A previous working copy can be restored from `config/session.json` independently of the library.
 
+**Quick navigation:** Editor, Lite, Chat and Gallery are four tabs in the same window. Use **Ctrl+1** through **Ctrl+4**. **Ctrl+J** toggles Tasks without changing tabs. F1 shows the shortcut guide. All tools work with the same active workflow. No provider account is needed to run local text workflows.
+
 ## First workflow
 
 1. Double-click the empty canvas to add **Text Input**. Enter `Good {morning|evening}!` and enable **Dynamic prompts**.
@@ -41,11 +43,22 @@ To upgrade, extract to a fresh directory. Back up your old folder. Copy only the
 
 Drag a header to move a node, drag blank space to pan, and scroll to zoom. **F** fits the graph. Use **Add Node**, the palette, or the canvas context menu. Click a text label or use **…** to rename a node. The menu also offers duplication, last-result inspection and deletion. One output can feed multiple inputs. A new connection replaces just that input’s wire. Invalid types and cycles are rejected. Right-click a dot to disconnect; Esc cancels a pending wire.
 
-Mark **Available in Lite Mode** in a node’s menu to include it in **Lite**. The editor and form share inputs, settings, outputs and the Run action. No separate copy of the graph is created.
+Choose **Show in Lite** in a node’s menu to make it available in **Lite**. The editor and form share inputs, settings, outputs and the Run action. No separate copy of the graph is created.
 
 ![The same working copy in Lite](docs/lite.png)
 
 Use **Ctrl+N** for a new workflow, **Ctrl+O** for JSON import, **Ctrl+D** to duplicate a selected node, **Ctrl+Z** and **Ctrl+Y** for undo and redo. **Ctrl+F** searches the library or Chat. **F1** opens help. Right-click a library item to export or delete it. Deleting a saved workflow also deletes its chat. Import assigns a fresh ID. Export creates a separate JSON file under `exports/`; existing copies are never overwritten.
+
+### Radial context menus and groups
+
+![Radial node groups over the native canvas](docs/radial.png)
+
+- Right-click empty canvas, choose **Nodes**, then pick a category and a node. The original canvas point is kept even if the wheel has to shift away from an edge. **Add Node** goes straight to the categories and finds space near the center. Choose Text, Chat & models, Images, Stable Horde or ST cards. The searchable palette still works with **Ctrl+K**.
+- Right-click a header or use **…** to edit that node, duplicate, inspect, collapse, delete or change its Lite visibility. **Show in Lite** and **Hide from Lite** toggle “Available in Lite Mode.” Text fields retain their regular editing menu and sockets retain Disconnect.
+- Click the center to go back one level or close the root. **Backspace** goes back, **Esc** closes, arrows move around the ring, Enter selects and number keys **1–8** select clockwise from the top. Outside clicks dismiss the wheel.
+- **Ctrl-click headers** to select several nodes. Right-click a selected header → **Selection → Group nodes** and enter a name. **Ctrl+A** on the canvas selects all. Drag any member to move the group. One undo restores the previous positions. Use **Selection** to rename a group or ungroup its members. Grouping is purely visual: it changes no wires or execution order. Delete and Duplicate apply to the primary node, not the whole group.
+
+![A named group in the editor](docs/groups.png)
 
 ## Workflow Library and navigation
 
@@ -100,8 +113,8 @@ The 17 text sockets are Name, Description, Personality, Scenario, First message,
 
 ![Recent images in the Gallery](docs/gallery.png)
 
-- Open **Gallery** with **Ctrl+G**. It lists recent generated images even if no Save Image node is attached. Filter by **Temporary** or **Saved**. Saved images are read from the latest 120 `NodeWay-*.png` files in `images/`; refresh after making changes outside NodeWay. ST card exports have their own naming convention.
-- Temporary images are held only in memory (up to 36 or 64 MiB of encoded data, oldest first to expire). **Clear temporary** removes them from Gallery, not from other open views or previous task results. Close the application to release session data. New generation previews are never written into workflow, preset or recovery JSON unless explicitly reused as an input.
+- Open the **Gallery tab** with **Ctrl+G**. It lists recent generated images even if no Save Image node is attached. Filter by **Temporary** or **Saved**. Use **Ctrl+F** to search by node label, date or filename. Labels for saved images are session-only. Use the previous/next buttons to step through results. The last selected image is remembered while switching tabs. Saved images are read from the latest 120 `NodeWay-*.png` files in `images/`; refresh after making changes outside NodeWay. ST card exports have their own naming convention.
+- Temporary images are held only in memory (up to 36 or 64 MiB of encoded data, oldest first to expire). **Forget** removes the selected temporary entry; **Clear temporary** removes all of them from Gallery, not from other open views or previous task results. Close the application to release session data. New generation previews are never written into workflow, preset or recovery JSON unless explicitly reused as an input.
 - Double-click for full screen. Use **Fit** or **100%** and scroll. **Copy image** or **Ctrl+C** in the viewer copies the full pixel dimensions, not the scaled thumbnail, without embedded metadata. For a resized Image Input, its menu offers **Copy original image** and **Copy resized output** separately. A downstream preview gets the actual wire resolution. **Paste** or **Ctrl+V** on a selected Image Input accepts a clipboard bitmap, supported encoded image or local image file.
 - **Save PNG** writes a new file; **Use as input** creates an embedded Image Input in the active graph. The latter becomes part of the workflow when you save it. A full PNG save, not clipboard transfer, is the way to retain embedded text.
 
@@ -117,7 +130,9 @@ The 17 text sockets are Name, Description, Personality, Scenario, First message,
 
 ![Task queue and history](docs/tasks.png)
 
-**Ctrl+J** opens Tasks. Up to two independent workflow runs can execute concurrently. Further runs wait in submission order (12 total outstanding). Nodes within each run still execute once in dependency order. Every task uses its own workflow snapshot, active chat and API settings. Keep editing, switch workflows, inspect progress, pause dispatch, cancel a specific task, or clear finished history. Pausing does not interrupt running tasks. In-flight network calls may need to finish before cancellation takes effect, and the provider may still charge for work already submitted. No task is automatically retried.
+The **Tasks** button or **Ctrl+J** toggles the right panel, hidden on launch. It stays with you across all four tabs. On small screens the library steps aside and returns when you close Tasks. Choose **All tasks**, **Active**, **History** or **Failed**. Double-click an entry to inspect it in the panel, or select it and press **Details**. **Back** returns to the queue. Closing the panel never cancels jobs. Clearing finished history releases its snapshots but does not delete saved files.
+
+Up to two independent workflow runs can execute concurrently. Further runs wait in submission order (12 total outstanding). Nodes within each run still execute once in dependency order. Every task uses its own workflow snapshot, active chat and API settings. Keep editing, switch workflows, inspect progress, pause dispatch, cancel a specific task, or clear finished history. Pausing does not interrupt running tasks. In-flight network calls may need to finish before cancellation takes effect, and the provider may still charge for work already submitted. No task is automatically retried.
 
 Results merge only into a compatible working copy. A late task cannot revert newer edits or a more recent result. **Details** inspects an individual run. **Load copy** opens a new unsaved workflow with the captured results. **Run again** opens a fresh copy and runs with current credentials, including the usual consent check. For conversations use **Retry** in Chat instead. Recent snapshots are held in memory (up to 10 with a 64 MiB target; the newest is retained). The last 100 status summaries, including workflow names and timing but not inputs, outputs, errors or API keys, are stored in `config/tasks.json`. Older sessions have summaries only.
 
@@ -126,6 +141,8 @@ Results merge only into a compatible working copy. A late task cannot revert new
 Set the **API URL** to your hosted OpenAI-compatible HTTPS base (for example `https://api.example.org/v1`) or a full `/chat/completions` or `/completions` URL. NodeWay uses the same base and bearer key for both modes. In **Request settings**, enter a model ID or click **Fetch models** (`GET /models`). A model appearing in this list does not imply that it supports both endpoints. Use only options supported by that provider. Default-valued optional controls are omitted. The request settings are also accessible when a node is marked for Lite.
 
 ### LLM Request: chat completion
+
+![Text and an image supplied to the same LLM Request](docs/journal.png)
 
 Use **+** / **-** on the node, or **Image inputs** in Request settings, to expose one to five optional image sockets. The original `image` port stays first. Wired sockets cannot be removed until disconnected. Click **After text** to switch to **Before text**, or select placement in the dialog. Connected images are sent in numbered order around the user text as parts of one message. When Chat History supplies the user text, the images are attached to the user turn for this request only, before any post-history instructions. Missing sockets are skipped. An image-only message also works on supporting models. More images can incur higher charges and providers impose their own limits.
 
@@ -141,6 +158,8 @@ Connect System, User, structured History or up to five vision images. The chat e
 4. Connect **Text** to Text Display and press **Run**. The API receives `POST /completions` and NodeWay uses `choices[0].text`. With log probabilities requested (0 to 5), the **Logprobs** port emits the provider's token data as JSON text, or empty text when absent.
 
 ### Stable Horde and samplers
+
+![Text Input and Size Pick connected to Krea 2 Turbo and Display Image](docs/requests.png)
 
 Use **Check workers** in Generation settings for a snapshot of how many workers report serving this model. This optional check reads only the [public image catalog](https://aihorde.net/api/v2/status/models?type=image); it never sends your key or prompt or submits a job. Zero workers means generation may time out. If workers are available, their supported sizes and other settings can still vary.
 
@@ -158,8 +177,6 @@ The **Use anonymous queue** switch is on by default for MOSS. This uses the publ
 
 ### LoRA
 
-![A prompt and LoRA connected to an Anima Turbo request](docs/requests.png)
-
 1. Add **LoRA**. Enter the exact LoRA name or Civitai model page ID. Check **Version ID** only for a specific numeric Civitai **version** ID. Choose a LoRA compatible with the model's base. NodeWay never downloads weights.
 2. Set Model and CLIP strength independently from -5 to 5. Both default to 1. Optional trigger words are literal prompt text, not automatic trigger discovery.
 3. Connect the purple output to a numbered LoRA input on any Horde node. An output can feed multiple requests. Stable Horde accepts **at most five adapters per generation** ([server validator](https://github.com/Haidra-Org/AI-Horde/blob/469a9b65d3f3e46009fffa6536dc92ce244aea4c/horde/validation.py#L239-L244), [payload specification](https://aihorde.net/api/swagger.json)). Uncheck **Enabled** to bypass an adapter and its triggers without deleting wires.
@@ -171,7 +188,13 @@ The **Use anonymous queue** switch is on by default for MOSS. This uses the publ
 
 Start on the **Chat** tab. **Connect model** lets you choose or configure a request and wire the required nodes into your working copy. Nothing is added to the library until you save. Alternatively, wire **Chat History → LLM Request → Return Chat Response** yourself. Add a Text Input to System for context. The selected replies are sent as structured messages, not a flattened transcript. Optional post-history instructions follow the transcript; a connected Post overrides the text field. You can connect one reply to another request for a second pass. Use exactly one Return Chat Response.
 
+**Offline text path.** Click **Local text** on an unconnected Chat tab to build **Chat Input → Combine → Return Chat Response** in the editor. This deliberately simple example wraps each message in quotation marks. Change the prefix/postfix, add text rows, or route the message through XML Parser. It does not invent answers. The Chat Input text port returns the latest user message in the active thread, or empty text if there is none. It works with any text socket, including Text Completion. Use Chat History instead when the provider needs structured conversation turns. Wiring both to one request can send the latest message twice.
+
+**Review the path.** Click **Reply path** to inspect dependencies in execution order. Choose a node to jump to it in Editor. Send needs a connected Chat History or Chat Input on the return path. If a connected LLM has no source, use **Connect Chat History** to add one, or edit the wires. A static return is still valid for an ordinary Editor/Lite Run. Chat does not silently replace existing wiring, run unrelated paid branches or join unrelated chat threads. The model control chooses which existing request to edit, not a different route.
+
 Enter sends, Shift+Enter inserts a line break. Edit, copy, filter or remove messages, or copy the full selected conversation. **Retry** uses the prefix before a reply and adds an alternative. Use the arrows to switch versions without losing later turns. Retry the last user message after a failed call. Declining the initial send confirmation keeps the draft. Send and Retry execute only the return branch. Run in Editor or Lite evaluates the whole workflow and appends any returned answer. Conversations are stored separately per workflow ID.
+
+The **Conversations** section beneath the library lists threads for this workflow, their message counts and pending replies. Filter by name or click a row to switch. The transcript initially renders the latest 48 turns; use **Load older messages** for more. **Ctrl+F** searches selected versions across the entire thread. Paging and filtering never change what goes into a request.
 
 Use **+** next to the conversation name to start another thread in the same workflow. Use the title menu to switch, rename, export the selected transcript to `exports/`, or delete a thread. The message menu can **Fork conversation here** (copies the prefix including reply variants) or add the selected message as a Text Input in Editor. Drafts are retained in memory while switching threads. Only one reply per thread can be pending. Start a different conversation while waiting; a reply returns to its original thread. **Stop** cancels that task, and a failed call leaves the user turn available for Retry.
 
@@ -195,7 +218,7 @@ GitHub’s own source snapshots do not include `.git/`. If an extractor skipped 
 
 ## Tests
 
-With the dependencies installed, run `python nw.py --check` for an offscreen first-launch smoke test. It creates and removes a temporary folder beside `nw.py` without touching your library. Run `python -m unittest discover -s tests -v` for the offline suite. HTTP calls are mocked; no API keys or credits are required.
+With the dependencies installed, run `python nw.py --check` for an offscreen first-launch smoke test. It creates and removes a temporary folder beside `nw.py` without touching your library. Run `python -m unittest discover -s tests -v` for the offline suite. HTTP calls are mocked; no API keys or credits are required. Tests cover both legacy storage and current workflows, including radial navigation, grouped drag and undo, task cancellation, full-resolution clipboard copies, individual temporary image removal, threaded chat, reply-path repair and retries.
 
 ## License
 

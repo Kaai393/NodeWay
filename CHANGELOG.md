@@ -1,3 +1,13 @@
+# NodeWay 1.6.0
+
+Changes since [1.5.0](https://github.com/LeiLeiMio393/NodeWay/tree/2c59ad91015ced5ee65ca3b523dab18a7603c0e9):
+
+- Restore radial canvas and node-header menus. The **Nodes** branch groups all 21 node types. Keyboard navigation, monitor-edge clamping, and original scene position work at any zoom. Ctrl-select and name groups, drag together, undo and ungroup without changing the graph's data flow.
+- Replace the Tasks window with a hidden-by-default right panel (**Ctrl+J**). Inspect details and queue state inline, pause dispatch, cancel individual jobs, recover snapshots and retry compatible workflows. On compact displays Tasks and the library share space.
+- Move Gallery into its own tab (**Ctrl+G**). Filter, search, navigate and remember the selection. Save, forget or reuse the selected temporary render, even when another render has identical pixels. Temporary results remain memory-only until explicitly saved or embedded.
+- Add a conversation list, draft and pending indicators, a navigable reply path and paged message rendering with whole-thread search. Prevent sends without a connected conversational input. Repair a missing Chat History socket without replacing other wires. The new Chat Input node supports plain-text and offline chat workflows through the same queue, graph and return node.
+- Preserve version 1 JSON and existing chat files. Back up before upgrading; older builds cannot load the new node type or group field. No new runtime dependencies. Include native screenshots, publishing instructions and offline UI regression tests.
+
 # NodeWay 1.5.0
 
 Changes since [1.4.0](https://github.com/LeiLeiMio393/NodeWay/tree/e3d42de8107f5bcd5990edf2d4a0929a3ea60487):

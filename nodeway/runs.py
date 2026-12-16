@@ -9,23 +9,12 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from threading import Event
 
-from PyQt6.QtCore import QObject, QThread, QTimer, pyqtSignal
-from PyQt6.QtWidgets import (
-    QComboBox,
-    QDialog,
-    QHBoxLayout,
-    QHeaderView,
-    QTreeWidget,
-    QTreeWidgetItem,
-    QVBoxLayout,
-)
+from PyQt6.QtCore import QObject, QThread, pyqtSignal
 
 from .conversation import history
-from .dialogs import show_text
 from .engine import execute
 from .model import HORDE_MODELS, WorkflowError
 from .storage import read_json, save_json
-from .visuals import button, label
 
 log = logging.getLogger(__name__)
 MAX_ACTIVE = 2
@@ -42,7 +31,7 @@ def compatible(current, submitted):
         return False
 
     def inputs(node):
-        skip = {"x", "y", "portraitX", "portraitY", "collapsed", "lite", "label"}
+        skip = {"x", "y", "portraitX", "portraitY", "collapsed", "lite", "label", "group"}
         if node["kind"] == "display":
             skip.add("text")
         if node["kind"] in HORDE_MODELS:
@@ -311,143 +300,14 @@ class RunQueue(QObject):
             self._settle(job, [])
 
     def cancel_all(self):
+        previous = self.paused
         self.paused = True
         for job in self.active.copy():
             self.cancel(job)
-        self.paused = False
+        self.paused = previous
         self.changed.emit()
 
     def clear(self):
         self.records.clear()
         self._save()
         self.changed.emit()
-
-
-class TaskDialog(QDialog):
-    def __init__(self, owner):
-        super().__init__(owner)
-        self.owner = owner
-        self.queue = owner.queue
-        self.setWindowTitle("Tasks / NodeWay")
-        screen = self.screen().availableGeometry()
-        self.resize(min(890, screen.width() - 36), min(580, screen.height() - 75))
-        body = QVBoxLayout(self)
-        body.setContentsMargins(14, 14, 14, 14)
-        body.setSpacing(10)
-        top = QHBoxLayout()
-        top.addWidget(label("Task history", name="subhead"))
-        self.filter = QComboBox()
-        self.filter.addItems(["All tasks", "Active", "History", "Failed"])
-        self.filter.currentIndexChanged.connect(self.refresh)
-        top.addWidget(self.filter)
-        top.addStretch()
-        self.pause_btn = button("Pause queue", callback=self.queue.pause)
-        top.addWidget(self.pause_btn)
-        top.addWidget(button("Clear history", callback=self.queue.clear))
-        body.addLayout(top)
-        self.table = QTreeWidget()
-        self.table.setRootIsDecorated(False)
-        self.table.setUniformRowHeights(True)
-        self.table.setAlternatingRowColors(True)
-        self.table.setHeaderLabels(["#", "Workflow", "Type", "State", "Time", "Submitted"])
-        header = self.table.header()
-        header.setStretchLastSection(False)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        for index, width in ((0, 49), (2, 85), (3, 105), (4, 82), (5, 161)):
-            self.table.setColumnWidth(index, width)
-        self.table.currentItemChanged.connect(self.update_selection)
-        self.table.itemDoubleClicked.connect(self.inspect)
-        body.addWidget(self.table, 1)
-        self.note = label(name="hint")
-        self.note.setWordWrap(True)
-        self.note.setMinimumHeight(36)
-        body.addWidget(self.note)
-        controls = QHBoxLayout()
-        self.inspect_btn = button("Details", "log", self.inspect)
-        self.restore_btn = button("Load copy", "folder", self.restore)
-        self.retry_btn = button(
-            "Run again",
-            "retry",
-            lambda: self.restore(True),
-            tip="Open a copy, then run with current settings",
-        )
-        self.cancel_btn = button("Cancel task", "close", lambda: self.queue.cancel(self.current()))
-        for control in (self.inspect_btn, self.restore_btn, self.retry_btn, self.cancel_btn):
-            controls.addWidget(control)
-        controls.addStretch()
-        controls.addWidget(button("Close", callback=self.reject))
-        body.addLayout(controls)
-        self.timer = QTimer(self)
-        self.timer.timeout.connect(self.tick)
-        self.queue.changed.connect(self.refresh)
-
-    def current(self):
-        item = self.table.currentItem()
-        return item.job if item else None
-
-    def refresh(self):
-        if not self.isVisible():
-            return
-        selected = self.current()
-        self.table.clear()
-        self.pause_btn.setText("Resume queue" if self.queue.paused else "Pause queue")
-        group = self.filter.currentIndex()
-        for job in self.queue.active + self.queue.records:
-            if (
-                (group == 1 and job.terminal)
-                or (group == 2 and not job.terminal)
-                or (group == 3 and job.state != "Failed")
-            ):
-                continue
-            item = QTreeWidgetItem(
-                [str(job.number), job.name, job.mode, job.state, f"{job.duration:.2f} s", job.date]
-            )
-            item.job = job
-            item.setToolTip(1, job.name)
-            self.table.addTopLevelItem(item)
-            if job is selected:
-                self.table.setCurrentItem(item)
-        if not self.current() and self.table.topLevelItemCount():
-            self.table.setCurrentItem(self.table.topLevelItem(0))
-        self.update_selection()
-
-    def tick(self):
-        for index in range(self.table.topLevelItemCount()):
-            item = self.table.topLevelItem(index)
-            if item.job.worker:
-                item.setText(4, f"{item.job.duration:.1f} s")
-        self.update_selection()
-
-    def update_selection(self):
-        job = self.current()
-        self.note.setText(
-            job.note if job else "No matching tasks. Run a workflow or send a message to start."
-        )
-        self.inspect_btn.setEnabled(bool(job))
-        available = bool(job and job.terminal and job.snapshot)
-        self.restore_btn.setEnabled(available)
-        has_history = available and any(
-            n["kind"] in ("history", "return") for n in job.snapshot["nodes"]
-        )
-        self.retry_btn.setEnabled(available and not has_history)
-        self.cancel_btn.setEnabled(bool(job and job.state in ("Queued", "Running")))
-
-    def inspect(self):
-        job = self.current()
-        if job:
-            show_text(self, f"Task {job.number}: {job.state}", job.inspect())
-
-    def restore(self, run=False):
-        job = self.current()
-        if job and job.snapshot and self.owner.restore_run(job, run):
-            self.hide()
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        self.refresh()
-        self.timer.start(300)
-
-    def hideEvent(self, event):
-        self.timer.stop()
-        self.table.clear()
-        super().hideEvent(event)

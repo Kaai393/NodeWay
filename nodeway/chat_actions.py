@@ -7,22 +7,118 @@ from PyQt6.QtGui import QCursor
 from PyQt6.QtWidgets import QMenu, QMessageBox, QPlainTextEdit
 
 from . import dialogs
+from .conversation import CHAT_SOURCES, chat_branch
 from .model import (
+    TITLES,
     VISION_PORTS,
     WorkflowError,
     connect,
     incoming,
     make_node,
     node_by_id,
+    order,
     uid,
     validate,
     wired_images,
 )
+from .visuals import COLORS, icon
 
 log = logging.getLogger(__name__)
 
 
 class ChatActions:
+    def reveal(self, key):
+        """Go to an actual node. This is navigation, never an implicit rewiring."""
+        if not node_by_id(self.app.doc, key):
+            return
+        self.app.switch(0)
+        self.app.redraw()
+        view = self.app.view
+        if key in view.cards:
+            view.select(key)
+            view.zoom(1 / view.transform().m11())
+            view.centerOn(view.cards[key])
+            view.setFocus()
+
+    def path_menu(self):
+        try:
+            keys = {node["id"] for node in chat_branch(self.app.doc)}
+        except WorkflowError:
+            self.app.switch(0)
+            return
+        menu = QMenu(self)
+        menu.addAction("Reply path · select a node in Editor").setEnabled(False)
+        menu.addSeparator()
+        choices = {}
+        for n in order(self.app.doc):
+            if n["id"] not in keys:
+                continue
+            kind = n["kind"]
+            title = n["label"]
+            if title != TITLES[kind]:
+                title += "  /  " + TITLES[kind]
+            if n.get("model"):
+                title += "  ·  " + n["model"]
+            action = menu.addAction(icon(kind, COLORS[kind]), title[:66].replace("&", "&&"))
+            choices[action] = n["id"]
+        action = menu.exec(self.route.mapToGlobal(self.route.rect().bottomLeft()))
+        menu.deleteLater()
+        if action in choices:
+            self.reveal(choices[action])
+
+    def _apply_route(self, doc):
+        self.app.fit_on_redraw = True
+        self.app.apply(validate(doc))
+        self.rebuild()
+        self.field.setFocus()
+
+    def local_route(self):
+        """An opt-in, editable text branch. Do not replace the existing return wire."""
+        doc = deepcopy(self.app.doc)
+        replies = [node for node in doc["nodes"] if node["kind"] == "return"]
+        if len(replies) > 1 or (replies and incoming(doc, replies[0], "text")):
+            self.app.notify("Edit the existing Return Chat Response path in Editor.", True)
+            return
+        bottom = round(self.app.view.scene().itemsBoundingRect().bottom()) + 72
+        reply = replies[0] if replies else make_node("return", 752, bottom + 44)
+        if not replies:
+            doc["nodes"].append(reply)
+        x, y = reply["x"], reply["y"]
+        source = make_node("chat_input", x - 752, y - 44)
+        combine = make_node("combine", x - 375, y - 44)
+        row = {**combine["entries"][0], "prefix": "“", "postfix": "”"}
+        combine.update(label="Quote message", entries=[row])
+        doc["nodes"].extend((source, combine))
+        try:
+            connect(doc, source["id"], "text", combine["id"], row["id"])
+            connect(doc, combine["id"], "text", reply["id"], "text")
+            self._apply_route(doc)
+            self.app.notify("Connected Chat Input → Quote message → Return Chat Response")
+        except WorkflowError as exc:
+            self.app.notify(str(exc), True)
+
+    def repair_history(self):
+        doc = deepcopy(self.app.doc)
+        try:
+            branch = chat_branch(doc)
+            if any(n["kind"] in CHAT_SOURCES for n in branch):
+                return
+            model = node_by_id(doc, self.model_id)
+            if not model or model not in branch or incoming(doc, model, "history"):
+                raise WorkflowError("Choose an LLM Request on the return path.")
+            history = make_node("history", model["x"] - 380, model["y"] + 25)
+            while any(
+                abs(n["x"] - history["x"]) < 350 and abs(n["y"] - history["y"]) < 500
+                for n in doc["nodes"]
+            ):
+                history["y"] += 275
+            doc["nodes"].append(history)
+            connect(doc, history["id"], "history", model["id"], "history")
+            self._apply_route(doc)
+            self.app.notify("Chat History connected to " + model["label"])
+        except WorkflowError as exc:
+            self.app.notify(str(exc), True)
+
     def change_thread(self, operation, value=None, turns=None):
         key = self.app.doc["id"]
         try:
@@ -46,6 +142,7 @@ class ChatActions:
                 self.draft_key = None
             self.load()
             self.rebuild()
+            self.app.thread_panel.refresh()
             self.field.setFocus()
         except (OSError, ValueError, KeyError, RecursionError):
             log.exception("Could not update conversations")
@@ -131,10 +228,7 @@ class ChatActions:
         link = incoming(self.app.doc, model, "system")
         source = node_by_id(self.app.doc, link["from"]) if link else None
         if source and source["kind"] != "text":
-            self.app.switch(0)
-            self.app.redraw()
-            self.app.view.select(source["id"])
-            self.app.view.centerOn(self.app.view.cards[source["id"]])
+            self.reveal(source["id"])
             self.app.notify("The System input comes from this node. Edit it here.")
             return
         note = (

@@ -61,6 +61,7 @@ WIDTHS = {
     "moss": 326,
     "read_metadata": 326,
     "strip_metadata": 326,
+    "chat_input": 282,
     "history": 296,
     "return": 320,
 }
@@ -174,6 +175,11 @@ class Card(QFrame):
             height = self.output_card()
         elif self.kind in HORDE_MODELS:
             height = self.generation_card()
+        elif self.kind == "chat_input":
+            self.port(True, "text", 70, "Latest user message")
+            self.caption("Plain text from the active conversation", 100)
+            self.action(16, 144, self.w - 32, "Open Chat", lambda: app.switch(2), "chat")
+            height = 176
         elif self.kind == "history":
             self.port(False, "post", 70, "Post (optional)")
             self.port(True, "history", 70, "History")
@@ -807,9 +813,17 @@ class Lite(QScrollArea):
             else:
                 field = QPlainTextEdit()
                 value = node.get("text", "")
-                if kind not in ("text", "display"):
+                if kind == "chat_input":
+                    from .conversation import history, latest_input
+
+                    value = latest_input(history(self.app.chat.turns))
+                elif kind == "history":
+                    value = self.app.chat.transcript_text()
+                elif kind not in ("text", "display"):
                     outputs = self.app.results.get(key, {})
                     value = "\n\n".join(f"{k}: {v}" for k, v in outputs.items())
+                if kind in ("chat_input", "history", "return"):
+                    bar.addWidget(button("Chat", "chat", lambda: self.app.switch(2)))
                 if kind in LLM_KINDS:
                     bar.addWidget(
                         button("Settings", "tune", lambda k=key: self.app.request_options(k))

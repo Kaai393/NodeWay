@@ -22,9 +22,11 @@ from PyQt6.QtWidgets import (
 )
 
 from .chat_actions import ChatActions
-from .conversation import chat_branch, history, turn, with_response
+from .conversation import CHAT_SOURCES, chat_branch, history, turn, with_response
 from .dialogs import Form, edit_message, request_settings
 from .model import (
+    HORDE_MODELS,
+    LLM_KINDS,
     WorkflowError,
     connect,
     incoming,
@@ -60,10 +62,14 @@ class Chat(QWidget, ChatActions):
         super().__init__()
         self.app = app
         self.busy = False
+        self.task_state = None
         self.thread_id = "main"
         self.thread_name = "Conversation"
         self.draft_key = None
         self.drafts = {}
+        self.problems = {}
+        self.threads = {}
+        self.visible_count = 48
         self.models = []
         self.setObjectName("lite")
         body = QVBoxLayout(self)
@@ -100,9 +106,21 @@ class Chat(QWidget, ChatActions):
         self.restore_scroll.setSingleShot(True)
         self.restore_scroll.timeout.connect(self.scroll_to_position)
         body.addWidget(self.area, 1)
+        path = QHBoxLayout()
+        self.route = button(
+            "Reply path",
+            "graph",
+            self.path_menu,
+            tip="See the reply path and jump to a node in Editor",
+            flat=True,
+            color=ACCENT,
+        )
+        path.addWidget(self.route)
         self.info = label(name="hint")
         self.info.setWordWrap(True)
-        body.addWidget(self.info)
+        self.info.setMinimumWidth(70)
+        path.addWidget(self.info, 1)
+        body.addLayout(path)
         compose = QHBoxLayout()
         context = QVBoxLayout()
         self.instructions = button(
@@ -134,12 +152,15 @@ class Chat(QWidget, ChatActions):
         self.load()
 
     def compact_header(self):
-        narrow = self.width() < 730
+        narrow = self.width() < 780
+        tiny = self.width() < 560
+        self.route.setText("" if tiny else "  Reply path")
+        self.submit.setStyleSheet("padding:7px 11px;" if narrow else "")
         self.layout().setContentsMargins(*((10, 8, 10, 10) if narrow else (24, 16, 24, 20)))
         self.layout().setSpacing(7 if narrow else 12)
         self.field.setFixedHeight(70 if narrow else 86)
         title = QFontMetrics(self.title.font()).elidedText(
-            self.thread_name, Qt.TextElideMode.ElideRight, 112 if narrow else 206
+            self.thread_name, Qt.TextElideMode.ElideRight, 68 if tiny else (112 if narrow else 206)
         )
         self.title.setText("  " + title)
         self.title.setToolTip(self.thread_name + " / Conversations and export")
@@ -150,7 +171,7 @@ class Chat(QWidget, ChatActions):
             node = node_by_id(self.app.doc, self.model_id)
             if node:
                 name = node["model"] or "Choose model"
-                size = 98 if narrow else 165
+                size = 55 if tiny else (98 if narrow else 165)
                 self.model.setText(
                     "  "
                     + QFontMetrics(self.font()).elidedText(name, Qt.TextElideMode.ElideRight, size)
@@ -170,16 +191,23 @@ class Chat(QWidget, ChatActions):
                 self.drafts.pop(self.draft_key, None)
         self.field.clear()
         self.panels = []
+        self.visible_count = 48
+        self.search.blockSignals(True)
         self.search.clear()
+        self.search.blockSignals(False)
         self.search.hide()
         self.approved = False
         self.read_error = False
         self.turns = []
         self.thread_id = "main"
         self.thread_name = "Conversation"
+        self.threads = {}
         key = self.app.doc["id"]
         try:
             book = self.app.store.conversations(key)
+            self.threads = {
+                ident: (t["name"], len(t["turns"])) for ident, t in book["threads"].items()
+            }
             self.thread_id = book["active"]
             active = book["threads"][self.thread_id]
             self.thread_name, self.turns = active["name"], active["turns"]
@@ -188,7 +216,9 @@ class Chat(QWidget, ChatActions):
             self.read_error = True
         self.draft_key = (key, self.thread_id)
         self.field.setPlainText(self.drafts.get(self.draft_key, ""))
-        self.busy = self.app.queue.chat_busy(key, self.thread_id)
+        job = self.active_job()
+        self.busy = bool(job)
+        self.task_state = job.state if job else None
 
     def commit(self, turns, bottom=False):
         try:
@@ -201,6 +231,9 @@ class Chat(QWidget, ChatActions):
             QMessageBox.warning(self, "Chat not saved", message)
             return False
         self.turns = turns
+        self.threads[self.thread_id] = (self.thread_name, len(turns))
+        self.app.thread_panel.refresh()
+        self.problems.pop(self.draft_key, None)
         self.rebuild(bottom)
         return True
 
@@ -291,19 +324,39 @@ class Chat(QWidget, ChatActions):
             self.search.selectAll()
 
     def filter(self):
-        term = self.search.text().strip().casefold()
-        visible = 0
-        for panel, value in self.panels:
-            match = term in value.casefold()
-            panel.setVisible(match)
-            visible += int(match)
-        self.total.setText(
-            f"{visible} matches" if term else (f"{visible} messages" if visible else "")
+        self.visible_count = 48
+        self.rebuild()
+
+    def older(self):
+        scroll = self.area.verticalScrollBar()
+        position = (scroll.value(), scroll.maximum())
+        self.visible_count += 48
+        self.rebuild(False)
+        self.scroll_position = position
+
+    def set_problem(self, key, text):
+        if text:
+            self.problems[key] = text
+            if len(self.problems) > 100:
+                self.problems.pop(next(iter(self.problems)))
+        else:
+            self.problems.pop(key, None)
+
+    def active_job(self):
+        return next(
+            (
+                job
+                for job in self.app.queue.active
+                if job.writes_chat and (job.snapshot["id"], job.thread_id) == self.draft_key
+            ),
+            None,
         )
 
     def set_busy(self, running):
-        changed = self.busy != running
-        self.busy = running
+        job = self.active_job()
+        state = job.state if job else None
+        changed = self.busy != running or self.task_state != state
+        self.busy, self.task_state = running, state
         if changed and self.app.mode == 2:
             self.rebuild(False)
         self.check_draft()
@@ -311,20 +364,18 @@ class Chat(QWidget, ChatActions):
     def check_draft(self):
         self.submit.setText("  Stop" if self.busy else "  Send")
         self.submit.setIcon(icon("close" if self.busy else "send", "#26180e"))
-        self.submit.setEnabled(self.busy or (self.ready and bool(self.field.toPlainText().strip())))
+        self.submit.setEnabled(
+            self.task_state != "Cancelling"
+            if self.busy
+            else (self.ready and bool(self.field.toPlainText().strip()))
+        )
 
     def submit_or_cancel(self):
         if not self.busy:
             self.send()
             return
-        for job in self.app.queue.active:
-            if (
-                job.writes_chat
-                and job.snapshot["id"] == self.app.doc["id"]
-                and job.thread_id == self.thread_id
-            ):
-                self.app.queue.cancel(job)
-                return
+        if job := self.active_job():
+            self.app.queue.cancel(job)
 
     def rebuild(self, bottom=True):
         scroll = self.area.verticalScrollBar()
@@ -350,38 +401,43 @@ class Chat(QWidget, ChatActions):
         self.instructions.setVisible(bool(self.model_id))
         self.attach.setVisible(bool(self.model_id))
         self.compact_header()
-        self.ready = bool(branch) and not self.read_error
+        self.route.setVisible(bool(branch))
+        self.ready = any(n["kind"] in CHAT_SOURCES for n in branch) and not self.read_error
         self.field.setEnabled(self.ready)
         self.check_draft()
         self.clear.setEnabled(bool(self.turns) and not self.busy)
         self.copy_all.setEnabled(bool(self.turns))
+        remote = [n for n in branch if n["kind"] in (*LLM_KINDS, *HORDE_MODELS)]
         if self.read_error:
-            self.info.setText("Cannot read this transcript. Check chats/ and reopen the workflow.")
+            note = "Cannot read this transcript. Check chats/ and reopen the workflow."
         elif not branch:
-            self.info.setText(
-                "Connect a model here, or wire a text output to Return Chat Response in Editor."
-            )
-        elif not any(n["kind"] == "history" for n in branch):
-            self.info.setText(
-                "No Chat History connection. This workflow will not receive your messages."
+            note = "Connect a model or create a local reply path."
+        elif not self.ready:
+            note = "No Chat Input or Chat History reaches the return node."
+        elif remote:
+            count = len(remote)
+            note = (
+                f"{count} API request{'s' if count != 1 else ''} on this path. Charges may apply."
             )
         else:
-            self.info.setText("Send runs only the connected reply branch. API charges may apply.")
-        if self.model_id and not self.read_error:
+            note = "Local reply path · No API requests."
+        if self.model_id and self.ready:
             model = node_by_id(self.app.doc, self.model_id)
             count = len(wired_images(self.app.doc, model))
             if count:
                 placement = "before" if model.get("imagesFirst") else "after"
-                plural = "s" if count != 1 else ""
-                self.info.setText(
-                    f"{count} image input{plural} {placement} user text on every run. Use the clip to disconnect."
-                )
+                note = f"{count} image input{'s' if count != 1 else ''} {placement} text on every run. Clip to disconnect."
         if self.busy:
-            self.info.setText(
-                "Waiting for a reply. You can draft your next message or switch workflows."
-            )
+            job = self.active_job()
+            note = (
+                f"#{job.number} · {job.state} · " if job else ""
+            ) + "You can draft the next message."
+        elif self.draft_key in self.problems and self.ready:
+            note = self.problems[self.draft_key]
+        self.info.setToolTip(note)
+        self.info.setText(note if len(note) <= 92 else note[:89] + "…")
         center = Qt.AlignmentFlag.AlignCenter
-        if not self.turns or not branch:
+        if not self.turns or not self.ready:
             if not self.turns:
                 layout.addStretch()
             glyph = label()
@@ -391,34 +447,95 @@ class Chat(QWidget, ChatActions):
             if self.read_error:
                 title = "Transcript unavailable"
             layout.addWidget(label(title, name="subhead"), alignment=center)
-            if not branch and not self.read_error:
-                layout.addWidget(
-                    label("Chat History  →  LLM Request  →  Return Chat Response", name="hint"),
-                    alignment=center,
+            if not self.ready and not self.read_error:
+                returns = [n for n in self.app.doc["nodes"] if n["kind"] == "return"]
+                can_connect = not returns or (
+                    len(returns) == 1 and not incoming(self.app.doc, returns[0], "text")
                 )
-                layout.addWidget(
-                    button("Connect model…", "plus", self.connect_model), alignment=center
-                )
+                if can_connect:
+                    hint = label(
+                        "Chat History  →  LLM Request  →  Return Chat Response", name="hint"
+                    )
+                    hint.setWordWrap(True)
+                    hint.setAlignment(center)
+                    layout.addWidget(hint)
+                    options = QHBoxLayout()
+                    options.addStretch()
+                    options.addWidget(
+                        button("Connect model…", "llm", self.connect_model, color=COLORS["llm"])
+                    )
+                    options.addWidget(
+                        button(
+                            "Local text",
+                            "combine",
+                            self.local_route,
+                            tip="Connect Chat Input to a Combine that quotes your text and returns it here.",
+                            color=COLORS["combine"],
+                        )
+                    )
+                    options.addStretch()
+                    layout.addLayout(options)
+                elif self.model_id:
+                    layout.addWidget(
+                        button(
+                            "Connect Chat History",
+                            "history",
+                            self.repair_history,
+                            tip="Wire Chat History to the selected LLM Request",
+                        ),
+                        alignment=center,
+                    )
+                else:
+                    layout.addWidget(
+                        button("Edit return path", "graph", lambda: self.app.switch(0)),
+                        alignment=center,
+                    )
             elif self.ready:
-                layout.addWidget(
-                    label("Messages and alternate replies stay with this workflow.", name="hint"),
-                    alignment=center,
+                hint = label(
+                    "Messages and reply versions stay with this workflow."
+                    if remote
+                    else "Chat Input sends the latest user text to your workflow.",
+                    name="hint",
                 )
-                layout.addWidget(
-                    button("API settings", "tune", self.app.settings), alignment=center
-                )
-        for i, message in enumerate(self.turns):
+                hint.setWordWrap(True)
+                hint.setAlignment(center)
+                layout.addWidget(hint)
+                if remote:
+                    layout.addWidget(
+                        button("API settings", "tune", self.app.settings), alignment=center
+                    )
+                else:
+                    layout.addWidget(
+                        button("View reply path", "graph", self.path_menu), alignment=center
+                    )
+        term = self.search.text().strip().casefold()
+        matches = [
+            i
+            for i, m in enumerate(self.turns)
+            if not term or term in m["variants"][m["index"]].casefold()
+        ]
+        if len(matches) > self.visible_count:
+            layout.addWidget(button("Load older messages", "up", self.older), alignment=center)
+        if term and not matches:
+            layout.addWidget(label("No matching messages", name="hint"), alignment=center)
+        self.total.setText(
+            f"{len(matches)} matches" if term else (f"{len(matches)} messages" if matches else "")
+        )
+        for i in matches[-self.visible_count :]:
+            message = self.turns[i]
             panel = self.message(i, message, self.ready and not self.busy)
             self.panels.append((panel, message["variants"][message["index"]]))
             layout.addWidget(panel)
         layout.addStretch()
         self.area.setWidget(body)
-        self.filter()
         self.restore_scroll.start(0)
 
     def scroll_to_position(self):
         scroll = self.area.verticalScrollBar()
-        scroll.setValue(scroll.maximum() if self.scroll_position is None else self.scroll_position)
+        pos = self.scroll_position
+        if isinstance(pos, tuple):
+            pos = pos[0] + scroll.maximum() - pos[1]
+        scroll.setValue(scroll.maximum() if pos is None else pos)
 
     def message(self, i, msg, ready):
         user = msg["role"] == "user"
@@ -451,7 +568,7 @@ class Chat(QWidget, ChatActions):
         if ready and (not user or i == len(self.turns) - 1):
             row.addWidget(
                 button(
-                    "Retry",
+                    "" if self.width() < 560 and len(choices) > 1 else "Retry",
                     "retry",
                     lambda: self.app.run(chat_only=True, retry=None if user else i),
                     "Generate another reply from this point",
@@ -486,8 +603,8 @@ class Chat(QWidget, ChatActions):
         return panel
 
     def send(self):
-        value = self.field.toPlainText().strip()
-        if value and self.field.isEnabled() and not self.busy:
+        value = self.field.toPlainText()
+        if value.strip() and self.ready and self.field.isEnabled() and not self.busy:
             self.app.run(chat_only=True, user_message=value)
 
     def accept_user(self, value):

@@ -30,14 +30,15 @@ from .canvas import Canvas
 from .card_editor import portrait
 from .cards import WIDTHS, Lite, elide
 from .chat import Chat
-from .conversation import chat_branch, with_response
-from .gallery import Gallery, GalleryDialog
+from .conversation import CHAT_SOURCES, send_branch, with_response
+from .gallery import Gallery
+from .gallery_tab import GalleryTab
 from .horde import ANONYMOUS, horde_key
 from .images import copy_pixels, input_value, save_images
 from .library import FOLDER_ROLE, ID_ROLE, LibraryTree
+from .menus import CanvasMenus
 from .model import (
     HORDE_MODELS,
-    IMAGE_KINDS,
     IMAGE_VIEWS,
     LLM_KINDS,
     SEPARATORS,
@@ -54,15 +55,22 @@ from .model import (
     uid,
     validate,
 )
+from .radial import RadialMenu
 from .remote import api_base
-from .runs import MAX_OUTSTANDING, RunQueue, TaskDialog, compatible
+from .runs import MAX_OUTSTANDING, RunQueue, compatible
 from .storage import Store, read_json, save_json
+from .tasks import TaskPanel
+from .threads import ThreadPanel
 from .visuals import ACCENT, COLORS, button, icon, label, pixmap
 
 log = logging.getLogger(__name__)
 
 HELP = f"""NodeWay {__version__}   ·   Desktop shortcuts
 
+Right-click the canvas → Nodes for grouped radial menus. Use arrow
+keys and Enter or 1–8 to choose. Center goes back; Esc closes.
+Ctrl-click headers, then right-click → Selection → Group nodes.
+Drag a member to move the group. Selection → Ungroup releases it.
 Double-click the canvas to add a Text Input. Use Ctrl+K to find any
 node by name. Move a node by its header, drag empty space to pan,
 and scroll to zoom. Click or drag between compatible dots to connect.
@@ -80,7 +88,9 @@ Wire up to five LoRA outputs to a model. Triggers follow the positive
 prompt in socket order. Fetch samplers in Generation settings.
 Display Image previews in memory. Save Image writes to images/ on Run.
 Use the image menu to view full-screen, copy or save manually.
-Ctrl+G opens recent images. Ctrl+J opens queued runs and history.
+Ctrl+G opens Gallery. Ctrl+J toggles Tasks. Ctrl+1 through Ctrl+4
+switch tabs. Gallery can filter by node or file name. Unsaved images
+are temporary; Save PNG keeps them in images/.
 Two workflows can run at once. Load a recent task to recover its
 inputs and results without replacing changes in the current document.
 Use Ctrl+V to paste into an Image Input. Full-screen Copy preserves
@@ -90,6 +100,8 @@ to embed metadata. Read Metadata and Remove Metadata take image wires.
 Use a node’s menu to choose Available in Lite Mode. Chat can connect
 a model on demand. For manual wiring use Chat History → LLM Request
 → Return Chat Response. Retry adds an alternative, not another turn.
+Use Local text to wire Chat Input → Combine → Return Chat Response.
+Reply path shows the real nodes used by Send. Choose one to edit it.
 
 Ctrl+Enter   Run workflow               Ctrl+S   Save
 Ctrl+O         Import JSON                  Ctrl+N   New workflow
@@ -129,7 +141,7 @@ def bar(name, height, padding=14):
     return frame, row
 
 
-class Window(QMainWindow):
+class Window(QMainWindow, CanvasMenus):
     def __init__(self, store: Store):
         super().__init__()
         self.store = store
@@ -144,7 +156,9 @@ class Window(QMainWindow):
         self.gallery = Gallery(self)
         self.applied_run = 0
         self.close_pending = False
-        self.gallery_dialog = self.task_dialog = None
+        self.library_wanted = True
+        self.reveal_new = None
+        self.wheel = RadialMenu(self)
         self.mode = 0
         self.setWindowIcon(icon("brand"))
         # Keep the restored size usable even if the desktop ignores maximization.
@@ -176,7 +190,13 @@ class Window(QMainWindow):
         self.stack.addWidget(self.lite)
         self.chat = Chat(self)
         self.stack.addWidget(self.chat)
+        self.thread_panel = ThreadPanel(self.chat)
+        self.sidebar.layout().addWidget(self.thread_panel, 5)
+        self.gallery_tab = GalleryTab(self)
+        self.stack.addWidget(self.gallery_tab)
         workspace.addWidget(self.stack, 1)
+        self.tasks = TaskPanel(self)
+        body.addWidget(self.tasks)
         self.footer()
         self.queue.changed.connect(self.update_queue)
         self.queue.progress.connect(self.notify)
@@ -198,12 +218,16 @@ class Window(QMainWindow):
             ("Ctrl+Shift+Z", self.redo),
             ("Ctrl+K", self.focus_palette),
             ("Ctrl+G", self.show_gallery),
-            ("Ctrl+J", self.show_tasks),
+            ("Ctrl+J", self.toggle_tasks),
+            ("Ctrl+1", lambda: self.switch(0)),
+            ("Ctrl+2", lambda: self.switch(1)),
+            ("Ctrl+3", lambda: self.switch(2)),
+            ("Ctrl+4", self.show_gallery),
             ("Ctrl+F", self.find),
             ("Ctrl+Shift+N", self.list.new_folder),
             ("Alt+Left", self.list.travel),
             ("Alt+Right", lambda: self.list.travel(True)),
-            ("F5", self.list.reload),
+            ("F5", lambda: self.gallery_tab.refresh() if self.mode == 3 else self.list.reload()),
             ("F1", self.help),
         ]:
             QShortcut(QKeySequence(keys), self).activated.connect(action)
@@ -225,10 +249,11 @@ class Window(QMainWindow):
         row.addWidget(brand)
         self.tabs = []
         for i, (name, symbol) in enumerate(
-            [("Editor", "graph"), ("Lite", "lite"), ("Chat", "chat")]
+            [("Editor", "graph"), ("Lite", "lite"), ("Chat", "chat"), ("Gallery", "gallery")]
         ):
             b = button(name, symbol, lambda k=i: self.switch(k), flat=True)
             b.setObjectName("tab")
+            b.setToolTip(f"{name} (Ctrl+{i + 1})")
             b.setFixedHeight(58)
             b.setCheckable(True)
             b.setChecked(i == 0)
@@ -237,12 +262,12 @@ class Window(QMainWindow):
         row.addStretch()
         self.tools = {}
         for name, symbol, call, tip in (
-            ("Gallery", "gallery", self.show_gallery, "Recent images (Ctrl+G)"),
-            ("Tasks", "tasks", self.show_tasks, "Queue and task history (Ctrl+J)"),
+            ("Tasks", "tasks", self.toggle_tasks, "Queue and task history (Ctrl+J)"),
             ("API settings", "tune", self.settings, "API settings"),
             ("Help", "help", self.help, "Desktop shortcuts (F1)"),
         ):
             control = button(name, symbol, call, tip=tip, flat=name != "API settings")
+            control.setCheckable(name == "Tasks")
             row.addWidget(control)
             self.tools[name] = control
         self.root.addWidget(top)
@@ -256,18 +281,23 @@ class Window(QMainWindow):
         return self.queue.chat_busy(self.doc["id"], self.chat.thread_id)
 
     def show_gallery(self):
-        if self.gallery_dialog is None:
-            self.gallery_dialog = GalleryDialog(self)
-        self.gallery_dialog.show()
-        self.gallery_dialog.raise_()
-        self.gallery_dialog.activateWindow()
+        self.switch(3)
 
-    def show_tasks(self):
-        if self.task_dialog is None:
-            self.task_dialog = TaskDialog(self)
-        self.task_dialog.show()
-        self.task_dialog.raise_()
-        self.task_dialog.activateWindow()
+    def toggle_tasks(self):
+        self.show_tasks(self.tasks.isHidden())
+
+    def show_tasks(self, visible=True):
+        self.tasks.setVisible(visible)
+        self.tools["Tasks"].setChecked(visible)
+        self.arrange_chrome()
+        if self.mode == 0 and self.compact:
+            QTimer.singleShot(0, self.view.fit)
+
+    def set_library(self, visible):
+        self.library_wanted = visible
+        if visible and self.width() < 1130 and not self.tasks.isHidden():
+            self.show_tasks(False)
+        self.arrange_chrome()
 
     def build_sidebar(self):
         sidebar = QFrame()
@@ -381,15 +411,18 @@ class Window(QMainWindow):
 
     def focus_palette(self):
         self.switch(0)
-        self.sidebar.show()
+        self.set_library(True)
         self.node_search.setFocus()
         self.node_search.selectAll()
 
     def find(self):
+        if self.mode == 3:
+            self.gallery_tab.find()
+            return
         if self.mode == 2:
             self.chat.find()
             return
-        self.sidebar.show()
+        self.set_library(True)
         self.search.setFocus()
         self.search.selectAll()
 
@@ -399,7 +432,7 @@ class Window(QMainWindow):
         row.addWidget(
             button(
                 symbol="panel",
-                callback=lambda: self.sidebar.setVisible(self.sidebar.isHidden()),
+                callback=lambda: self.set_library(self.sidebar.isHidden()),
                 tip="Toggle library",
                 flat=True,
             )
@@ -426,7 +459,7 @@ class Window(QMainWindow):
         row.addStretch()
         self.add_button = button("Add Node", "plus", lambda: self.add_menu(QCursor.pos(), None))
         self.add_button.setMinimumHeight(35)
-        self.add_button.setToolTip("Add Node")
+        self.add_button.setToolTip("Add Node · open node groups")
         row.addWidget(self.add_button)
         self.run_button = button(
             "Run", "play", self.run, "Run workflow (Ctrl+Enter)", color="#172108"
@@ -473,13 +506,22 @@ class Window(QMainWindow):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        if not hasattr(self, "run_button"):
-            return
-        compact = self.width() < 1050 or self.height() < 690
+        if hasattr(self, "tasks"):
+            self.arrange_chrome()
+
+    def arrange_chrome(self):
+        visible = not self.tasks.isHidden()
+        side = self.library_wanted and (not visible or self.width() >= 1130)
+        self.sidebar.setVisible(side)
+        self.tasks.setFixedWidth(294 if self.width() < 1000 else 338)
+        compact = self.width() < (1450 if visible else 1110) or self.height() < 690
         if self.compact != compact:
             self.compact = compact
             self.top.setFixedHeight(45 if compact else 59)
-            self.brand.setMinimumWidth(115 if compact else 180)
+            self.brand.setMinimumWidth(110 if compact else 180)
+            self.top.layout().setSpacing(3 if compact else 7)
+            m = 10 if compact else 20
+            self.top.layout().setContentsMargins(m, 0, m, 0)
             for name, control in self.tools.items():
                 control.setText("" if compact else "  " + name)
                 control.setStyleSheet("padding:6px;" if compact else "")
@@ -501,6 +543,13 @@ class Window(QMainWindow):
             self.add_button.setFixedWidth(36 if compact else 119)
             self.run_button.setStyleSheet("padding:6px 13px;" if compact else "")
             self.name_button.setMaximumWidth(126 if compact else 265)
+        available = (
+            self.width()
+            - (self.sidebar.width() if side else 0)
+            - (self.tasks.width() if visible else 0)
+        )
+        for b in (self.back_btn, self.next_btn):
+            b.setVisible(available >= 540)
         self.update_chrome()
 
     def switch(self, mode):
@@ -516,15 +565,20 @@ class Window(QMainWindow):
         if mode == 2:
             self.chat.rebuild()
         self.stack.setCurrentIndex(mode)
+        self.thread_panel.setVisible(mode == 2)
         for widget in self.palette_controls:
             widget.setVisible(mode == 0)
         self.add_button.setVisible(mode == 0)
         self.zoom_controls.setVisible(mode == 0)
-        self.run_button.setVisible(mode != 2)
-        self.undo_btn.setVisible(mode != 2)
-        self.redo_btn.setVisible(mode != 2)
+        self.run_button.setVisible(mode in (0, 1))
+        self.undo_btn.setVisible(mode in (0, 1))
+        self.redo_btn.setVisible(mode in (0, 1))
         if mode == 2:
             self.chat.field.setFocus()
+        elif mode == 3:
+            self.gallery_tab.grid.setFocus()
+        elif mode == 0:
+            self.view.setFocus()
 
     def notify(self, text, error=False):
         self.status.setText("●  " + elide(self.status, text, max(270, self.width() - 540)))
@@ -603,6 +657,9 @@ class Window(QMainWindow):
         if self.fit_on_redraw:
             self.view.fit()
             self.fit_on_redraw = False
+        elif self.reveal_new in self.view.cards:
+            self.view.ensureVisible(self.view.cards[self.reveal_new], 16, 16)
+        self.reveal_new = None
 
     def write_session(self):
         try:
@@ -628,7 +685,7 @@ class Window(QMainWindow):
             self.refresh_timer.start(0)
 
     def undo(self, reverse=False):
-        if self.mode == 2:
+        if self.mode in (2, 3):
             return
         src, dst = (
             (self.redo_stack, self.undo_stack) if reverse else (self.undo_stack, self.redo_stack)
@@ -697,7 +754,7 @@ class Window(QMainWindow):
         self.last_change = (None, 0)
         self.undo_stack.clear()
         self.redo_stack.clear()
-        self.view.selected = None
+        self.view.select(None)
         self.node_search.clear()
         self.refresh_library()
         self.switch(0)
@@ -824,31 +881,6 @@ class Window(QMainWindow):
             except OSError:
                 self.notify("Cannot export the workflow. Check exports/ permissions.", True)
 
-    def add_menu(self, point, scene_pos):
-        menu = QMenu(self)
-        groups = {}
-        for kind, title in TITLES.items():
-            target = menu
-            if self.compact:
-                section = (
-                    "Chat and models"
-                    if kind in (*LLM_KINDS, "history", "return")
-                    else "Stable Horde"
-                    if kind in (*HORDE_MODELS, "size", "lora")
-                    else "Images"
-                    if kind in (*IMAGE_KINDS, "read_metadata")
-                    else "Text"
-                )
-                if section not in groups:
-                    groups[section] = menu.addMenu(section)
-                target = groups[section]
-            target.addAction(
-                icon(kind, COLORS[kind]),
-                title,
-                lambda checked=False, k=kind: self.add_node(k, scene_pos),
-            )
-        menu.exec(point)
-
     def add_picture(self, value):
         self.switch(0)
         previous = len(self.doc["nodes"])
@@ -908,33 +940,8 @@ class Window(QMainWindow):
             node["label"] = f"{TITLES[kind]} {number}"
             number += 1
         self.view.selected = node["id"]
+        self.reveal_new = node["id"]
         self.apply({**self.doc, "nodes": self.doc["nodes"] + [node]})
-
-    def node_menu(self, key, point):
-        node = node_by_id(self.doc, key)
-        menu = QMenu(self)
-        rename = menu.addAction("Edit label…")
-        lite = menu.addAction("Available in Lite Mode")
-        lite.setCheckable(True)
-        lite.setChecked(node["lite"])
-        view = menu.addAction("Inspect last result…")
-        view.setEnabled(key in self.results and node["kind"] not in IMAGE_KINDS)
-        menu.addSeparator()
-        duplicate = menu.addAction("Duplicate")
-        delete = menu.addAction("Delete node")
-        item = menu.exec(point)
-        if item == rename:
-            self.rename_node(key)
-        elif item == lite:
-            self.patch(key, {"lite": not node["lite"]})
-        elif item == duplicate:
-            self.duplicate_node(key)
-        elif item == view:
-            dialogs.show_text(
-                self, node["label"], "\n\n".join(f"{p}: {v}" for p, v in self.results[key].items())
-            )
-        elif item == delete:
-            self.delete_node(key)
 
     def duplicate_node(self, key):
         if len(self.doc["nodes"]) >= 300:
@@ -950,6 +957,7 @@ class Window(QMainWindow):
             "x": min(100000, node["x"] + 40),
             "y": min(100000, node["y"] + 50),
         }
+        other.pop("group", None)
         self.view.selected = other["id"]
         self.apply({**self.doc, "nodes": self.doc["nodes"] + [other]})
 
@@ -1164,6 +1172,8 @@ class Window(QMainWindow):
                 self.patch(key, {"image": None})
 
     def run(self, chat_only=False, retry=None, user_message=None):
+        if self.mode == 3:
+            return
         if self.mode == 2 and not chat_only:
             self.chat.send()
             return
@@ -1176,8 +1186,23 @@ class Window(QMainWindow):
         if self.chat_busy and any(n["kind"] == "return" for n in self.doc["nodes"]):
             self.notify("A reply is in progress for this conversation.")
             return
+        if self.chat.read_error and any(
+            n["kind"] in (*CHAT_SOURCES, "return") for n in self.doc["nodes"]
+        ):
+            self.notify("Cannot read this workflow's chat. Check chats/ before running.", True)
+            return
+        if chat_only:
+            try:
+                branch = send_branch(self.doc)
+            except WorkflowError as exc:
+                self.notify(str(exc), True)
+                return
+        else:
+            branch = self.doc["nodes"]
+        if any(n["kind"] in LLM_KINDS and not n["model"].strip() for n in branch):
+            self.notify("Choose a model in Request settings before running.", True)
+            return
         try:
-            branch = chat_branch(self.doc) if chat_only else self.doc["nodes"]
             services = []
             if any(n["kind"] in LLM_KINDS for n in branch):
                 api_base(self.credentials)
@@ -1199,6 +1224,8 @@ class Window(QMainWindow):
                 text += f"\nBest of can bill up to {candidates} candidates per text completion."
             if any(n["kind"] == "history" for n in branch):
                 text += "\nThis includes the active chat history."
+            elif any(n["kind"] == "chat_input" for n in branch):
+                text += "\nThis includes the latest user text from Chat."
             if any(
                 n["kind"] in HORDE_MODELS
                 and (n.get("shared") or horde_key(self.credentials, n) == ANONYMOUS)
@@ -1231,6 +1258,7 @@ class Window(QMainWindow):
             ("" if self.compact else "  Tasks") + (f"  {count}" if count else "")
         )
         self.chat.set_busy(self.chat_busy)
+        self.thread_panel.refresh()
         if self.close_pending and not count:
             QTimer.singleShot(0, self.close)
 
@@ -1246,7 +1274,10 @@ class Window(QMainWindow):
                 if not self.chat.receive(value, job.retry):
                     raise WorkflowError("Could not save this reply.")
             else:
-                self.store.save_chat(key, with_response(job.turns, value, job.retry), job.thread_id)
+                turns = with_response(job.turns, value, job.retry)
+                self.store.save_chat(key, turns, job.thread_id)
+                if key == self.doc["id"]:
+                    self.chat.threads[job.thread_id] = (saved["name"], len(turns))
         except (OSError, ValueError, RecursionError):
             log.exception("Cannot attach task response to its original chat")
             job.note = "Reply not saved. Open Tasks for the result."
@@ -1254,11 +1285,16 @@ class Window(QMainWindow):
 
     def finished_run(self, job, rendered):
         self.gallery.record(rendered, job.values)
+        if job.writes_chat:
+            self.chat.set_problem(
+                (job.snapshot["id"], job.thread_id),
+                "" if job.state == "Completed" else job.note + " · Retry in Chat.",
+            )
         if job.state != "Completed":
             self.notify(job.note, job.state == "Failed")
             return
         same_chat = job.thread_id == self.chat.thread_id or not any(
-            n["kind"] == "history" for n in job.snapshot["nodes"]
+            n["kind"] in CHAT_SOURCES for n in job.snapshot["nodes"]
         )
         if same_chat and job.number >= self.applied_run and compatible(self.doc, job.snapshot):
             self.applied_run = job.number
@@ -1320,11 +1356,9 @@ class Window(QMainWindow):
                 self.queue.cancel_all()
                 self.notify("Closing after cancellation...")
         else:
-            if self.gallery_dialog:
-                self.gallery_dialog.close()
-                self.gallery_dialog.pool.waitForDone()
-            if self.task_dialog:
-                self.task_dialog.close()
+            self.wheel.close()
+            self.gallery_tab.pool.clear()
+            self.gallery_tab.pool.waitForDone()
             self.session_timer.stop()
             self.refresh_timer.stop()
             self.write_session()
