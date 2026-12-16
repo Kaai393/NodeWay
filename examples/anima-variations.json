@@ -11,8 +11,7 @@
       "y": 777,
       "lite": true,
       "dynamicPrompts": false,
-      "text": "A tiny observatory at the edge of the world",
-      "required": true
+      "text": "A tiny observatory at the edge of the world"
     },
     {
       "id": "rules",
@@ -71,8 +70,7 @@
       "y": 0,
       "lite": false,
       "dynamicPrompts": true,
-      "text": "__artist__",
-      "required": true
+      "text": "__artist__"
     },
     {
       "id": "prompt1",
@@ -133,8 +131,7 @@
       "y": 606,
       "lite": false,
       "dynamicPrompts": true,
-      "text": "__artist__",
-      "required": true
+      "text": "__artist__"
     },
     {
       "id": "prompt2",
@@ -195,8 +192,7 @@
       "y": 1212,
       "lite": false,
       "dynamicPrompts": true,
-      "text": "__artist__",
-      "required": true
+      "text": "__artist__"
     },
     {
       "id": "prompt3",
@@ -257,8 +253,7 @@
       "y": 1818,
       "lite": false,
       "dynamicPrompts": true,
-      "text": "__artist__",
-      "required": true
+      "text": "__artist__"
     },
     {
       "id": "prompt4",

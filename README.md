@@ -1,12 +1,14 @@
-# NodeWay 1.7.0
+# NodeWay 1.8.0
 
 A portable, node-based text editor and LLM client for **Python 3.10 and PyQt6**. Compose a document, extract XML, sample a prompt or resize an image offline. Connect an OpenAI-compatible HTTPS endpoint or Stable Horde when you want generation. There are no local model backends.
 
-![Two text inputs feed Combine and Text Display in Editor](docs/editor.png)
+![Two text inputs feed Combine and Text Display in Editor](docs/editor.webp)
 
-**Open Workflow Library → Examples** for four editable starters, or double-click the empty canvas to begin from scratch. Your own Workflows and Presets folders start empty. Screenshots show the native interface with illustrative local data, artwork, replies and timings; they are not examples of live model output.
+**Open Workflow Library → Examples** for seven editable starters, or double-click the empty canvas to begin from scratch. Your own Workflows and Presets folders start empty. Screenshots show the native interface with illustrative local data, artwork, replies and timings; they are not examples of live model output.
 
-This desktop release continues [NodeWay 1.6.0](https://github.com/LeiLeiMio393/NodeWay/tree/c04c8a71c14c22a424049923eb4ce25db25d5e44). It reads earlier version 1 workflows and existing conversation files. Older versions do not understand the new session, validation and history-limit options. Back up your folder before upgrading. See the [changelog](CHANGELOG.md).
+This desktop release continues [NodeWay 1.7.0](https://github.com/LeiLeiMio393/NodeWay/tree/c0061b33c0e12c4745848533c42a8d8d4c288b53). It reads earlier version 1 workflows and existing conversation files. Older releases do not recognize custom node sizes, image checks or Postprocessing. The old text switches are removed on load. Text now persists normally, including in recovery files and exports. Back up your folder before upgrading. See the [changelog](CHANGELOG.md).
+
+**New in 1.8:** [Compare style, Illustrate a card, Simple Chat](#new-workflows) · [Resize and focus nodes](#resize-and-focus-nodes) · [Postprocessing](#postprocessing) · [Publish the repository](#publish-with-github-desktop)
 
 ## Install and run
 
@@ -36,21 +38,32 @@ To upgrade, extract to a fresh directory. Back up your old folder. Copy only the
 
 ## Included examples
 
-Click a name in **Workflow Library → Examples** to open an unsaved copy, or right-click it and choose **Open in Lite**. The originals in `examples/` are never overwritten. **Ctrl+S** saves a new workflow with its own ID. The first example is entirely offline. The other three need an OpenAI-compatible hosted endpoint, an appropriate model ID in the LLM node, and active Stable Horde workers. Change the model in Lite with **Settings**. Opening a graph never calls a provider.
+Click a name in **Workflow Library → Examples** to open an unsaved copy, or right-click it and choose **Open in Lite**. The originals in `examples/` are never overwritten. **Ctrl+S** saves a new workflow with its own ID. Prompt builder runs entirely offline. The other examples need a hosted OpenAI-compatible endpoint, credentials if required and a suitable model ID. Change the model in Lite with **Settings**. The templates that generate pictures also need active Stable Horde workers. Opening a graph never calls a provider.
 
 | Example | What to do | Remote work per run |
 | --- | --- | --- |
-| [Prompt builder](examples/prompt-builder.json) · [diagram](docs/prompt-builder.png) | Define the role and project. Enter the task for this session. Keep any standing rules in the final memo. Run and copy the assembled instruction from Text Display. | None |
-| [Anima variations](examples/anima-variations.json) · [diagram](docs/anima-variations.png) | Replace the short seed. An LLM writes four subject-only XML blocks. The parser checks all four; each Combine prefixes its scene with a separate `@` artist draw. One shared Size Pick controls the four sequential Anima previews. | 1 chat + 4 images |
-| [Image to Krea 2](examples/image-to-krea.json) · [diagram](docs/image-to-krea.png) | Choose one reference and a vision-capable model. The VLM describes it in `<prompt>`, which is extracted, shown and sent to Krea 2. | 1 vision + 1 image |
-| [Style & content](examples/style-and-content.json) · [diagram](docs/style-and-content.png) | Put the **style** reference first and the **content** reference second. A multi-image VLM is asked for the medium, palette and lighting of the first with the subjects, action and composition of the second. The extracted prompt goes to Krea 2. | 1 vision + 1 image |
+| [Simple Chat](examples/simple-chat.json) · [diagram](docs/simple-chat.webp) | Edit a short System prompt and send messages from Chat. The history wire passes the conversation and Return delivers the assistant reply. | 1 chat per send or retry |
+| [Compare style](examples/compare-style.json) · [diagram](docs/compare-style.webp) | Choose two different works. A multi-image vision model contrasts techniques in one side-by-side analysis. | 1 vision |
+| [Illustrate a card](examples/illustrate-a-card.json) · [diagram](docs/illustrate-a-card.webp) | Choose a SillyTavern PNG. Check four XML prompts as a batch, then preview four Anima Turbo scenes. | 1 vision + 4 images |
+| [Prompt builder](examples/prompt-builder.json) · [diagram](docs/prompt-builder.webp) | Define the role and project. Enter the writing task. Keep any standing rules in the final memo. Run and copy the assembled instruction from Text Display. | None |
+| [Anima variations](examples/anima-variations.json) · [diagram](docs/anima-variations.webp) | Replace the short seed. An LLM writes four subject-only XML blocks. The parser checks all four; each Combine prefixes its scene with a separate `@` artist draw. One shared Size Pick controls the four sequential Anima previews. | 1 chat + 4 images |
+| [Image to Krea 2](examples/image-to-krea.json) · [diagram](docs/image-to-krea.webp) | Choose one reference and a vision-capable model. The VLM describes it in `<prompt>`, which is extracted, shown and sent to Krea 2. | 1 vision + 1 image |
+| [Style & content](examples/style-and-content.json) · [diagram](docs/style-and-content.webp) | Put the **style** reference first and the **content** reference second. A multi-image VLM is asked for the medium, palette and lighting of the first with the subjects, action and composition of the second. The extracted prompt goes to Krea 2. | 1 vision + 1 image |
 
 The image starters use **positive prompts only**. They preview rather than auto-save. Click **Gallery** during a run to see results as they arrive. Use **Save PNG** to keep them. The two Krea examples send the original reference pixels (downscaled when needed) to the VLM, not to Horde; the generated text prompt is sent to Horde. Model output and adherence to instructions can vary. Inspect any failed run in Tasks. A provider call may have incurred charges even when a later step fails; nothing is automatically retried.
 
+### New workflows
+
+1. **Compare style** — open in Lite and set A and B in that order. Try [woodblock.jpg](examples/assets/woodblock.jpg) and [impasto.jpg](examples/assets/impasto.jpg). Select a hosted VLM that accepts two images. Run, then read or copy **Art direction · A vs B**. The request pairs each observation with its contrast: line, shape, light, color, medium, texture, spatial treatment, artistic intent and transferable technique. It instructs the model not to identify or compare the subjects. The two outgoing images are limited to 1,536 pixels on the longest side by default. Missing or pixel-identical references stop the vision request.
+2. **Illustrate a card** — in Lite use **Load card** with an original SillyTavern PNG. An example V2/V3 card is included: [Rowan Vale](examples/assets/rowan.png). Use that file from the extracted folder, not a screenshot. Review its definitions before running. A JSON-only card has no portrait and stops this request. The VLM receives the portrait pixels plus Name, Description, Personality, Scenario, First message, Example dialogue and Tags as reference data. Other fields such as System prompt and Extensions are not wired. The directions ask for faithful identity in four **new** compositions, not copies of the portrait. The XML Parser checks `scene1` through `scene4` before the first generation. A shared Size Pick defaults to 896 × 1152; change it in Lite. Only the resulting text prompts go to Anima Turbo, not the portrait. Open Gallery to see each result as it arrives or inspect the four Display Image nodes after completion. These are temporary previews: save the ones you want. Model adherence and character consistency are not guaranteed.
+3. **Simple Chat** — a normal click opens the Chat tab directly. Configure **API settings**, select your chat model, type a message and press Enter. Ctrl+1 shows the editable graph. A single System input and one Chat History feed the request, so the latest user turn is not sent twice. The reply, not the thinking output, returns to Chat. Save the workflow to return to the same conversation later.
+
+The example art is illustrative, made for this distribution. The two reference files and the fictional character card are local samples; they are **not** attached to a new request automatically. Only open cards you trust. A prompt can ask a provider to ignore instructions in its inputs, but cannot guarantee that it will do so.
+
 ### Input and prompt options
 
-- **Required** on Text Input or Image Input blocks execution if the field is empty. Chat sends check only nodes on their own return path.
-- **Session only** on Text Input keeps its contents in the open working copy, not in workflow, preset, recovery or export JSON. When this is enabled on any input, cached Text Display values are also omitted. Closing or reopening the graph clears that field. This is not an API privacy filter: connected models, returned conversations, deliberately saved PNG metadata, the clipboard and in-memory undo/task copies can still contain that text.
+- **Text Input** is always editable and may be empty. Its literal text persists in the workflow, recovery, preset and export files along with cached displays. Keep secrets out of workflows. Legacy `required` and `sessionOnly` switches on text sources are discarded; previously omitted values cannot be recovered.
+- **Required** on Image Input blocks execution if the picture is missing. Chat checks only its own reply path. **Request settings → Image check** can allow empty sockets, use every image socket or require different pictures across all of them. The check runs before that request. It compares actual pixels, not subject matter.
 - **Validate image prompts** on XML Parser requires one nonempty positive value per preset tag, rejects duplicates and the Horde `###` separator, and ignores unrequested outputs. This avoids starting four image jobs with incomplete or repeated subjects. Unchecked parsers retain normal tag discovery and allow repeated or missing tags.
 - **Artist wildcard:** `wildcards/artist.txt` contains the first 100 artist-category tags in a [Danbooru count-ranked metadata snapshot](https://danbooru.donmai.us/tags.json?search%5Bcategory%5D=1&search%5Border%5D=count&limit=100&only=name,post_count) retrieved 2026-12-16. Rankings change. Lowercase tag names use spaces in place of underscores for Anima; the Combine row supplies `@` and the comma. The file contains names only. To customize without editing a tracked file, put one name per line in `wildcards/favorites.txt` and change the dynamic inputs to `__favorites__`. Draws are independent, so an artist may repeat.
 
@@ -67,20 +80,26 @@ Drag a header to move a node, drag blank space to pan, and scroll to zoom. **F**
 
 Choose **Show in Lite** in a node’s menu to make it available in **Lite**. The editor and form share inputs, settings, outputs and the Run action. No separate copy of the graph is created.
 
-![The same working copy in Lite](docs/lite.png)
+![The same working copy in Lite](docs/lite.webp)
 
 Use **Ctrl+N** for a new workflow, **Ctrl+O** for JSON import, **Ctrl+D** to duplicate a selected node, **Ctrl+Z** and **Ctrl+Y** for undo and redo. **Ctrl+F** searches the library or Chat. **F1** opens help. Right-click a library item to export or delete it. Deleting a saved workflow also deletes its chat. Import assigns a fresh ID. Export creates a separate JSON file under `exports/`; existing copies are never overwritten.
 
+### Resize and focus nodes
+
+Drag the **lower-right grip** on an expanded card to change both dimensions. Pull the right or bottom edge for one axis. Socket hit areas take priority. The field or preview grows in place; wires stay attached. Control rows have minimum sizes. Node size does not change generated pixel dimensions. Press **Esc** to cancel, or use **Ctrl+Z** and **Ctrl+Y** after releasing. Double-click the grip or use **Selection → Reset size** to restore automatic sizing. Sizes survive collapse, duplication, reopening, presets and exports. Lite retains its own responsive layout.
+
+On a small display, **double-click the header** of one node to center it at a readable scale. Press **F** for the full graph. Hide the library or use Lite for a stacked view. [Compact overview](docs/compact.webp) · [Focused node](docs/focus.webp)
+
 ### Radial context menus and groups
 
-![Radial node groups over the native canvas](docs/radial.png)
+![Radial node groups over the native canvas](docs/radial.webp)
 
 - Right-click empty canvas, choose **Nodes**, then pick a category and a node. The original canvas point is kept even if the wheel has to shift away from an edge. **Add Node** goes straight to the categories and finds space near the center. Choose Text, Chat & models, Images, Stable Horde or ST cards. The searchable palette still works with **Ctrl+K**.
 - Right-click a header or use **…** to edit that node, duplicate, inspect, collapse, delete or change its Lite visibility. **Show in Lite** and **Hide from Lite** toggle “Available in Lite Mode.” Text fields retain their regular editing menu and sockets retain Disconnect.
 - Click the center to go back one level or close the root. **Backspace** goes back, **Esc** closes, arrows move around the ring, Enter selects and number keys **1–8** select clockwise from the top. Outside clicks dismiss the wheel.
 - **Ctrl-click headers** to select several nodes. Right-click a selected header → **Selection → Group nodes** and enter a name. **Ctrl+A** on the canvas selects all. Drag any member to move the group. One undo restores the previous positions. Use **Selection** to rename a group or ungroup its members. Grouping is purely visual: it changes no wires or execution order. Delete and Duplicate apply to the primary node, not the whole group.
 
-![A named group in the editor](docs/groups.png)
+![A named group in the editor](docs/groups.webp)
 
 ## Workflow Library and navigation
 
@@ -96,7 +115,7 @@ At **800 × 600**, the shorter toolbar and icon-only Add button leave more space
 
 ## SillyTavern character cards
 
-![A portrait and text connected to Write ST card](docs/cards.png)
+![A portrait and text connected to Write ST card](docs/cards.webp)
 
 ### Write ST card
 
@@ -133,11 +152,20 @@ The 17 text sockets are Name, Description, Personality, Scenario, First message,
 
 Click the size field in Editor or Lite to browse all 35 shapes. Filter by model and orientation, use the arrow keys to move, then choose **Use size** or double-click. The diagrams use real proportions. The footer compares the native output and the rounded request before any changes are made.
 
-![Visual 1 MP size picker](docs/sizes.png)
+![Visual 1 MP size picker](docs/sizes.webp)
+
+### Postprocessing
+
+![Local adjustments with the original-image toggle](docs/adjust.webp)
+
+- Connect **Image Input → Postprocessing → Display Image** for a fully offline [grading workflow](docs/postprocessing.webp). Find it under **Nodes → Images**, or search for “bloom”. It accepts any image output, including a generated picture. The original source is not overwritten.
+- In Editor or Lite click **Adjust**. Try a preset or set brightness, contrast, highlights, shadows, saturation, vibrance, hue, temperature, HDR effect, bloom and sharpness. Positive shadow/highlight values lighten that range; negative values deepen it. Hue is a rotation in degrees. HDR is simulated single-exposure tone mapping with local contrast, not a multi-exposure merge. Bloom diffuses bright pixels.
+- The local preview uses a reduced copy of the wired input or its last result. It never requests generation. Use **Show original**, **Reset**, **Cancel** or **OK**. OK changes settings as one undo step. **Run** evaluates the graph at the input resolution. Running a graph with upstream paid requests submits those requests again. To grade a finished generation offline, save it, load it into an Image Input in a new graph and run the local chain above.
+- Zero settings pass the original through unchanged. Adjustments produce 8-bit PNG pixels, preserve dimensions and transparency, and do not pass on embedded text or character definitions. Use a separate original for metadata. Processing is limited to 16 MP and approximately 9 MB encoded PNG; use Resize down before processing larger inputs. No automatic save unless a Save Image node is connected.
 
 ### Recent images and full-resolution copy
 
-![Recent images in the Gallery](docs/gallery.png)
+![Recent images in the Gallery](docs/gallery.webp)
 
 - Open the **Gallery tab** with **Ctrl+G**. It lists recent generated images even if no Save Image node is attached. Filter by **Temporary** or **Saved**. Use **Ctrl+F** to search by node label, date or filename. Labels for saved images are session-only. Use the previous/next buttons to step through results. The last selected image is remembered while switching tabs. Saved images are read from the latest 120 `NodeWay-*.png` files in `images/`; refresh after making changes outside NodeWay. ST card exports have their own naming convention.
 - Temporary images are held only in memory (up to 36 or 64 MiB of encoded data, oldest first to expire). **Forget** removes the selected temporary entry; **Clear temporary** removes all of them from Gallery, not from other open views or previous task results. Close the application to release session data. New generation previews are never written into workflow, preset or recovery JSON unless explicitly reused as an input.
@@ -146,7 +174,7 @@ Click the size field in Editor or Lite to browse all 35 shapes. Filter by model 
 
 ### Generation metadata
 
-![Image Input feeding Read Metadata and Remove Metadata](docs/metadata.png)
+![Image Input feeding Read Metadata and Remove Metadata](docs/metadata.webp)
 
 1. Open **Generation settings** on an image request and enable **Write prompts and settings to PNG (Automatic1111)**. This is off by default. The output PNG carries a `parameters` text record with the sent prompts, requested sampler, scheduler, steps and CFG, returned seed if available, actual dimensions, model and requested LoRAs. Worker substitutions or a downgrade can change the settings actually used. API keys, the chat transcript and the graph are not added. Review the prompts before sharing.
 2. Connect an image to **Read Metadata** and run, or choose **Metadata** in Gallery. The node has separate **Prompt**, **Negative Prompt** and **Metadata** text outputs. Wire a prompt back to a request, Combine, or Text Display. The reader supports PNG text including `iTXt` and `zTXt`, EXIF comments in JPEG/WebP, Automatic1111 parameters, and common ComfyUI API prompt and workflow graphs. Custom conditioning nodes may not yield separate prompts. Unrecognized text stays inspectable. Absent values are empty. Reading never runs embedded code or workflows.
@@ -154,7 +182,7 @@ Click the size field in Editor or Lite to browse all 35 shapes. Filter by model 
 
 ## Tasks and history
 
-![Task queue and history](docs/tasks.png)
+![Task queue and history](docs/tasks.webp)
 
 The **Tasks** button or **Ctrl+J** toggles the right panel, hidden on launch. It stays with you across all four tabs. On small screens the library steps aside and returns when you close Tasks. Choose **All tasks**, **Active**, **History** or **Failed**. Double-click an entry to inspect it in the panel, or select it and press **Details**. **Back** returns to the queue. Closing the panel never cancels jobs. Clearing finished history releases its snapshots but does not delete saved files.
 
@@ -170,7 +198,7 @@ Set the **API URL** to your hosted OpenAI-compatible HTTPS base (for example `ht
 
 ### LLM Request: chat completion
 
-![Text and an image supplied to the same LLM Request](docs/journal.png)
+![Text and an image supplied to the same LLM Request](docs/journal.webp)
 
 Use **+** / **-** on the node, or **Image inputs** in Request settings, to expose one to five optional image sockets. The original `image` port stays first. Wired sockets cannot be removed until disconnected. Click **After text** to switch to **Before text**, or select placement in the dialog. Connected images are sent in numbered order around the user text as parts of one message. When Chat History supplies the user text, the images are attached to the user turn for this request only, before any post-history instructions. Missing sockets are skipped. An image-only message also works on supporting models. More images can incur higher charges and providers impose their own limits.
 
@@ -187,7 +215,7 @@ Connect System, User, structured History or up to five vision images. The chat e
 
 ### Stable Horde and samplers
 
-![Text Input and Size Pick connected to Krea 2 Turbo and Display Image](docs/requests.png)
+![Text Input and Size Pick connected to Krea 2 Turbo and Display Image](docs/requests.webp)
 
 Use **Check workers** in Generation settings for a snapshot of how many workers report serving this model. This optional check reads only the [public image catalog](https://aihorde.net/api/v2/status/models?type=image); it never sends your key or prompt or submits a job. Zero workers means generation may time out. If workers are available, their supported sizes and other settings can still vary.
 
@@ -212,7 +240,7 @@ The **Use anonymous queue** switch is on by default for MOSS. This uses the publ
 
 ## Chat
 
-![A conversation connected to a workflow](docs/chat.png)
+![A conversation connected to a workflow](docs/chat.webp)
 
 Start on the **Chat** tab. **Connect model** lets you choose or configure a request and wire the required nodes into your working copy. Nothing is added to the library until you save. Alternatively, wire **Chat History → LLM Request → Return Chat Response** yourself. Add a Text Input to System for context. The selected replies are sent as structured messages, not a flattened transcript. Optional post-history instructions follow the transcript; a connected Post overrides the text field. You can connect one reply to another request for a second pass. Use exactly one Return Chat Response.
 
@@ -232,7 +260,7 @@ The **T** button edits the actual System input. If it is empty it can create a w
 
 Use **Context** next to **Reply path** to inspect the active branch, selected conversation versions, unsent draft, input connections and attached image names. It previews source data, not guessed model output. There is no extra inference request. Select **History settings** to limit a Chat History node to the most recent user turns, including the new message. Zero means all turns. Assistant replies stay with their user turn. Post-history instructions still come after that selection. The transcript itself is never trimmed. This setting lives on the actual node in Editor and affects Editor and Lite runs too. Plain Chat Input always uses only the latest user text.
 
-![Conversation sources with unsent draft](docs/context.png)
+![Conversation sources with unsent draft](docs/context.webp)
 
 The attachment strip mirrors real image wires. Click a thumbnail to find its source or **×** to disconnect it for all threads. The message menu offers **Quote in draft**, **Edit as a new version** (keep the original), and **Revise in new conversation** on a user turn. Revise forks the preceding history into a new thread, puts the selected text in the composer and waits for you to choose Send. Normal Edit still updates the selected version in place.
 
@@ -254,8 +282,8 @@ GitHub’s own source snapshots do not include `.git/`. If an extractor skipped 
 
 ## Tests
 
-With the dependencies installed, run `python nw.py --check` for an offscreen first-launch smoke test. It creates and removes a temporary folder beside `nw.py` without touching your library. Run `python -m unittest discover -s tests -v` for the offline suite. HTTP calls are mocked; no API keys or credits are required. Tests cover both legacy storage and current workflows, including radial navigation, grouped drag and undo, task cancellation, full-resolution clipboard copies, individual temporary image removal, threaded chat, reply-path repair and retries. The additional cases load the actual four example files and test session-only storage, required inputs, invalid XML batches, image order, history windows, the picker, queued priorities, live partial results and batch PNG saving. 115 tests pass on CPython 3.10.0 with the pinned packages. No paid completions or image requests are needed for the suite.
+With the dependencies installed, run `python nw.py --check` for an offscreen first-launch smoke test. It creates and removes a temporary folder beside `nw.py` without touching your library. Run `python -m unittest discover -s tests -v` for the offline suite. HTTP calls are mocked; no API keys or credits are required. Tests cover both legacy storage and current workflows, including radial navigation, grouped drag and undo, task cancellation, full-resolution clipboard copies, individual temporary image removal, threaded chat, reply-path repair and retries. The suite loads all seven shipped graphs and exercises the new vision requirements, an embedded character card, XML batch order, four Anima previews, the actual Chat tab, zoomed drag/undo, geometry and socket hit testing for every node type, grade controls, alpha preservation and PNG output. **130 tests passed on CPython 3.10.0** with the pinned packages. All four tabs were also checked on a virtual 800 × 600 X11 display. Paid provider calls were not exercised. Access, quotas, model output and worker availability depend on the services configured by the user.
 
 ## License
 
-NodeWay source is released under the [MIT License](LICENSE). The archive contains source only. PyQt6, Qt and Pillow are installed separately. PyQt6 is separately available under the GPLv3 or a Riverbank commercial license. Qt and the other dependencies have their own terms. Review these before distributing combined applications or binaries.
+NodeWay source is released under the [MIT License](LICENSE). The archive contains the desktop source, local Git repository, examples, documentation and tests. No interpreter, model weights or Qt binaries are bundled. PyQt6, Qt and Pillow are installed separately. PyQt6 is separately available under the GPLv3 or a Riverbank commercial license. Qt and the other dependencies have their own terms. Review these before distributing combined applications or binaries.

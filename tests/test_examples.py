@@ -14,7 +14,7 @@ from nodeway.engine import execute, payload
 from nodeway.examples import EXAMPLES, open_example
 from nodeway.horde import generation_payload
 from nodeway.images import decode, encode
-from nodeway.model import WorkflowError, connect, node_by_id, persistent_workflow, validate
+from nodeway.model import WorkflowError, connect, node_by_id, validate
 from nodeway.storage import ROOT, read_json
 from tests.helpers import append, chat_test_inputs, isolated
 
@@ -26,9 +26,9 @@ def pixels(rgb):
 
 
 class Examples(unittest.TestCase):
-    def test_four_read_only_graphs_are_never_installed_or_reused(self):
+    def test_read_only_graphs_are_never_installed_or_reused(self):
         store = isolated(self)
-        self.assertEqual(len(EXAMPLES), 4)
+        self.assertEqual(len(EXAMPLES), 7)
         self.assertEqual({p.stem for p in ROOT.joinpath("examples").glob("*.json")}, set(EXAMPLES))
         for key in EXAMPLES:
             a, b = open_example(key), open_example(key)
@@ -40,14 +40,14 @@ class Examples(unittest.TestCase):
         with self.assertRaises(WorkflowError):
             open_example("../config/settings")
 
-    def test_prompt_order_and_nonpersistent_session(self):
+    def test_prompt_order_and_persistent_task(self):
         store = isolated(self)
         doc = open_example("prompt-builder")
-        node_by_id(doc, "session")["text"] = "Temporary instruction 901"
+        node_by_id(doc, "task")["text"] = "Writing instruction 901"
         node_by_id(doc, "memo")["text"] = "Keep this memo."
         output, results = execute(doc, root=store.root)
         value = results["output"]["text"]
-        self.assertEqual(value.split("\n\n")[2], "THIS SESSION ONLY\nTemporary instruction 901")
+        self.assertEqual(value.split("\n\n")[2], "WRITING TASK\nWriting instruction 901")
         self.assertTrue(value.startswith("ROLE & IDENTITY\n"))
         self.assertIn("PROJECT DEFINITIONS", value)
         self.assertTrue(value.endswith("PERSISTENT MEMO\nKeep this memo."))
@@ -56,10 +56,10 @@ class Examples(unittest.TestCase):
         template = {**output, "id": "saved-preset"}
         store.write(template, preset=True)
         for file in (path, store.library[doc["id"]][2], store.library["saved-preset"][2]):
-            self.assertNotIn("Temporary instruction 901", file.read_text(encoding="utf8"))
+            self.assertIn("Writing instruction 901", file.read_text(encoding="utf8"))
             self.assertEqual(node_by_id(read_json(file), "memo")["text"], "Keep this memo.")
-        self.assertEqual(store.library[doc["id"]][0], persistent_workflow(output))
-        self.assertIn("Temporary instruction 901", node_by_id(output, "output")["text"])
+        self.assertEqual(store.library[doc["id"]][0], output)
+        self.assertIn("Writing instruction 901", node_by_id(output, "output")["text"])
 
     def test_anima_expands_real_list_and_runs_in_xml_order(self):
         names = ROOT.joinpath("wildcards", "artist.txt").read_text(encoding="utf8").splitlines()
@@ -106,9 +106,7 @@ class Examples(unittest.TestCase):
     def test_vision_examples_block_missing_images_and_keep_input_order(self):
         for count, key in enumerate(("image-to-krea", "style-and-content"), 1):
             doc = open_example(key)
-            request = Mock(
-                return_value={"reply": "<prompt>Golden light &amp; pine trees</prompt>"}
-            )
+            request = Mock(return_value={"reply": "<prompt>Golden light &amp; pine trees</prompt>"})
             generate = Mock(return_value=pixels(15))
             for i in range(count):
                 with self.assertRaises(WorkflowError):

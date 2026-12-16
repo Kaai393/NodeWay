@@ -11,7 +11,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path, PureWindowsPath
 
 from .conversation import validate_turns
-from .model import ID, MAX_BYTES, WorkflowError, persistent_workflow, uid, validate
+from .model import ID, MAX_BYTES, WorkflowError, uid, validate
 
 ROOT = Path(__file__).resolve().parents[1]
 log = logging.getLogger(__name__)
@@ -186,7 +186,7 @@ class Store:
         while path.exists() or path.is_symlink():
             index += 1
             path = folder / f"{name} ({index}).json"
-        save_json(path, persistent_workflow(validate(doc)))
+        save_json(path, validate(doc))
         return path
 
     def start_logging(self):
@@ -308,7 +308,7 @@ class Store:
                 log.exception("Cannot open subfolder %s", child.name)
 
     def write(self, doc, preset=False, folder=None):
-        doc = persistent_workflow(validate(deepcopy(doc)))
+        doc = validate(deepcopy(doc))
         key = doc["id"]
         group = "presets" if preset else "workflows"
         if key in self.library:

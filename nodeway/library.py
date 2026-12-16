@@ -31,7 +31,7 @@ def folder_combo(folders, selected):
     picker.setMinimumContentsLength(24)
     picker.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
     for path in folders:
-        picker.addItem(icon("folder", "#ffbd72"), display_path(path), path)
+        picker.addItem(icon("folder", "#bfb1ff"), display_path(path), path)
     picker.setCurrentIndex(max(0, picker.findData(selected)))
     return picker
 
@@ -148,7 +148,7 @@ class LibraryTree(QTreeWidget):
                     display_path(parent) + "  /  " + name + ("  ·  Open a copy" if preset else ""),
                 )
                 if key == active:
-                    item.setForeground(0, QColor("#ffb47b"))
+                    item.setForeground(0, QColor("#c8afff"))
                 self.by_key[key] = item
             for path, item in self.by_path.items():
                 item.setExpanded(bool(self.query) or path in self.open_paths)

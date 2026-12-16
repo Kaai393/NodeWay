@@ -26,6 +26,7 @@ TITLES = {
     "moss": "MOSS-SFT",
     "read_metadata": "Read Metadata",
     "strip_metadata": "Remove Metadata",
+    "postprocessing": "Postprocessing",
     "display": "Text Display",
     "display_image": "Display Image",
     "save_image": "Save Image",
@@ -48,7 +49,25 @@ LORA_DEFAULTS = {
     "triggerWords": "",
     "loraEnabled": True,
 }
-IMAGE_VIEWS = ("display_image", "save_image", "strip_metadata")
+IMAGE_VIEWS = ("display_image", "save_image", "strip_metadata", "postprocessing")
+# Canvas dimensions are logical scene units, never generation pixels. The card's
+# current contents (e.g. XML outputs) impose additional display minima at runtime.
+MAX_NODE_WIDTH, MAX_NODE_HEIGHT = 2048, 4096
+IMAGE_RULES = ("optional", "all", "distinct")
+# Label, minimum, maximum. Zero always means neutral; values are portable integers.
+ADJUSTMENTS = {
+    "brightness": ("Brightness", -100, 100),
+    "contrast": ("Contrast", -100, 100),
+    "highlights": ("Highlights", -100, 100),
+    "shadows": ("Shadows", -100, 100),
+    "saturation": ("Saturation", -100, 100),
+    "vibrance": ("Vibrance", -100, 100),
+    "hue": ("Hue", -180, 180),
+    "temperature": ("Temperature", -100, 100),
+    "hdr": ("HDR effect", 0, 100),
+    "bloom": ("Bloom", 0, 100),
+    "sharpness": ("Sharpness", 0, 100),
+}
 ST_KINDS = ("read_st_card", "write_st_card")
 ST_FIELDS = {
     "name": "Name",
@@ -127,6 +146,8 @@ def make_node(kind: str, x: int, y: int) -> dict:
         node["dynamicPrompts"] = False
     elif kind == "image":
         node.update(RESIZE_DEFAULTS)
+    elif kind == "postprocessing":
+        node["adjustments"] = {}
     elif kind in ST_KINDS:
         node.update(stFields={}, extraPorts=False)
     elif kind == "size":
@@ -134,9 +155,7 @@ def make_node(kind: str, x: int, y: int) -> dict:
     elif kind == "combine":
         node.update(entries=[entry(), entry()], separator="\n\n")
     elif kind in LLM_KINDS:
-        node.update(
-            provider="Custom", model="gpt-4o-mini" if kind == "llm" else "", maxTokens=1024
-        )
+        node.update(provider="Custom", model="gpt-4o-mini" if kind == "llm" else "", maxTokens=1024)
         if kind == "llm":
             node.update(imageCount=1, imagesFirst=False)
     elif kind == "lora":
@@ -185,7 +204,7 @@ def ports(node: dict, output: bool) -> list[str]:
             return ["image", "caption"]
         if k == "read_metadata":
             return ["prompt", "negative", "metadata"]
-        if k == "strip_metadata":
+        if k in ("strip_metadata", "postprocessing"):
             return ["image"]
         if k == "size":
             return ["width", "height"]
@@ -318,22 +337,8 @@ def clean_tags(raw: str) -> list[str]:
 def check_inputs(nodes):
     """Catch incomplete example inputs before any API request, even for headless runs."""
     for node in nodes:
-        if node.get("required") and not node.get(node["kind"], "").strip():
-            fix = "choose or paste an image" if node["kind"] == "image" else "enter text"
-            raise WorkflowError(f"{node['label']}: {fix} before running.")
-
-
-def persistent_workflow(doc: dict) -> dict:
-    """Never change the live graph. Cached displays can contain an earlier wiring's input."""
-    if not any(n.get("sessionOnly") for n in doc["nodes"]):
-        return doc
-    return {
-        **doc,
-        "nodes": [
-            {**n, "text": ""} if n.get("sessionOnly") or n["kind"] == "display" else n
-            for n in doc["nodes"]
-        ],
-    }
+        if node["kind"] == "image" and node.get("required") and not node.get("image"):
+            raise WorkflowError(f"{node['label']}: choose or paste an image before running.")
 
 
 def validate(doc: dict) -> dict:
@@ -341,9 +346,7 @@ def validate(doc: dict) -> dict:
 
     def check(ok):
         if not ok:
-            raise WorkflowError(
-                "Invalid NodeWay workflow. Check the file format and field limits."
-            )
+            raise WorkflowError("Invalid NodeWay workflow. Check the file format and field limits.")
 
     def string(value, length, required=False):
         check(isinstance(value, str) and len(value) <= length and "\0" not in value)
@@ -379,6 +382,10 @@ def validate(doc: dict) -> dict:
                         "label",
                         "x",
                         "y",
+                        "nodeWidth",
+                        "nodeHeight",
+                        "adjustments",
+                        "imageRule",
                         "portraitX",
                         "portraitY",
                         "lite",
@@ -421,6 +428,12 @@ def validate(doc: dict) -> dict:
             check(ID.fullmatch(n["id"]) and n["kind"] in TITLES)
             for key in ("x", "y"):
                 check(math.isfinite(n[key]) and abs(n[key]) <= 100000)
+            for key, low, high in (
+                ("nodeWidth", 160, MAX_NODE_WIDTH),
+                ("nodeHeight", 96, MAX_NODE_HEIGHT),
+            ):
+                if key in n:
+                    check(type(n[key]) is int and low <= n[key] <= high)
             for key in ("portraitX", "portraitY"):
                 if key in n:
                     check(math.isfinite(n[key]) and abs(n[key]) <= 100000)
@@ -439,6 +452,19 @@ def validate(doc: dict) -> dict:
             ):
                 if switch in n:
                     check(n["kind"] in kinds and type(n[switch]) is bool)
+            # Migrate 1.7 inputs in place just as we migrate the old generate node.
+            # Keep literal text, but never re-serialize the retired switches.
+            if n["kind"] == "text":
+                n.pop("sessionOnly", None)
+                n.pop("required", None)
+            if n["kind"] == "postprocessing":
+                settings = n.setdefault("adjustments", {})
+                check(isinstance(settings, dict) and settings.keys() <= ADJUSTMENTS.keys())
+                for key, value in settings.items():
+                    _, low, high = ADJUSTMENTS[key]
+                    check(type(value) is int and low <= value <= high)
+            else:
+                check("adjustments" not in n)
             for key in ("collapsed", "firstLevel", "jsonMode", "dynamicPrompts", "resize"):
                 check(type(n.get(key, False)) is bool)
             if n["kind"] in ST_KINDS:
@@ -518,9 +544,7 @@ def validate(doc: dict) -> dict:
                 check({"sampler", "writeMetadata", "useAnonymous"}.isdisjoint(n))
             if n["kind"] in LLM_KINDS:
                 # Old v1 files keep their model ID, never a provider-specific transport.
-                check(
-                    n.get("provider", "Custom") in ("OpenAI", "OpenRouter", "DeepSeek", "Custom")
-                )
+                check(n.get("provider", "Custom") in ("OpenAI", "OpenRouter", "DeepSeek", "Custom"))
                 n["provider"] = "Custom"
                 string(n["model"], 200)
                 for param in COMMON if n["kind"] == "llm" else TEXT_OPTIONS:
@@ -530,11 +554,12 @@ def validate(doc: dict) -> dict:
                 count = n.get("imageCount", 1)
                 check(type(count) is int and 1 <= count <= len(VISION_PORTS))
                 check(type(n.get("imagesFirst", False)) is bool)
+                check(n.get("imageRule", "optional") in IMAGE_RULES)
                 string(n.get("prefill", ""), 2_000_000)
                 check(type(n.get("completionTokens", False)) is bool)
                 check(n.get("effort", "") in ("", "none", "low", "medium", "high"))
             else:
-                check({"prefill", "imageCount", "imagesFirst"}.isdisjoint(n))
+                check({"prefill", "imageCount", "imagesFirst", "imageRule"}.isdisjoint(n))
             if n["kind"] == "text_completion":
                 check({"jsonMode", "effort", "completionTokens"}.isdisjoint(n))
                 string(n.get("suffix", ""), 2_000_000)

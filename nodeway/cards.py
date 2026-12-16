@@ -16,7 +16,9 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .adjustments import edit_adjustments
 from .card_editor import choose_card, edit_fields, field_values, portrait
+from .card_layout import CardLayout
 from .controls import LoraControl, ResizeControl, SizeControl, dynamic_toggle
 from .dialogs import image_pixmap
 from .horde import SCHEDULER
@@ -61,6 +63,7 @@ WIDTHS = {
     "moss": 326,
     "read_metadata": 326,
     "strip_metadata": 326,
+    "postprocessing": 326,
     "chat_input": 282,
     "history": 296,
     "return": 320,
@@ -73,6 +76,7 @@ def elide(widget, text, width):
 
 def thumbnail(target, content, width, height):
     dimensions = None
+    target.nw_image = content
     if content:
         photo = image_pixmap(content)
         if not photo.isNull():
@@ -86,7 +90,7 @@ def thumbnail(target, content, width, height):
                 )
             )
     target.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    target.setStyleSheet("background:#202020; border-radius:5px; color:#bbb;")
+    target.setStyleSheet("background:#1a1b23; border-radius:5px; color:#bbb;")
     if dimensions:
         target.setToolTip(f"{dimensions[0]} × {dimensions[1]} pixels")
     elif content:
@@ -103,25 +107,12 @@ def metadata_field(parent, result):
     return field
 
 
-def input_option(app, node, key, parent=None):
-    title, tooltip = {
-        "required": ("Required", "Block Run if this input is empty. Checked before API calls."),
-        "sessionOnly": (
-            "Session only",
-            "Keep this text in memory. Exclude it and cached Text Displays from saved workflow, preset, export and recovery files. This does not prevent API transmission.",
-        ),
-    }[key]
-    check = QCheckBox(title, parent)
-    check.setChecked(node.get(key, False))
-    check.setToolTip(tooltip)
-    check.toggled.connect(lambda on: app.patch(node["id"], {key: on}, False))
+def image_required(app, node, parent=None):
+    check = QCheckBox("Required", parent)
+    check.setChecked(node.get("required", False))
+    check.setToolTip("Block Run before any API calls if this image is empty.")
+    check.toggled.connect(lambda on: app.patch(node["id"], {"required": on}, False))
     return check
-
-
-def input_hint(node):
-    if node.get("sessionOnly"):
-        return "Enter this session’s task… (not saved)"
-    return "Enter required text…" if node.get("required") else "Enter text…"
 
 
 class Card(QFrame):
@@ -133,6 +124,8 @@ class Card(QFrame):
         self.key, self.kind = node["id"], node["kind"]
         self.w = WIDTHS[self.kind]
         self.sockets = {}
+        self.flex = None
+        self.flex_min = 0
         self.color = COLORS[self.kind]
         self.head = QFrame(self)
         self.head.setStyleSheet("QFrame#head {" + gradient(self.color) + "}")
@@ -164,6 +157,8 @@ class Card(QFrame):
             callback=lambda: app.patch(self.key, {"collapsed": not node.get("collapsed")}),
         )
         collapse.move(self.w - 69, 6)
+        self.heading, self.title = heading, title
+        self.more, self.collapse = more, collapse
         if node.get("collapsed"):
             for output in (False, True):
                 names = ports(node, output)
@@ -179,6 +174,7 @@ class Card(QFrame):
         elif self.kind == "lora":
             control = LoraControl(app, node, self)
             control.setGeometry(16, 57, self.w - 32, max(165, control.sizeHint().height()))
+            self.flex, self.flex_min = control, control.height()
             self.port(True, "lora", 67)
             height = control.height() + 74
         elif self.kind == "xml":
@@ -222,14 +218,21 @@ class Card(QFrame):
             height = 146
         else:
             height = self.image_card()
-        self.setFixedSize(self.w, height)
+        self.metrics = CardLayout(self, height)
+        self.metrics.apply(self, node.get("nodeWidth", self.w), node.get("nodeHeight", height))
 
-    def caption(self, name, y, right=False, muted=True, width=None):
+    @staticmethod
+    def refresh_thumbnail(target):
+        thumbnail(target, target.nw_image, target.width() - 2, target.height() - 2)
+
+    def caption(self, name, y, right=False, muted=True, width=None, anchor="fill"):
         lbl = label("", self, "muted" if muted else "")
         w = width or (self.w - 34)
         lbl.setGeometry(self.w - 17 - w if right else 17, y - 13, w, 26)
         if right:
             lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        lbl.nw_anchor = anchor
+        lbl.nw_elide = (name, 0)
         lbl.setText(elide(lbl, name, w))
         return lbl
 
@@ -238,8 +241,9 @@ class Card(QFrame):
         if text:
             self.caption(text, y, output, width=self.w - 34)
 
-    def action(self, x, y, width, text, fn, symbol=None, flat=False, tip=""):
+    def action(self, x, y, width, text, fn, symbol=None, flat=False, tip="", anchor="fill"):
         btn = button(text, symbol, fn, tip=tip, flat=flat, parent=self)
+        btn.nw_anchor = "right" if width == 31 else anchor
         btn.setGeometry(x, y - 15, width, 30)
         return btn
 
@@ -259,15 +263,21 @@ class Card(QFrame):
             "Edit label",
         )
         edit.setStyleSheet("text-align:" + ("left;" if source else "right;"))
+        edit.nw_elide = (title, 46)
         field = QPlainTextEdit(self)
+        self.flex, self.flex_min = field, 64
         field.setPlainText(self.n.get("text", ""))
-        field.setPlaceholderText(input_hint(self.n) if source else "Run to display text…")
+        field.setPlaceholderText("Enter text…" if source else "Run to display text…")
         field.setReadOnly(not source)
         field.setGeometry(14, 90, self.w - 28, 106 if source else 196)
         if source:
             check = dynamic_toggle(self.app, self.n, self)
             check.setGeometry(16, 204, 166, 26)
-            count = self.caption(f"{len(field.toPlainText()):,} chars", 217, True, width=113)
+            check.nw_anchor = "left"
+            count = self.caption(
+                f"{len(field.toPlainText()):,} chars", 217, True, width=101, anchor="right"
+            )
+            count.nw_elide = None
 
             def change():
                 value = field.toPlainText()
@@ -275,20 +285,16 @@ class Card(QFrame):
                 self.app.input_text(self.key, value)
 
             field.textChanged.connect(change)
-            required = input_option(self.app, self.n, "required", self)
-            required.setGeometry(16, 231, 119, 26)
-            session = input_option(self.app, self.n, "sessionOnly", self)
-            session.setGeometry(148, 231, 142, 26)
-            for option in (session, required):
-                option.toggled.connect(
-                    lambda: field.setPlaceholderText(
-                        input_hint(node_by_id(self.app.doc, self.key))
-                    )
-                )
-            return 267
+            return 241
         self.caption(str(len(field.toPlainText().split())) + " words", 315)
         self.action(
-            self.w - 101, 315, 86, "Copy", lambda: self.app.copy(field.toPlainText()), "copy"
+            self.w - 101,
+            315,
+            86,
+            "Copy",
+            lambda: self.app.copy(field.toPlainText()),
+            "copy",
+            anchor="right",
         )
         return 342
 
@@ -318,7 +324,8 @@ class Card(QFrame):
                 "grip",
                 tip="Edit order, prefix and postfix",
             )
-            item.setStyleSheet("text-align:left; background:#282828;")
+            item.nw_elide = (name, 50)
+            item.setStyleSheet("text-align:left; background:#21222c;")
             self.action(
                 self.w - 47,
                 y,
@@ -332,7 +339,7 @@ class Card(QFrame):
             y += 44
         self.action(16, y, self.w - 32, "Add input", lambda: self.app.add_row(self.key), "plus")
         y += 48
-        self.caption("Separator", y, muted=False, width=83)
+        self.caption("Separator", y, muted=False, width=83, anchor="left")
         separator = QComboBox(self)
         separator.setGeometry(105, y - 16, self.w - 121, 32)
         value = self.n.get("separator", "\n\n")
@@ -403,7 +410,7 @@ class Card(QFrame):
                 flat=True,
                 tip="Switch image position in the user message",
             )
-            placement.setStyleSheet("color:#ffb578; padding:1px;")
+            placement.setStyleSheet("color:#bdaaff; padding:1px;")
             self.port(True, "reply", 65, "Reply")
             self.port(True, "thinking", 95, "Thinking")
             option, y = "prefill", 185 + 24 * (count - 1)
@@ -422,6 +429,7 @@ class Card(QFrame):
             y += 54
         else:
             field = QPlainTextEdit(self)
+            self.flex, self.flex_min = field, 48
             field.setAccessibleName(option.title())
             field.setPlaceholderText(hint)
             field.setPlainText(self.n.get(option, ""))
@@ -454,7 +462,7 @@ class Card(QFrame):
             value = horde_pixels(wired.get(key, cfg[key]))
             self.port(False, key, y)
             title = f"{key.title()}   {value} px"
-            self.caption(title, y, width=118).setToolTip(
+            self.caption(title, y, width=118, anchor="left").setToolTip(
                 title + (" (wired)" if key in wired else "")
             )
         for i, port in enumerate(LORA_PORTS, 1):
@@ -466,9 +474,10 @@ class Card(QFrame):
             if link:
                 name = node_by_id(self.app.doc, link["from"])["label"]
                 title, hint = f"{i}. {name}", f"LoRA {i}: {name}"
-            self.caption(title, y, muted=not link, width=118).setToolTip(hint)
+            self.caption(title, y, muted=not link, width=118, anchor="left").setToolTip(hint)
         holder = label("Run to generate", self)
         holder.setGeometry(142, 114, self.w - 158, 198)
+        self.flex, self.flex_min = holder, 198
         value = self.app.image_value(self.key)
         thumbnail(holder, value, self.w - 160, 196)
         sampler = cfg["sampler"] or DEFAULT_SAMPLER
@@ -490,6 +499,7 @@ class Card(QFrame):
             lambda: self.app.image_actions(self.key),
             "dots",
             tip="Full screen, copy or save image",
+            anchor="right",
         )
         more.setEnabled(bool(value))
         return 405
@@ -505,6 +515,7 @@ class Card(QFrame):
         self.port(True, "image", 67, "Portrait" if reader else "Card PNG")
         photo = label("PNG" if reader else "Image", self)
         photo.setGeometry(16, 87, 72, 85)
+        photo.nw_anchor = "left"
         thumbnail(photo, image, 70, 83)
         name = fields.get("name") or (
             "Unnamed character" if fields else "No card loaded" if reader else "New character"
@@ -581,6 +592,7 @@ class Card(QFrame):
             )
             item.setEnabled(not reader or bool(fields))
             item.setGeometry(item.x(), y - 13, 196, 26)
+            item.nw_anchor = "right" if reader else "left"
             align = "right" if reader else "left"
             item.setStyleSheet(f"text-align:{align}; padding:2px 3px; font-size:12px;")
             value = fields.get(port, "").replace("\n", " ")
@@ -609,8 +621,15 @@ class Card(QFrame):
         result = self.app.results.get(self.key, {})
         field = metadata_field(self, result)
         field.setGeometry(16, 145, self.w - 32, 142)
+        self.flex, self.flex_min = field, 64
         self.action(
-            16, 318, 175, "Inspect", lambda: self.app.inspect_metadata(result), "display"
+            16,
+            318,
+            175,
+            "Inspect",
+            lambda: self.app.inspect_metadata(result),
+            "display",
+            anchor="left",
         ).setEnabled(bool(result))
         self.action(
             202, 318, self.w - 218, "Copy", lambda: self.app.copy(field.toPlainText()), "copy"
@@ -619,28 +638,54 @@ class Card(QFrame):
 
     def output_card(self):
         saving = self.kind == "save_image"
+        grading = self.kind == "postprocessing"
         self.port(False, "image", 68, "Image")
         if self.kind == "strip_metadata":
             self.port(True, "image", 68, "Clean image")
+        if grading:
+            self.port(True, "image", 68, "Adjusted image")
         result = self.app.results.get(self.key, {})
         value = result.get("image")
         holder = label("Connect an image and run", self)
         holder.setGeometry(16, 90, self.w - 32, 226)
+        self.flex, self.flex_min = holder, 92
         thumbnail(holder, value, self.w - 34, 224)
         note = "Run saves a PNG in images/" if saving else "Preview only · No automatic save"
         if self.kind == "strip_metadata":
             note = "Metadata removed" if value else "Original image stays unchanged"
+        if grading:
+            count = sum(bool(v) for v in self.n.get("adjustments", {}).values())
+            note = f"{count} active · Local processing" if count else "Neutral · Original pixels"
         if result.get("filename"):
             note = "images/" + result["filename"]
         self.caption(note, 338).setToolTip(note)
-        actions = [
-            (16, 155, "Full screen", self.app.preview_image, "fit"),
-            (180, 91, "Copy", self.app.copy_image, "copy"),
-        ]
-        for x, width, title, call, symbol in actions:
-            self.action(x, 375, width, title, lambda fn=call: fn(self.key), symbol).setEnabled(
-                bool(value)
+        if grading:
+            self.action(
+                16,
+                375,
+                self.w - 171,
+                "Adjust",
+                lambda: edit_adjustments(self.app, self.key),
+                "postprocessing",
             )
+        else:
+            self.action(
+                16,
+                375,
+                self.w - 171,
+                "Full screen",
+                lambda: self.app.preview_image(self.key),
+                "fit",
+            ).setEnabled(bool(value))
+        self.action(
+            self.w - 146,
+            375,
+            91,
+            "Copy",
+            lambda: self.app.copy_image(self.key),
+            "copy",
+            anchor="right",
+        ).setEnabled(bool(value))
         self.action(
             self.w - 47,
             375,
@@ -656,6 +701,7 @@ class Card(QFrame):
         self.port(True, "image", 69, "Image")
         holder = label("Choose or paste an image", self)
         holder.setGeometry(16, 93, self.w - 32, 144)
+        self.flex, self.flex_min = holder, 72
         dims = thumbnail(holder, self.n.get("image"), self.w - 34, 142)
         self.action(
             16,
@@ -666,7 +712,13 @@ class Card(QFrame):
             "folder",
         )
         self.action(
-            self.w - 141, 266, 86, "Paste", lambda: self.app.load_image(self.key, True), "copy"
+            self.w - 141,
+            266,
+            86,
+            "Paste",
+            lambda: self.app.load_image(self.key, True),
+            "copy",
+            anchor="right",
         )
         more = self.action(
             self.w - 47,
@@ -686,7 +738,7 @@ class Card(QFrame):
         field.setGeometry(16, 402, self.w - 32, 70)
         field.setPlainText(self.n.get("text", ""))
         field.textChanged.connect(lambda: self.app.input_text(self.key, field.toPlainText()))
-        input_option(self.app, self.n, "required", self).setGeometry(16, 477, 142, 26)
+        image_required(self.app, self.n, self).setGeometry(16, 477, 142, 26)
         return 513
 
 
@@ -711,9 +763,7 @@ class Lite(QScrollArea):
         marked = [n for n in self.app.doc["nodes"] if n["lite"]]
         if not marked:
             layout.addWidget(
-                label(
-                    "Use a node’s menu in Editor to make it available in Lite Mode.", name="hint"
-                )
+                label("Use a node’s menu in Editor to make it available in Lite Mode.", name="hint")
             )
         for node in marked:
             key, kind = node["id"], node["kind"]
@@ -810,9 +860,7 @@ class Lite(QScrollArea):
                         button("Copy", "copy", lambda f=field: self.app.copy(f.toPlainText()))
                     )
             elif kind in IMAGE_KINDS:
-                pic = label(
-                    "Run to generate an image" if kind in HORDE_MODELS else "Image preview"
-                )
+                pic = label("Run to generate an image" if kind in HORDE_MODELS else "Image preview")
                 pic.setFixedHeight(200)
                 value = node.get("image") if kind == "image" else self.app.image_value(key)
                 dims = thumbnail(pic, value, 420, 196)
@@ -822,6 +870,24 @@ class Lite(QScrollArea):
                         bar.addWidget(
                             button("Full screen", "fit", lambda k=key: self.app.preview_image(k))
                         )
+                    if kind == "postprocessing":
+                        row = QHBoxLayout()
+                        row.addWidget(
+                            button(
+                                "Adjust",
+                                "postprocessing",
+                                lambda k=key: edit_adjustments(self.app, k),
+                            )
+                        )
+                        count = sum(bool(v) for v in node.get("adjustments", {}).values())
+                        row.addWidget(
+                            label(
+                                f"{count} active · Local processing" if count else "Neutral",
+                                name="hint",
+                            )
+                        )
+                        row.addStretch()
+                        wrap.addLayout(row)
                     if kind == "save_image":
                         name = self.app.results.get(key, {}).get("filename", "")
                         wrap.addWidget(
@@ -851,6 +917,7 @@ class Lite(QScrollArea):
                         lambda k=key, f=caption: self.app.input_text(k, f.toPlainText())
                     )
                     wrap.addWidget(caption)
+                    wrap.addWidget(image_required(self.app, node))
                 if value:
                     bar.addWidget(
                         button(symbol="dots", callback=lambda k=key: self.app.image_actions(k))
@@ -875,22 +942,13 @@ class Lite(QScrollArea):
                     )
                 field.setPlainText(value)
                 field.setReadOnly(kind != "text")
-                field.setPlaceholderText(
-                    input_hint(node) if kind == "text" else "Run to see output…"
-                )
+                field.setPlaceholderText("Enter text…" if kind == "text" else "Run to see output…")
                 field.setMinimumHeight(104 if kind == "text" else 146)
                 field.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
                 wrap.addWidget(field)
                 if kind == "text":
                     controls = QHBoxLayout()
                     controls.addWidget(dynamic_toggle(self.app, node))
-                    toggle = input_option(self.app, node, "sessionOnly")
-                    controls.addWidget(toggle)
-                    toggle.toggled.connect(
-                        lambda _, k=key, f=field: f.setPlaceholderText(
-                            input_hint(node_by_id(self.app.doc, k))
-                        )
-                    )
                     controls.addStretch()
                     wrap.addLayout(controls)
                     field.textChanged.connect(

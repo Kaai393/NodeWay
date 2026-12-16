@@ -1,3 +1,15 @@
+# NodeWay 1.8.0
+
+Changes since [1.7.0](https://github.com/LeiLeiMio393/NodeWay/tree/c0061b33c0e12c4745848533c42a8d8d4c288b53):
+
+- Add **Compare style**: send two different images to one vision model for subject-independent A vs B art direction. Add image checks in request settings.
+- Add **Illustrate a card**: read a SillyTavern portrait and selected definitions, check an XML batch of four distinct prompts and generate four Anima Turbo previews. Include a fictional V2/V3 card and two sample reference images.
+- Add **Simple Chat**: start directly on the Chat tab with a minimal editable system message, structured history and a single response path.
+- Resize all expanded node types from the lower-right grip or edges, with live reflow, moving sockets, logical size persistence, cancel, reset and undo. Double-click a header to focus one node, even on a compact display. Refresh the native graphite theme.
+- Simplify Text Input in both Editor and Lite. Text may be blank and persists normally. When loading older graphs, discard the two retired flags on text sources. Image Input retains its optional check. Review templates before sharing them.
+- Add **Postprocessing** under Images: eleven non-destructive local controls, presets, reduced live preview, original toggle, alpha preservation and a full-resolution output. Invalidate dependent image previews on source changes. Count shared preview buffers only once in the execution budget.
+- Restore the documentation images. Add offline and native Qt regression coverage. The pinned desktop dependencies are unchanged.
+
 # NodeWay 1.7.0
 
 Changes since [1.6.0](https://github.com/LeiLeiMio393/NodeWay/tree/c04c8a71c14c22a424049923eb4ce25db25d5e44):

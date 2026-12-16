@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "id": "simple-chat",
+  "name": "Simple Chat",
+  "nodes": [
+    {
+      "id": "system",
+      "kind": "text",
+      "label": "System prompt",
+      "x": 0,
+      "y": 0,
+      "lite": true,
+      "dynamicPrompts": false,
+      "text": "You are a helpful assistant. Answer clearly and concisely."
+    },
+    {
+      "id": "history",
+      "kind": "history",
+      "label": "Chat History",
+      "x": 5,
+      "y": 297,
+      "lite": false,
+      "postRole": "user",
+      "postMessage": ""
+    },
+    {
+      "id": "model",
+      "kind": "llm",
+      "label": "Chat model",
+      "x": 409,
+      "y": 67,
+      "lite": true,
+      "provider": "Custom",
+      "model": "gpt-4o-mini",
+      "maxTokens": 1600,
+      "imageCount": 1,
+      "imagesFirst": false
+    },
+    {
+      "id": "response",
+      "kind": "return",
+      "label": "Return Chat Response",
+      "x": 820,
+      "y": 67,
+      "lite": true
+    }
+  ],
+  "links": [
+    {
+      "from": "system",
+      "port": "text",
+      "to": "model",
+      "input": "system"
+    },
+    {
+      "from": "history",
+      "port": "history",
+      "to": "model",
+      "input": "history"
+    },
+    {
+      "from": "model",
+      "port": "reply",
+      "to": "response",
+      "input": "text"
+    }
+  ]
+}

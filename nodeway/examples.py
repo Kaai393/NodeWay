@@ -8,7 +8,22 @@ EXAMPLES = {
     "prompt-builder": (
         "Prompt builder",
         "combine",
-        "Edit four sections in Lite and run offline. This session only is never saved.",
+        "Edit four sections in Lite and run offline. Save to keep your text.",
+    ),
+    "simple-chat": (
+        "Simple Chat",
+        "chat",
+        "Select a model in Chat and send a message. The conversation is kept with this workflow.",
+    ),
+    "compare-style": (
+        "Compare style",
+        "compare",
+        "Choose two different images in Lite. Use a model that supports two images per request.",
+    ),
+    "illustrate-a-card": (
+        "Illustrate a card",
+        "read_st_card",
+        "Load a SillyTavern PNG in Lite. One vision request, then four Anima Turbo images.",
     ),
     "anima-variations": (
         "Anima variations",

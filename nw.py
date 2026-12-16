@@ -64,7 +64,7 @@ def launch(state, args):
     store.start_logging()
     try:
         from PyQt6.QtCore import QSettings, Qt, QTimer
-        from PyQt6.QtGui import QFont
+        from PyQt6.QtGui import QFont, QFontDatabase
         from PyQt6.QtWidgets import QApplication, QMessageBox
 
         from nodeway import __version__
@@ -84,7 +84,10 @@ def launch(state, args):
     app.setOrganizationName("NodeWay")
     app.setApplicationVersion(__version__)
     app.setStyle("Fusion")
-    app.setFont(QFont("Segoe UI" if sys.platform == "win32" else "Sans Serif", 10))
+    families = set(QFontDatabase.families())
+    preferred = ("Segoe UI", "Inter", "Noto Sans")
+    family = next((name for name in preferred if name in families), "Sans Serif")
+    app.setFont(QFont(family, 10))
     app.setStyleSheet(THEME)
     previous_hook = sys.excepthook
     failed = False

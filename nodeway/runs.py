@@ -31,7 +31,18 @@ def compatible(current, submitted):
         return False
 
     def inputs(node):
-        skip = {"x", "y", "portraitX", "portraitY", "collapsed", "lite", "label", "group"}
+        skip = {
+            "x",
+            "y",
+            "portraitX",
+            "portraitY",
+            "collapsed",
+            "lite",
+            "label",
+            "group",
+            "nodeWidth",
+            "nodeHeight",
+        }
         if node["kind"] == "display":
             skip.add("text")
         if node["kind"] in HORDE_MODELS:

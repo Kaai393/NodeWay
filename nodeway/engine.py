@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import logging
 import re
 from xml.dom import minidom
 from xml.parsers.expat import ExpatError
+
+from PyQt6.QtGui import QImage
 
 from .conversation import history_window, latest_input, send_branch
 from .horde import generate_image
@@ -26,6 +29,7 @@ from .model import (
     order,
     validate,
 )
+from .postprocessing import process_image
 from .prompts import expand
 from .remote import api_base, authorization, exchange
 from .sampling import COMMON, TEXT_OPTIONS
@@ -96,6 +100,34 @@ def parse_xml(
             unique.add(key)
         return checked
     return {key: "\n".join(items) for key, items in found.items()}
+
+
+def check_vision(node, args):
+    """Optional safeguards for graphs which make no sense without all references."""
+    rule = node.get("imageRule", "optional")
+    if rule == "optional":
+        return
+    ports = VISION_PORTS[: node.get("imageCount", 1)]
+    for i, port in enumerate(ports, 1):
+        if not args.get(port):
+            raise WorkflowError(
+                f"Missing image {i}. Connect an image or load a PNG card with a portrait."
+            )
+    seen = set()
+    for port in ports:
+        picture = decode(args[port])
+        if rule == "distinct":
+            # Normalize palette/RGB/RGBA and ignore metadata. Hash one image at
+            # a time instead of retaining five full-resolution pixel buffers.
+            picture = picture.convertToFormat(QImage.Format.Format_RGBA8888)
+            if picture.isNull():
+                raise WorkflowError("Unable to compare reference pixels. Try smaller inputs.")
+            buf = picture.constBits()
+            buf.setsize(picture.sizeInBytes())
+            signature = (picture.width(), picture.height(), hashlib.sha256(buf).digest())
+            if signature in seen:
+                raise WorkflowError("Choose different reference images before running.")
+            seen.add(signature)
 
 
 def payload(node: dict, inputs: dict) -> dict:
@@ -215,6 +247,7 @@ def execute(
     for link in graph["links"]:
         links.setdefault(link["to"], []).append(link)
     budget = 0
+    counted_images = set()
     for node in order(graph):
         key, kind = node["id"], node["kind"]
         if needed is not None and key not in needed:
@@ -227,13 +260,6 @@ def execute(
             if kind == "text":
                 template = node.get("text", "")
                 value = expand(template, root) if node.get("dynamicPrompts") else template
-                if node.get("required") and (
-                    not value.strip()
-                    or (node.get("dynamicPrompts") and re.search(r"__[^\n]+?__", value))
-                ):
-                    raise WorkflowError(
-                        "Required text is empty or a wildcard is missing. Check wildcards/."
-                    )
                 out = {"text": value}
             elif kind == "size":
                 out = {"width": node["width"], "height": node["height"]}
@@ -258,6 +284,8 @@ def execute(
                     raise WorkflowError("Connect a nonempty image output.")
                 if kind == "read_metadata":
                     out = read_metadata(value)
+                elif kind == "postprocessing":
+                    out = {"image": process_image(value, node["adjustments"])}
                 elif kind == "strip_metadata":
                     out = {"image": strip_metadata(value)}
                 else:
@@ -286,6 +314,7 @@ def execute(
                 )
                 node["tags"] = list(out)
             elif kind in LLM_KINDS:
+                check_vision(node, args)
                 for port in VISION_PORTS:
                     if args.get(port):
                         args[port] = vision_pixels(args[port])
@@ -320,7 +349,14 @@ def execute(
             if kind == "history":
                 budget += sum(len(msg["content"]) for msg in messages)
             else:
-                budget += sum(len(v) for v in out.values() if isinstance(v, str))
+                for port, value in out.items():
+                    if not isinstance(value, str):
+                        continue
+                    if kind in IMAGE_KINDS and port == "image":
+                        if id(value) in counted_images:
+                            continue
+                        counted_images.add(id(value))
+                    budget += len(value)
             if budget > 64_000_000:
                 raise WorkflowError("Workflow output is too large.")
             results[key] = out

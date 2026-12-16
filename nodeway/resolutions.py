@@ -108,7 +108,7 @@ class SizeBrowser(QDialog):
             QListWidget {background:#191919; padding:3px; border:1px solid #484848; border-top-color:#101010; font-size:12px;}
             QListWidget::item {padding:6px; background:#303030; border:1px solid #464646; border-top-color:#555; border-radius:5px;}
             QListWidget::item:hover {background:#414141; border-color:#999;}
-            QListWidget::item:selected {background:#533b29; border:1px solid #ff964d; color:white;}
+            QListWidget::item:selected {background:#393151; border:1px solid #b096ff; color:white;}
         """)
         body.addWidget(self.tiles, 1)
         self.native = label(name="hint")

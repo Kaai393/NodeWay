@@ -54,7 +54,6 @@ from .model import (
     incoming,
     make_node,
     node_by_id,
-    persistent_workflow,
     uid,
     validate,
 )
@@ -70,9 +69,11 @@ log = logging.getLogger(__name__)
 
 HELP = f"""NodeWay {__version__}   ·   Desktop shortcuts
 
-Open Examples in the Workflow Library for four editable starters.
-Right-click one to open directly in Lite. Session-only Text Inputs
-and cached displays are cleared when saving a graph in this mode.
+Open Examples in the Workflow Library for seven editable starters.
+Right-click one to open directly in Lite. Simple Chat opens in Chat.
+Text Input always saves your text. Use blank inputs for templates.
+Drag a lower-right grip to resize, or a right or bottom edge to change
+one dimension. Esc cancels a drag. Double-click the grip to reset.
 Right-click the canvas → Nodes for grouped radial menus. Use arrow
 keys and Enter or 1–8 to choose. Center goes back; Esc closes.
 Drag out from the center, hover over a submenu, use the mouse
@@ -81,7 +82,8 @@ Ctrl-click headers, then right-click → Selection → Group nodes.
 Drag a member to move the group. Selection → Ungroup releases it.
 Double-click the canvas to add a Text Input. Use Ctrl+K to find any
 node by name. Move a node by its header, drag empty space to pan,
-and scroll to zoom. Click or drag between compatible dots to connect.
+and scroll to zoom. Double-click a header to focus that node, F to fit.
+Click or drag between compatible dots to connect.
 Right-click a dot to disconnect it. An output can have several wires.
 
 To compose text, connect a Text Input to a Text Display and press Run.
@@ -91,6 +93,9 @@ for literal text. Use Combine to join several inputs; click a row to
 set its order, prefix and postfix. XML Parser can discover output tags.
 
 Image Input can limit the long edge, short edge or total megapixels.
+Postprocessing → Adjust previews local edits. Run applies them to pixels.
+Compare style needs two different images. Illustrate a card needs a PNG
+with definitions and a portrait. Use a model supporting vision for both.
 Size Pick supplies dimensions to all three Stable Horde models.
 Wire up to five LoRA outputs to a model. Triggers follow the positive
 prompt in socket order. Fetch samplers in Generation settings.
@@ -367,7 +372,7 @@ class Window(QMainWindow, CanvasMenus):
         scroller = QScrollArea()
         scroller.setWidgetResizable(True)
         palette = QWidget()
-        palette.setStyleSheet("QWidget#paletteWrap {background:#262626;}")
+        palette.setStyleSheet("QWidget#paletteWrap {background:#1d1e27;}")
         palette.setObjectName("paletteWrap")
         rows = QVBoxLayout(palette)
         rows.setSpacing(2)
@@ -406,6 +411,7 @@ class Window(QMainWindow, CanvasMenus):
             "moss": "stable horde image request moss-image-sft moss sft",
             "read_metadata": "png info prompt automatic1111 comfyui exif",
             "strip_metadata": "clear clean strip purge exif",
+            "postprocessing": "adjust color brightness contrast hue saturation vibrance shadows highlights bloom hdr post processing image filter",
         }
         matched = False
         for kind, btn in self.node_buttons.items():
@@ -646,7 +652,7 @@ class Window(QMainWindow, CanvasMenus):
     def dirty(self):
         saved = self.store.library.get(self.doc["id"])
         if saved:
-            return saved[0] != persistent_workflow(self.doc)
+            return saved[0] != self.doc
         return bool(self.doc["nodes"] or self.doc["name"] != "Untitled Workflow")
 
     def update_chrome(self):
@@ -663,7 +669,7 @@ class Window(QMainWindow, CanvasMenus):
         )
 
     def redraw(self):
-        if self.view.moving or QApplication.activePopupWidget():
+        if self.view.moving or self.view.resizing or QApplication.activePopupWidget():
             self.refresh_timer.start(50)
             return
         if self.mode == 1:
@@ -679,7 +685,7 @@ class Window(QMainWindow, CanvasMenus):
 
     def write_session(self):
         try:
-            save_json(self.store.session_path, persistent_workflow(validate(self.doc)))
+            save_json(self.store.session_path, validate(self.doc))
         except Exception:
             log.exception("Recovery save failed")
             self.notify("Cannot update recovery file. Check permissions and file size.", True)
@@ -709,6 +715,17 @@ class Window(QMainWindow, CanvasMenus):
         if src:
             dst.append(self.doc)
             self.doc = src.pop()
+            previous = {node["id"]: node for node in dst[-1]["nodes"]}
+            for node in self.doc["nodes"]:
+                if node["kind"] != "postprocessing":
+                    continue
+                key = node["id"]
+                old = previous.get(key, {})
+                if old.get("adjustments") != node.get("adjustments") or (
+                    incoming(dst[-1], node, "image") != incoming(self.doc, node, "image")
+                ):
+                    self.results.pop(key, None)
+                    self.clear_previews(key)
             self.chat.approved = False
             self.last_change = (None, 0)
             self.update_chrome()
@@ -731,15 +748,31 @@ class Window(QMainWindow, CanvasMenus):
                 target.pop(k, None)
             else:
                 target[k] = value
-        if "image" in values or "stFields" in values:
+        if {
+            "image",
+            "stFields",
+            "adjustments",
+            "resize",
+            "resizePixels",
+            "resizeMP",
+            "resizeMode",
+        }.intersection(values):
             self.results.pop(key, None)
             self.clear_previews(key)
         self.apply(doc, redraw, group)
 
     def clear_previews(self, key):
-        for link in self.doc["links"]:
-            if link["from"] == key and link["port"] == "image":
-                self.results.pop(link["to"], None)
+        # Do not leave an old downstream image available for copy/save after
+        # changing the input to a chain of image-processing nodes.
+        todo, seen = [key], {key}
+        while todo:
+            source = todo.pop()
+            for link in self.doc["links"]:
+                target = link["to"]
+                if link["from"] == source and link["port"] == "image" and target not in seen:
+                    self.results.pop(target, None)
+                    seen.add(target)
+                    todo.append(target)
 
     def input_text(self, key, value):
         self.patch(key, {"text": value}, False, key)
@@ -795,6 +828,8 @@ class Window(QMainWindow, CanvasMenus):
         if lite:
             self.switch(1)
             self.lite.verticalScrollBar().setValue(0)
+        elif key == "simple-chat":
+            self.switch(2)
         self.notify(EXAMPLES[key][2])
 
     def select_library(self, item):
@@ -1025,6 +1060,7 @@ class Window(QMainWindow, CanvasMenus):
             connect(doc, a, p, b, q)
             if q == "image":
                 self.results.pop(b, None)
+                self.clear_previews(b)
             self.apply(doc)
             self.notify("Connected")
         except WorkflowError as exc:
@@ -1036,6 +1072,7 @@ class Window(QMainWindow, CanvasMenus):
                 self.clear_previews(key)
             else:
                 self.results.pop(key, None)
+                self.clear_previews(key)
         a, b = ("from", "port") if output else ("to", "input")
         self.apply(
             {
@@ -1058,9 +1095,7 @@ class Window(QMainWindow, CanvasMenus):
             rows.pop(index)
             if remove:
                 doc["links"] = [
-                    link
-                    for link in doc["links"]
-                    if (link["to"], link["input"]) != (key, row["id"])
+                    link for link in doc["links"] if (link["to"], link["input"]) != (key, row["id"])
                 ]
             else:
                 rows.insert(position, row)
@@ -1265,9 +1300,7 @@ class Window(QMainWindow, CanvasMenus):
                 self.settings()
             return
         if services and not (chat_only and self.chat.approved):
-            text = (
-                "Send connected inputs to " + " and ".join(services) + "? API charges may apply."
-            )
+            text = "Send connected inputs to " + " and ".join(services) + "? API charges may apply."
             texts = sum(n["kind"] in LLM_KINDS for n in branch)
             images = sum(n["kind"] in HORDE_MODELS for n in branch)
             text += f"\nModel calls: {texts}   ·   Image requests: {images}"

@@ -51,9 +51,20 @@ class SocketLayer(QGraphicsItem):
         # Socket hit testing is handled by the view, not by the graphics scene.
         return QPainterPath()
 
+    def resize_card(self, width, height, final):
+        # The proxy handles its own Qt geometry. Our bounding rect follows the
+        # proxy too, so notify the scene before changing the embedded widget.
+        self.prepareGeometryChange()
+        proxy = self.parentItem()
+        card = proxy.widget()
+        card.metrics.apply(card, width, height, final=final)
+        if proxy.size().toSize() != card.size():
+            proxy.resize(card.width(), card.height())
+        self.update()
+
     def paint(self, painter, option, widget=None):
         card = self.parentItem().widget()
-        painter.setPen(QPen(QColor("#121212"), 2.4))
+        painter.setPen(QPen(QColor("#161721"), 2.4))
         for (output, name), y in card.sockets.items():
             pos = QPointF(card.width() if output else 0, y)
             tint = self.canvas.linked_color(card.key, output, name)
@@ -62,6 +73,14 @@ class SocketLayer(QGraphicsItem):
             if tint == "#858585":
                 painter.setBrush(QBrush(QColor("#252525")))
                 painter.drawEllipse(pos, 3.3, 3.3)
+        if not card.metrics.collapsed:
+            bright = self.canvas.resizing and self.canvas.resizing[0] == card.key
+            pen = QPen(QColor(card.color if bright else "#94949a"), 1.7)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            painter.setPen(pen)
+            w, h = card.width(), card.height()
+            for length in (10, 15):
+                painter.drawLine(w - length, h - 6, w - 6, h - length)
 
 
 class Canvas(QGraphicsView):
@@ -83,6 +102,8 @@ class Canvas(QGraphicsView):
         self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
         self.setMouseTracking(True)
         self.cards = {}
+        self.layers = {}
+        self.resizing = None
         self.marked = set()
         self.groups = {}
         self.link_colors = {}
@@ -94,6 +115,8 @@ class Canvas(QGraphicsView):
         previous = {key: proxy.zValue() for key, proxy in self.cards.items()}
         self.scene().clear()
         self.cards.clear()
+        self.layers.clear()
+        self.resizing = None
         self.groups.clear()
         self.moving = self.panning = self.pending = None
         self.viewport().unsetCursor()
@@ -109,7 +132,7 @@ class Canvas(QGraphicsView):
             proxy.setPos(node["x"], node["y"])
             proxy.setZValue(self.z if self.selected == node["id"] else previous.get(node["id"], 1))
             self.cards[node["id"]] = proxy
-            SocketLayer(self, proxy)
+            self.layers[node["id"]] = SocketLayer(self, proxy)
             if group := node.get("group"):
                 self.groups.setdefault(group["id"], (group["name"], []))[1].append(node["id"])
         self.link_colors = {
@@ -148,10 +171,24 @@ class Canvas(QGraphicsView):
             self.centerOn(0, 0)
             self.zoom(1)
 
+    def focus_node(self, key):
+        self.moving = self.panning = self.pending = None
+        self.viewport().unsetCursor()
+        self.scene().clearFocus()
+        self.select(key)
+        box = self.cards[key].sceneBoundingRect()
+        self.resetTransform()
+        self.zoom(min(1.18, (self.width() - 36) / box.width(), (self.height() - 36) / box.height()))
+        self.centerOn(box.center())
+        self.app.notify("Node in focus · F fits the full workflow")
+
     def center(self):
         return self.mapToScene(self.viewport().rect().center())
 
     def wheelEvent(self, event):
+        if self.resizing:
+            event.accept()
+            return
         hit = self.itemAt(event.position().toPoint())
         if hit and not event.modifiers() & Qt.KeyboardModifier.ControlModifier:
             focus = self.scene().focusItem()
@@ -195,11 +232,11 @@ class Canvas(QGraphicsView):
         return self.link_colors.get((key, port), "#858585")
 
     def drawBackground(self, painter, rect):
-        painter.fillRect(rect, QColor("#181818"))
+        painter.fillRect(rect, QColor("#14151d"))
         step = (
             22 if self.transform().m11() > 0.45 else (66 if self.transform().m11() > 0.2 else 132)
         )
-        painter.setPen(QPen(QColor("#383838"), 1.8))
+        painter.setPen(QPen(QColor("#383947"), 1.8))
         start, top = floor(rect.left() / step) * step, floor(rect.top() / step) * step
         painter.drawPoints(
             [
@@ -221,9 +258,7 @@ class Canvas(QGraphicsView):
             if not rect.intersects(box):
                 continue
             active = bool(self.marked.intersection(keys))
-            painter.setPen(
-                QPen(QColor(ACCENT if active else "#717171"), 1.5, Qt.PenStyle.DashLine)
-            )
+            painter.setPen(QPen(QColor(ACCENT if active else "#717171"), 1.5, Qt.PenStyle.DashLine))
             painter.setBrush(QColor(255, 255, 255, 12))
             painter.drawRoundedRect(box, 13, 13)
             painter.setPen(QColor(ACCENT if active else "#ccc"))
@@ -343,7 +378,63 @@ class Canvas(QGraphicsView):
         source, target = (start, end) if start[1] else (end, start)
         self.app.wire(source[0], source[2], target[0], target[2])
 
+    def resize_hit(self, pos):
+        # A few device pixels on either side of the border remain usable at
+        # small zoom factors. An upper card always obstructs lower handles.
+        scale = self.transform().m11()
+        edge = min(9, max(5, 4 / scale))
+        grip = min(24, max(17, 11 / scale))
+        nearby = QRectF(pos.x() - edge, pos.y() - edge, edge * 2, edge * 2)
+        for item in self.scene().items(nearby, Qt.ItemSelectionMode.IntersectsItemBoundingRect):
+            if item.parentItem() is not None:
+                continue
+            card = item.widget()
+            box = item.sceneBoundingRect()
+            right, bottom = box.right() - pos.x(), box.bottom() - pos.y()
+            if not card.metrics.collapsed and pos.y() > box.top() + 44:
+                corner = right <= grip and bottom <= grip
+                horizontal = right <= edge or corner
+                vertical = bottom <= edge or corner
+                if horizontal or vertical:
+                    return card.key, horizontal, vertical
+            if box.contains(pos):
+                break
+        return None
+
+    @staticmethod
+    def resize_cursor(horizontal, vertical):
+        if horizontal and vertical:
+            return Qt.CursorShape.SizeFDiagCursor
+        return Qt.CursorShape.SizeHorCursor if horizontal else Qt.CursorShape.SizeVerCursor
+
+    def resize_to(self, pos, *, final=False, cancel=False):
+        key, origin, width, height, horizontal, vertical = self.resizing
+        delta = pos - origin if not cancel else QPointF()
+        target_width = width + (delta.x() if horizontal else 0)
+        target_height = height + (delta.y() if vertical else 0)
+        self.layers[key].resize_card(target_width, target_height, final)
+        widget = self.cards[key].widget()
+        w, h = widget.width(), widget.height()
+        if final:
+            self.resizing = None
+            self.layers[key].update()
+            if not cancel and (w, h) != (width, height):
+                changes = {}
+                if w != width:
+                    changes["nodeWidth"] = w if w != widget.metrics.width else None
+                if h != height:
+                    changes["nodeHeight"] = h if h != widget.metrics.height else None
+                self.app.patch(key, changes, redraw=False)
+            self.viewport().unsetCursor()
+            self.app.notify("Resize cancelled" if cancel else "Ready")
+        else:
+            self.app.notify(f"{w} × {h}  ·  Esc cancels  ·  Double-click grip to reset")
+        self.viewport().update()
+
     def mousePressEvent(self, event):
+        if self.resizing:
+            event.accept()
+            return
         point = event.position().toPoint()
         pos = self.mapToScene(point)
         item = self.itemAt(point)
@@ -361,6 +452,17 @@ class Canvas(QGraphicsView):
             self.pending = None
             self.app.notify("Ready")
             self.viewport().update()
+            return
+        if left and (hit := self.resize_hit(pos)):
+            key, horizontal, vertical = hit
+            self.scene().clearFocus()
+            self.setFocus(Qt.FocusReason.MouseFocusReason)
+            self.select(key)
+            widget = self.cards[key].widget()
+            self.resizing = (key, pos, widget.width(), widget.height(), horizontal, vertical)
+            self.layers[key].update()
+            self.viewport().setCursor(self.resize_cursor(horizontal, vertical))
+            event.accept()
             return
         if (left and not item) or event.button() == Qt.MouseButton.MiddleButton:
             self.scene().clearFocus()
@@ -389,6 +491,23 @@ class Canvas(QGraphicsView):
 
     def mouseDoubleClickEvent(self, event):
         point = event.position().toPoint()
+        if event.button() == Qt.MouseButton.LeftButton:
+            pos = self.mapToScene(point)
+            item = self.itemAt(point)
+            if item in self.cards.values():
+                local = pos - item.pos()
+                if local.y() < 44 and local.x() < item.widget().width() - 72:
+                    self.focus_node(item.widget().key)
+                    event.accept()
+                    return
+            hit = self.resize_hit(pos)
+            if hit and not self.socket_at(pos):
+                if self.resizing:
+                    self.resize_to(pos, final=True, cancel=True)
+                self.app.patch(hit[0], {"nodeWidth": None, "nodeHeight": None})
+                self.app.notify("Restored automatic size")
+                event.accept()
+                return
         if event.button() == Qt.MouseButton.LeftButton and not self.itemAt(point):
             self.panning = None
             self.viewport().unsetCursor()
@@ -400,6 +519,9 @@ class Canvas(QGraphicsView):
     def mouseMoveEvent(self, event):
         point = event.position().toPoint()
         pos = self.mapToScene(point)
+        if self.resizing:
+            self.resize_to(pos)
+            return
         if self.moving:
             self.move_selection(pos - self.moving[0])
         elif self.panning is not None:
@@ -411,12 +533,19 @@ class Canvas(QGraphicsView):
             self.cursor_pos = pos
         elif self.socket_at(pos):
             self.viewport().setCursor(Qt.CursorShape.CrossCursor)
+        elif not event.buttons() and (hit := self.resize_hit(pos)):
+            self.viewport().setCursor(self.resize_cursor(*hit[1:]))
         else:
             self.viewport().unsetCursor()
             return super().mouseMoveEvent(event)
         self.viewport().update()
 
     def mouseReleaseEvent(self, event):
+        if self.resizing:
+            if event.button() == Qt.MouseButton.LeftButton:
+                self.resize_to(self.mapToScene(event.position().toPoint()), final=True)
+            event.accept()
+            return
         self.viewport().unsetCursor()
         if self.moving:
             _, origins = self.moving
@@ -462,6 +591,11 @@ class Canvas(QGraphicsView):
             super().contextMenuEvent(event)
 
     def keyPressEvent(self, event):
+        if self.resizing:
+            if event.key() == Qt.Key.Key_Escape:
+                self.resize_to(QPointF(), final=True, cancel=True)
+            event.accept()
+            return
         if event.matches(QKeySequence.StandardKey.Paste):
             mime = QApplication.clipboard().mimeData()
             node = node_by_id(self.app.doc, self.selected)

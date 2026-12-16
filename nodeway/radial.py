@@ -6,7 +6,15 @@ from dataclasses import dataclass
 from math import atan2, degrees, hypot
 from typing import Callable
 
-from PyQt6.QtCore import QEasingCurve, QPoint, QPointF, QRectF, Qt, QTimer, QVariantAnimation
+from PyQt6.QtCore import (
+    QEasingCurve,
+    QPoint,
+    QPointF,
+    QRectF,
+    Qt,
+    QTimer,
+    QVariantAnimation,
+)
 from PyQt6.QtGui import (
     QColor,
     QCursor,
@@ -29,7 +37,14 @@ GROUPS = (
     (
         "Images",
         "image",
-        ("image", "display_image", "save_image", "read_metadata", "strip_metadata"),
+        (
+            "image",
+            "display_image",
+            "save_image",
+            "read_metadata",
+            "strip_metadata",
+            "postprocessing",
+        ),
     ),
     ("Stable Horde", "anima", ("anima", "krea", "moss", "size", "lora")),
     ("ST cards", "read_st_card", ("read_st_card", "write_st_card")),
@@ -295,9 +310,7 @@ class RadialMenu(QWidget):
 
     def open_at(self, point, title, choices):
         self.stack = [(title, tuple(choices))]
-        rect = (
-            QGuiApplication.screenAt(point) or self.parentWidget().screen()
-        ).availableGeometry()
+        rect = (QGuiApplication.screenAt(point) or self.parentWidget().screen()).availableGeometry()
         x = max(rect.left(), min(point.x() - self.width() // 2, rect.right() - self.width() + 1))
         y = max(rect.top(), min(point.y() - self.height() // 2, rect.bottom() - self.height() + 1))
         self.move(x, y)

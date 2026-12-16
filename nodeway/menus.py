@@ -23,7 +23,26 @@ class CanvasMenus:
                 "Clear selection", "close", (lambda: self.view.select(None)) if chosen else None
             ),
             Choice("Select all", "graph", self.view.select_all if self.doc["nodes"] else None),
+            Choice(
+                "Reset size",
+                "fit",
+                self.reset_sizes if chosen else None,
+                tip="Restore automatic sizes for the selection",
+            ),
         )
+
+    def reset_sizes(self):
+        nodes = []
+        for node in self.doc["nodes"]:
+            if node["id"] in self.view.marked:
+                node = {
+                    key: value
+                    for key, value in node.items()
+                    if key not in ("nodeWidth", "nodeHeight")
+                }
+            nodes.append(node)
+        self.apply({**self.doc, "nodes": nodes})
+        self.notify("Restored automatic sizes")
 
     def make_group(self):
         chosen = [n for n in self.doc["nodes"] if n["id"] in self.view.marked]

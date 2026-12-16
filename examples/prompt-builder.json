@@ -24,15 +24,14 @@
       "text": "We are preparing a pocket guide to the Pine Ridge route. “Base” means the lakeside trailhead. “Lookout” means the summit shelter."
     },
     {
-      "id": "session",
+      "id": "task",
       "kind": "text",
-      "label": "This session only",
+      "label": "Writing task",
       "x": 0,
       "y": 582,
       "lite": true,
       "dynamicPrompts": false,
-      "text": "",
-      "sessionOnly": true
+      "text": "Draft a short introduction for hikers before they leave Base."
     },
     {
       "id": "memo",
@@ -64,7 +63,7 @@
         },
         {
           "id": "row2",
-          "prefix": "THIS SESSION ONLY\n",
+          "prefix": "WRITING TASK\n",
           "postfix": ""
         },
         {
@@ -98,7 +97,7 @@
       "input": "row1"
     },
     {
-      "from": "session",
+      "from": "task",
       "port": "text",
       "to": "compose",
       "input": "row2"

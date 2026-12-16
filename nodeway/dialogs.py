@@ -36,11 +36,19 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from .horde import ANONYMOUS, SAMPLERS, SCHEDULER, fetch_samplers, fetch_workers, horde_key
+from .horde import (
+    ANONYMOUS,
+    SAMPLERS,
+    SCHEDULER,
+    fetch_samplers,
+    fetch_workers,
+    horde_key,
+)
 from .images import MAX_PNG_BYTES, copy_pixels, data_url, decode, encode, fit_image
 from .model import (
     DEFAULT_SAMPLER,
     HORDE_MODELS,
+    IMAGE_RULES,
     TITLES,
     VISION_PORTS,
     WorkflowError,
@@ -381,6 +389,16 @@ def request_settings(owner, node):
         vision.addWidget(count)
         vision.addWidget(position, 1)
         form.fields.addRow("Image inputs", vision)
+        image_rule = QComboBox()
+        image_rule.setAccessibleName("Image check")
+        image_rule.addItems(
+            ["Allow empty inputs", "Use every image input", "Use different images in every input"]
+        )
+        image_rule.setCurrentIndex(IMAGE_RULES.index(node.get("imageRule", "optional")))
+        image_rule.setToolTip(
+            "Stop before sending if this request does not have the selected images."
+        )
+        form.fields.addRow("Image check", image_rule)
     option = "suffix" if text_mode else "prefill"
     tail = QPlainTextEdit(node.get(option, ""))
     tail.setFixedHeight(78)
@@ -453,6 +471,9 @@ def request_settings(owner, node):
             patch.update(
                 imageCount=count.value(),
                 imagesFirst=bool(position.currentIndex()),
+                imageRule=IMAGE_RULES[image_rule.currentIndex()]
+                if image_rule.currentIndex()
+                else None,
                 completionTokens=completion_tokens.isChecked(),
                 effort=effort.currentText() if effort.currentIndex() else None,
                 jsonMode=json_mode.isChecked(),
@@ -632,9 +653,7 @@ def image_data(owner, clipboard=False, node=None):
                         except WorkflowError:
                             log.warning("Unreadable clipboard MIME; trying native bitmap")
             if not mime.hasImage() and mime.hasUrls():
-                filename = next(
-                    (url.toLocalFile() for url in mime.urls() if url.isLocalFile()), ""
-                )
+                filename = next((url.toLocalFile() for url in mime.urls() if url.isLocalFile()), "")
         if not filename:
             image = cb.image()
     else:
