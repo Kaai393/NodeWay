@@ -15,6 +15,7 @@ from PyQt6.QtWidgets import (
 
 from .images import scaled_size
 from .model import LORA_DEFAULTS, RESIZE_DEFAULTS
+from .resolutions import SizePicker
 from .sizes import SIZES, horde_pixels
 from .visuals import button, label
 
@@ -187,14 +188,7 @@ class SizeControl(QWidget):
         body.setContentsMargins(0, 0, 0, 0)
         row = QHBoxLayout()
         row.setSpacing(6)
-        picker = QComboBox()
-        picker.setMinimumContentsLength(15)
-        picker.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        picker.setMaxVisibleItems(16)
-        for (w, h), (ratio, model) in SIZES.items():
-            picker.addItem(f"{ratio}   ·   {w} × {h}   ·   {model}", (w, h))
-            if (width, height) == (w, h):
-                picker.setCurrentIndex(picker.count() - 1)
+        picker = SizePicker(app, (width, height))
         row.addWidget(picker, 1)
 
         def set_size(size):
@@ -208,7 +202,8 @@ class SizeControl(QWidget):
         row.addWidget(swap)
         body.addLayout(row)
         hint = label(
-            f"Horde request: {horde_pixels(width)} × {horde_pixels(height)} px", name="small"
+            f"{SIZES[width, height][1]}  ·  Horde: {horde_pixels(width)} × {horde_pixels(height)} px",
+            name="small",
         )
         hint.setToolTip("Stable Horde accepts multiples of 64. Ports carry native dimensions.")
         hint.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)

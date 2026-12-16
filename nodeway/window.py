@@ -31,11 +31,12 @@ from .card_editor import portrait
 from .cards import WIDTHS, Lite, elide
 from .chat import Chat
 from .conversation import CHAT_SOURCES, send_branch, with_response
+from .examples import EXAMPLES, open_example
 from .gallery import Gallery
 from .gallery_tab import GalleryTab
 from .horde import ANONYMOUS, horde_key
 from .images import copy_pixels, input_value, save_images
-from .library import FOLDER_ROLE, ID_ROLE, LibraryTree
+from .library import EXAMPLE_ROLE, FOLDER_ROLE, ID_ROLE, LibraryTree
 from .menus import CanvasMenus
 from .model import (
     HORDE_MODELS,
@@ -46,12 +47,14 @@ from .model import (
     TITLES,
     WorkflowError,
     blank,
+    check_inputs,
     clean_tags,
     connect,
     entry,
     incoming,
     make_node,
     node_by_id,
+    persistent_workflow,
     uid,
     validate,
 )
@@ -67,8 +70,13 @@ log = logging.getLogger(__name__)
 
 HELP = f"""NodeWay {__version__}   ·   Desktop shortcuts
 
+Open Examples in the Workflow Library for four editable starters.
+Right-click one to open directly in Lite. Session-only Text Inputs
+and cached displays are cleared when saving a graph in this mode.
 Right-click the canvas → Nodes for grouped radial menus. Use arrow
 keys and Enter or 1–8 to choose. Center goes back; Esc closes.
+Drag out from the center, hover over a submenu, use the mouse
+wheel, or type the first letter to move between choices.
 Ctrl-click headers, then right-click → Selection → Group nodes.
 Drag a member to move the group. Selection → Ungroup releases it.
 Double-click the canvas to add a Text Input. Use Ctrl+K to find any
@@ -89,7 +97,9 @@ prompt in socket order. Fetch samplers in Generation settings.
 Display Image previews in memory. Save Image writes to images/ on Run.
 Use the image menu to view full-screen, copy or save manually.
 Ctrl+G opens Gallery. Ctrl+J toggles Tasks. Ctrl+1 through Ctrl+4
-switch tabs. Gallery can filter by node or file name. Unsaved images
+switch tabs. In Tasks, move a waiting run to the front with ↑ and
+open its images with the Gallery button. Compare pins a reference.
+Use Ctrl/Shift to save several previews. Unsaved images
 are temporary; Save PNG keeps them in images/.
 Two workflows can run at once. Load a recent task to recover its
 inputs and results without replacing changes in the current document.
@@ -102,6 +112,8 @@ a model on demand. For manual wiring use Chat History → LLM Request
 → Return Chat Response. Retry adds an alternative, not another turn.
 Use Local text to wire Chat Input → Combine → Return Chat Response.
 Reply path shows the real nodes used by Send. Choose one to edit it.
+Context previews chat sources including your draft. History settings
+changes the turn limit on the wired node, not the saved transcript.
 
 Ctrl+Enter   Run workflow               Ctrl+S   Save
 Ctrl+O         Import JSON                  Ctrl+N   New workflow
@@ -154,6 +166,7 @@ class Window(QMainWindow, CanvasMenus):
         self.last_change = (None, 0)
         self.queue = RunQueue(self)
         self.gallery = Gallery(self)
+        self.queue.picture.connect(self.gallery.arrive)
         self.applied_run = 0
         self.close_pending = False
         self.library_wanted = True
@@ -330,7 +343,7 @@ class Window(QMainWindow, CanvasMenus):
         self.list = LibraryTree(self)
         self.search.returnPressed.connect(self.list.first_match)
         self.search.setToolTip("Search all folders · Enter opens a match")
-        col.addWidget(self.list, 3)
+        col.addWidget(self.list, 5)
         filebar = QHBoxLayout()
         filebar.addWidget(button("Import", "import", self.import_file, "Import JSON (Ctrl+O)"))
         filebar.addWidget(button("Export", "export", self.export_file, "Export current workflow"))
@@ -378,7 +391,7 @@ class Window(QMainWindow, CanvasMenus):
         rows.addWidget(self.no_nodes)
         rows.addStretch()
         scroller.setWidget(palette)
-        col.addWidget(scroller, 5)
+        col.addWidget(scroller, 4)
         self.palette_controls = (divider, palette_title, self.node_search, scroller)
         return sidebar
 
@@ -539,6 +552,9 @@ class Window(QMainWindow, CanvasMenus):
             )
             self.sidebar.layout().setSpacing(5 if compact else 11)
             self.library_title.setStyleSheet("font-size:13px;" if compact else "")
+            self.list.setStyleSheet(
+                "QTreeWidget#library::item { padding:2px 3px; }" if compact else ""
+            )
             self.add_button.setText("" if compact else "  Add Node")
             self.add_button.setFixedWidth(36 if compact else 119)
             self.run_button.setStyleSheet("padding:6px 13px;" if compact else "")
@@ -630,14 +646,14 @@ class Window(QMainWindow, CanvasMenus):
     def dirty(self):
         saved = self.store.library.get(self.doc["id"])
         if saved:
-            return saved[0] != self.doc
+            return saved[0] != persistent_workflow(self.doc)
         return bool(self.doc["nodes"] or self.doc["name"] != "Untitled Workflow")
 
     def update_chrome(self):
         title = self.doc["name"] + ("  *" if self.dirty else "")
         width = 80 if self.compact else min(215, max(135, self.width() - 825))
         short = elide(self.name_button, self.doc["name"], width - (12 if self.dirty else 0))
-        self.name_button.setText("  " + short + (" *" if self.dirty else ""))
+        self.name_button.setText("  " + short.replace("&", "&&") + (" *" if self.dirty else ""))
         self.name_button.setToolTip(title + "  ·  Workflow options")
         self.setWindowTitle(title + " — NodeWay")
         self.undo_btn.setEnabled(bool(self.undo_stack))
@@ -663,7 +679,7 @@ class Window(QMainWindow, CanvasMenus):
 
     def write_session(self):
         try:
-            save_json(self.store.session_path, validate(self.doc))
+            save_json(self.store.session_path, persistent_workflow(validate(self.doc)))
         except Exception:
             log.exception("Recovery save failed")
             self.notify("Cannot update recovery file. Check permissions and file size.", True)
@@ -764,7 +780,31 @@ class Window(QMainWindow, CanvasMenus):
         self.notify("Ready")
         self.session_timer.start(250)
 
+    def open_template(self, key, lite=False):
+        try:
+            doc = open_example(key)
+        except (OSError, ValueError, RecursionError):
+            log.exception("Cannot open bundled example")
+            self.notify("Could not load example. Check examples/ and Logs.", True)
+            return
+        if not self.can_leave():
+            self.refresh_library()
+            return
+        self.search.clear()
+        self.open_doc(doc)
+        if lite:
+            self.switch(1)
+            self.lite.verticalScrollBar().setValue(0)
+        self.notify(EXAMPLES[key][2])
+
     def select_library(self, item):
+        template = item.data(0, EXAMPLE_ROLE)
+        if template:
+            if template == "examples":
+                item.setExpanded(not item.isExpanded())
+            else:
+                self.open_template(template)
+            return
         key = item.data(0, ID_ROLE)
         if not key:
             if item.data(0, FOLDER_ROLE):
@@ -1018,7 +1058,9 @@ class Window(QMainWindow, CanvasMenus):
             rows.pop(index)
             if remove:
                 doc["links"] = [
-                    link for link in doc["links"] if (link["to"], link["input"]) != (key, row["id"])
+                    link
+                    for link in doc["links"]
+                    if (link["to"], link["input"]) != (key, row["id"])
                 ]
             else:
                 rows.insert(position, row)
@@ -1050,7 +1092,7 @@ class Window(QMainWindow, CanvasMenus):
             ", ".join(node["tags"]),
             "Tag names",
             20000,
-            "Comma-separated labels. Tags found during a run are added automatically. Removing a tag also removes its links.",
+            "Comma-separated labels. Removing a tag removes its links. Prompt checks require one unique, positive value per label.",
             True,
         )
         if value is not None:
@@ -1199,6 +1241,11 @@ class Window(QMainWindow, CanvasMenus):
                 return
         else:
             branch = self.doc["nodes"]
+        try:
+            check_inputs(branch)
+        except WorkflowError as exc:
+            self.notify(str(exc), True)
+            return
         if any(n["kind"] in LLM_KINDS and not n["model"].strip() for n in branch):
             self.notify("Choose a model in Request settings before running.", True)
             return
@@ -1218,7 +1265,12 @@ class Window(QMainWindow, CanvasMenus):
                 self.settings()
             return
         if services and not (chat_only and self.chat.approved):
-            text = "Send connected inputs to " + " and ".join(services) + "? API charges may apply."
+            text = (
+                "Send connected inputs to " + " and ".join(services) + "? API charges may apply."
+            )
+            texts = sum(n["kind"] in LLM_KINDS for n in branch)
+            images = sum(n["kind"] in HORDE_MODELS for n in branch)
+            text += f"\nModel calls: {texts}   ·   Image requests: {images}"
             candidates = max(n.get("bestOf", 1) for n in branch)
             if candidates > 1:
                 text += f"\nBest of can bill up to {candidates} candidates per text completion."
@@ -1284,7 +1336,7 @@ class Window(QMainWindow, CanvasMenus):
             dialogs.show_text(self, "Unsaved chat response", value)
 
     def finished_run(self, job, rendered):
-        self.gallery.record(rendered, job.values)
+        self.gallery.record(rendered, job.values, job.number)
         if job.writes_chat:
             self.chat.set_problem(
                 (job.snapshot["id"], job.thread_id),

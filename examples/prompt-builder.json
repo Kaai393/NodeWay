@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "id": "prompt-builder",
+  "name": "Prompt builder",
+  "nodes": [
+    {
+      "id": "role",
+      "kind": "text",
+      "label": "Role & identity",
+      "x": 0,
+      "y": 0,
+      "lite": true,
+      "dynamicPrompts": false,
+      "text": "You are the editor of a field guide for first-time hikers. Use clear, direct language."
+    },
+    {
+      "id": "project",
+      "kind": "text",
+      "label": "Project definitions",
+      "x": 0,
+      "y": 291,
+      "lite": true,
+      "dynamicPrompts": false,
+      "text": "We are preparing a pocket guide to the Pine Ridge route. “Base” means the lakeside trailhead. “Lookout” means the summit shelter."
+    },
+    {
+      "id": "session",
+      "kind": "text",
+      "label": "This session only",
+      "x": 0,
+      "y": 582,
+      "lite": true,
+      "dynamicPrompts": false,
+      "text": "",
+      "sessionOnly": true
+    },
+    {
+      "id": "memo",
+      "kind": "text",
+      "label": "Persistent memo",
+      "x": 0,
+      "y": 873,
+      "lite": true,
+      "dynamicPrompts": false,
+      "text": "Use metric units. Keep place names unchanged. Flag missing facts instead of inventing them."
+    },
+    {
+      "id": "compose",
+      "kind": "combine",
+      "label": "Build instruction",
+      "x": 407,
+      "y": 354,
+      "lite": false,
+      "entries": [
+        {
+          "id": "row0",
+          "prefix": "ROLE & IDENTITY\n",
+          "postfix": ""
+        },
+        {
+          "id": "row1",
+          "prefix": "PROJECT DEFINITIONS\n",
+          "postfix": ""
+        },
+        {
+          "id": "row2",
+          "prefix": "THIS SESSION ONLY\n",
+          "postfix": ""
+        },
+        {
+          "id": "row3",
+          "prefix": "PERSISTENT MEMO\n",
+          "postfix": ""
+        }
+      ],
+      "separator": "\n\n"
+    },
+    {
+      "id": "output",
+      "kind": "display",
+      "label": "Full instruction",
+      "x": 785,
+      "y": 397,
+      "lite": true
+    }
+  ],
+  "links": [
+    {
+      "from": "role",
+      "port": "text",
+      "to": "compose",
+      "input": "row0"
+    },
+    {
+      "from": "project",
+      "port": "text",
+      "to": "compose",
+      "input": "row1"
+    },
+    {
+      "from": "session",
+      "port": "text",
+      "to": "compose",
+      "input": "row2"
+    },
+    {
+      "from": "memo",
+      "port": "text",
+      "to": "compose",
+      "input": "row3"
+    },
+    {
+      "from": "compose",
+      "port": "text",
+      "to": "output",
+      "input": "text"
+    }
+  ]
+}

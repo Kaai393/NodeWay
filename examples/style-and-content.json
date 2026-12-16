@@ -1,0 +1,173 @@
+{
+  "version": 1,
+  "id": "style-and-content",
+  "name": "Style & content",
+  "nodes": [
+    {
+      "id": "ref1",
+      "kind": "image",
+      "label": "1 · Style reference",
+      "x": 0,
+      "y": 308,
+      "lite": true,
+      "resize": true,
+      "resizeMode": "longest",
+      "resizePixels": 1280,
+      "resizeMP": 1.0,
+      "required": true
+    },
+    {
+      "id": "ref2",
+      "kind": "image",
+      "label": "2 · Content reference",
+      "x": 0,
+      "y": 859,
+      "lite": true,
+      "resize": true,
+      "resizeMode": "longest",
+      "resizePixels": 1280,
+      "resizeMP": 1.0,
+      "required": true
+    },
+    {
+      "id": "brief",
+      "kind": "text",
+      "label": "Vision instructions",
+      "x": 10,
+      "y": 0,
+      "lite": false,
+      "dynamicPrompts": false,
+      "text": "Analyze two images in their exact input order. From image 1 take ONLY the art direction: medium, texture, palette, contrast, marks, edges and lighting treatment. Ignore its subjects, objects, layout and text. From image 2 take ONLY the content: subjects, setting, relationships, pose, action, framing and spatial composition. Ignore its medium and style. Combine those two descriptions into one coherent scene. Write one concise standalone English text-to-image prompt for Krea 2. Speak directly about the final picture, without mentioning references or instructions. Positive prompt only; no negative prompt, ### or commentary. Respond with exactly one XML block: <prompt>...</prompt>. Escape special XML characters. No Markdown or wrappers."
+    },
+    {
+      "id": "vision",
+      "kind": "llm",
+      "label": "Vision model",
+      "x": 415,
+      "y": 305,
+      "lite": true,
+      "provider": "Custom",
+      "model": "gpt-4o-mini",
+      "maxTokens": 1024,
+      "imageCount": 2,
+      "imagesFirst": true
+    },
+    {
+      "id": "parse",
+      "kind": "xml",
+      "label": "Extract prompt",
+      "x": 820,
+      "y": 225,
+      "lite": false,
+      "tags": [
+        "prompt"
+      ],
+      "firstLevel": true,
+      "promptCheck": true
+    },
+    {
+      "id": "words",
+      "kind": "display",
+      "label": "Krea 2 prompt",
+      "x": 1220,
+      "y": 0,
+      "lite": true
+    },
+    {
+      "id": "size",
+      "kind": "size",
+      "label": "Canvas size",
+      "x": 790,
+      "y": 641,
+      "lite": true,
+      "width": 1376,
+      "height": 768
+    },
+    {
+      "id": "final",
+      "kind": "krea",
+      "label": "Krea 2 Turbo",
+      "x": 1210,
+      "y": 366,
+      "lite": false,
+      "width": 1024,
+      "height": 1024,
+      "steps": 8,
+      "cfg": 1.0,
+      "seed": "",
+      "sampler": "",
+      "replaceUnsafe": true,
+      "shared": false,
+      "downgrade": true,
+      "trusted": false,
+      "slow": true,
+      "extraSlow": false,
+      "writeMetadata": false,
+      "useAnonymous": false
+    },
+    {
+      "id": "final_view",
+      "kind": "display_image",
+      "label": "Preview",
+      "x": 1615,
+      "y": 444,
+      "lite": true
+    }
+  ],
+  "links": [
+    {
+      "from": "brief",
+      "port": "text",
+      "to": "vision",
+      "input": "user"
+    },
+    {
+      "from": "ref1",
+      "port": "image",
+      "to": "vision",
+      "input": "image"
+    },
+    {
+      "from": "ref2",
+      "port": "image",
+      "to": "vision",
+      "input": "image2"
+    },
+    {
+      "from": "vision",
+      "port": "reply",
+      "to": "parse",
+      "input": "text"
+    },
+    {
+      "from": "parse",
+      "port": "prompt",
+      "to": "words",
+      "input": "text"
+    },
+    {
+      "from": "parse",
+      "port": "prompt",
+      "to": "final",
+      "input": "text"
+    },
+    {
+      "from": "size",
+      "port": "width",
+      "to": "final",
+      "input": "width"
+    },
+    {
+      "from": "size",
+      "port": "height",
+      "to": "final",
+      "input": "height"
+    },
+    {
+      "from": "final",
+      "port": "image",
+      "to": "final_view",
+      "input": "image"
+    }
+  ]
+}

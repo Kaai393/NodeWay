@@ -6,17 +6,22 @@ import logging
 from collections import OrderedDict
 from datetime import datetime
 
-from PyQt6.QtCore import QSize, Qt, QThreadPool, QUrl, pyqtSignal
+from PyQt6.QtCore import QRect, QRectF, QSize, Qt, QThreadPool, QUrl, pyqtSignal
 from PyQt6.QtGui import (
     QColor,
     QDesktopServices,
     QIcon,
     QKeySequence,
+    QPainter,
+    QPainterPath,
+    QPen,
     QPixmap,
     QShortcut,
 )
 from PyQt6.QtWidgets import (
+    QAbstractItemView,
     QApplication,
+    QBoxLayout,
     QComboBox,
     QHBoxLayout,
     QLabel,
@@ -26,6 +31,8 @@ from PyQt6.QtWidgets import (
     QListWidgetItem,
     QMessageBox,
     QSizePolicy,
+    QStyle,
+    QStyledItemDelegate,
     QVBoxLayout,
     QWidget,
 )
@@ -41,6 +48,56 @@ from .visuals import ACCENT, button, icon, label
 log = logging.getLogger(__name__)
 
 
+class ThumbnailTile(QStyledItemDelegate):
+    """Equal-size contact sheet. Center-crop thumbnails only, never the source."""
+
+    def sizeHint(self, option, index):
+        return self.parent().gridSize()
+
+    def paint(self, painter, option, index):
+        picture = self.parent().item(index.row()).picture
+        selected = option.state & QStyle.StateFlag.State_Selected
+        hovered = option.state & QStyle.StateFlag.State_MouseOver
+        panel = option.rect.adjusted(4, 4, -4, -4)
+        if panel.width() < 40:
+            return
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        painter.setPen(
+            QPen(
+                QColor(ACCENT if selected else "#777777" if hovered else "#454545"),
+                1.5 if selected else 1,
+            )
+        )
+        painter.setBrush(QColor("#493627" if selected else "#393939" if hovered else "#2b2b2b"))
+        painter.drawRoundedRect(panel, 5, 5)
+        image = panel.adjusted(5, 5, -5, -44)
+        renderer = index.data(Qt.ItemDataRole.DecorationRole)
+        if renderer and image.height() > 0:
+            px = renderer.pixmap(280, 200)
+            if not px.isNull():
+                painter.save()
+                clip = QPainterPath()
+                clip.addRoundedRect(QRectF(image), 3, 3)
+                painter.setClipPath(clip)
+                scale = max(image.width() / px.width(), image.height() / px.height())
+                rect = QRect(0, 0, round(px.width() * scale), round(px.height() * scale))
+                rect.moveCenter(image.center())
+                painter.drawPixmap(rect, px)
+                painter.restore()
+        left, y, width = panel.left() + 7, image.bottom() + 4, panel.width() - 14
+        fm = painter.fontMetrics()
+        short = fm.elidedText(picture.title, Qt.TextElideMode.ElideRight, width)
+        painter.setPen(QColor("#ffffff" if selected else "#eaeaea"))
+        painter.drawText(left, y, width, 18, Qt.AlignmentFlag.AlignCenter, short)
+        painter.setPen(QColor("#90dfc9" if picture.path else "#ffb07a"))
+        status = "Saved" if picture.path else "Temp"
+        line = f"{status}  ·  {timestamp(picture)[-5:]}"
+        painter.drawText(left, y + 17, width, 17, Qt.AlignmentFlag.AlignCenter, line)
+        painter.restore()
+
+
 class ThumbnailGrid(QListWidget):
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -52,7 +109,7 @@ class ThumbnailGrid(QListWidget):
         size = QSize(tile - 16, min(128, tile - 16))
         if self.iconSize() != size:
             self.setIconSize(size)
-            self.setGridSize(QSize(tile, size.height() + 39))
+            self.setGridSize(QSize(tile, min(122, round(size.height() * 0.84)) + 56))
 
 
 class Preview(QLabel):
@@ -105,6 +162,9 @@ class GalleryTab(QWidget):
         self.owner, self.source = owner, owner.gallery
         self.batch = 0
         self.remembered = None
+        self.pinned = None
+        self.pinned_value = ""
+        self.oldest = False
         self.value = ""
         self.entries = []
         self.thumbs = OrderedDict()
@@ -120,6 +180,18 @@ class GalleryTab(QWidget):
         self.count = label(name="muted")
         top.addWidget(self.count)
         top.addStretch()
+        self.compare = button(
+            "Compare",
+            "compare",
+            self.pin,
+            tip="Pin this preview, then select another image to compare",
+        )
+        self.compare.setCheckable(True)
+        top.addWidget(self.compare)
+        self.sort = button(
+            symbol="sort", callback=self.toggle_sort, tip="Newest first · Click for oldest first"
+        )
+        top.addWidget(self.sort)
         self.clear = button(
             "Clear temporary",
             "delete",
@@ -139,7 +211,7 @@ class GalleryTab(QWidget):
         self.search = QLineEdit()
         self.search.addAction(icon("search", "#adadad"), QLineEdit.ActionPosition.LeadingPosition)
         self.search.setClearButtonEnabled(True)
-        self.search.setPlaceholderText("Find a node, date or file…")
+        self.search.setPlaceholderText("Node, task #, date or file…")
         self.search.setMinimumWidth(56)
         self.search.textChanged.connect(self.render_grid)
         self.search.returnPressed.connect(self.focus_grid)
@@ -156,7 +228,14 @@ class GalleryTab(QWidget):
         self.grid.setViewMode(QListView.ViewMode.IconMode)
         self.grid.setResizeMode(QListView.ResizeMode.Adjust)
         self.grid.setMovement(QListView.Movement.Static)
-        self.grid.setUniformItemSizes(False)
+        self.grid.setItemDelegate(ThumbnailTile(self.grid))
+        self.grid.setUniformItemSizes(True)
+        self.grid.setMouseTracking(True)
+        self.grid.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.grid.setAccessibleName(
+            "Recent images · Ctrl or Shift to select several temporary images"
+        )
+        self.grid.itemSelectionChanged.connect(self.selection_changed)
         self.grid.setMinimumWidth(132)
         self.grid.setVerticalScrollMode(QListView.ScrollMode.ScrollPerPixel)
         self.grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -164,9 +243,16 @@ class GalleryTab(QWidget):
         self.grid.itemActivated.connect(lambda: self.action("full"))
         row.addWidget(self.grid, 5)
         right = QVBoxLayout()
+        self.pair = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        self.pair.setSpacing(5)
+        self.reference = Preview()
+        self.reference.activated.connect(self.open_pinned)
+        self.reference.hide()
         self.preview = Preview()
         self.preview.activated.connect(lambda: self.action("full"))
-        right.addWidget(self.preview, 1)
+        self.pair.addWidget(self.reference, 1)
+        self.pair.addWidget(self.preview, 1)
+        right.addLayout(self.pair, 1)
         self.info = label(name="hint")
         self.info.setMinimumWidth(10)
         self.info.setFixedHeight(42)
@@ -202,6 +288,72 @@ class GalleryTab(QWidget):
         self.copy_shortcut.activated.connect(lambda: self.action("copy"))
         self.source.changed.connect(self.refresh)
         self.select(None)
+
+    def show_task(self, number):
+        self.filter.setCurrentIndex(0)
+        self.search.setText(f"#{number}")
+        self.focus_grid()
+
+    def toggle_sort(self):
+        self.oldest = not self.oldest
+        self.sort.setIcon(
+            icon("sort_asc" if self.oldest else "sort", ACCENT if self.oldest else "#dedede")
+        )
+        self.sort.setToolTip(
+            "Oldest first · Click for newest first"
+            if self.oldest
+            else "Newest first · Click for oldest first"
+        )
+        self.render_grid()
+
+    def open_pinned(self):
+        if self.pinned_value:
+            dialogs.fullscreen(self, self.pinned_value)
+
+    def pin(self):
+        item = self.grid.currentItem()
+        if self.compare.isChecked() and item and self.value:
+            self.pinned = item.picture.key
+            self.pinned_value = self.value
+            self.reference.full = QPixmap(self.preview.full)
+            self.reference.setToolTip(
+                "Pinned · " + item.picture.title + " · Double-click for full size"
+            )
+            self.reference.show()
+            self.reference.scale()
+            self.compare.setText("" if self.width() < 685 else "  Unpin")
+            self.compare.setIcon(icon("compare", ACCENT))
+            self.compare.setToolTip("Remove the pinned preview")
+            if self.grid.count() > 1:
+                self.step(1 if self.grid.currentRow() < self.grid.count() - 1 else -1)
+        else:
+            self.unpin()
+
+    def unpin(self):
+        self.reference.hide()
+        self.reference.full = QPixmap()
+        self.reference.clear()
+        self.pinned = None
+        self.pinned_value = ""
+        self.compare.setChecked(False)
+        self.compare.setEnabled(bool(self.value))
+        self.compare.setText("" if self.width() < 685 else "  Compare")
+        self.compare.setIcon(icon("compare"))
+        self.compare.setToolTip("Pin this preview, then select another image to compare")
+
+    def selected_temporary(self):
+        return [it.picture for it in self.grid.selectedItems() if not it.picture.path]
+
+    def selection_changed(self):
+        count = len(self.selected_temporary())
+        for name in ("save", "forget"):
+            b = self.actions[name]
+            b.setEnabled(bool(count))
+            verb = "Save PNG" if name == "save" else "Forget"
+            text = verb + (f" ({count})" if count > 1 else "")
+            b.setToolTip(text + " · Temporary images only · Ctrl/Shift for multiple")
+            compact = self.width() < 790 and (self.width() < 570 or name == "forget")
+            b.setText("" if compact else "  " + text)
 
     def focus_grid(self):
         self.grid.setFocus()
@@ -250,6 +402,8 @@ class GalleryTab(QWidget):
             self.owner.notify("Could not open images/. Showing temporary images only.", True)
             log.exception("Gallery scan failed")
         present = {(p.key, p.stamp) for p in self.entries}
+        if self.pinned and not any(key == self.pinned for key, _ in present):
+            self.unpin()
         for key in list(self.thumbs):
             if key not in present:
                 self.thumbs.pop(key)
@@ -265,12 +419,17 @@ class GalleryTab(QWidget):
         mode = self.filter.currentIndex()
         query = self.search.text().strip().casefold()
         target = 0
-        for picture in self.entries:
+        for picture in reversed(self.entries) if self.oldest else self.entries:
             if mode and mode != (2 if picture.path else 1):
                 continue
             stamp = timestamp(picture)
             title = picture.title + ("\n" + picture.path.name if picture.path else "")
-            if query and query not in (title + " " + stamp).casefold():
+            if picture.task is not None:
+                title = f"#{picture.task} · {title}"
+            if query.startswith("#") and query[1:].isdigit():
+                if query != f"#{picture.task}":
+                    continue
+            elif query and query not in (title + " " + stamp).casefold():
                 continue
             row = self.grid.count()
             if self.remembered == picture.key:
@@ -278,7 +437,9 @@ class GalleryTab(QWidget):
             cache_key = (picture.key, picture.stamp)
             cached = self.thumbs.get(cache_key)
             status = "Saved" if picture.path else "Temp"
-            item = QListWidgetItem(cached or icon("image"), f"{status}  ·  {stamp[-5:]}")
+            item = QListWidgetItem(
+                cached or icon("image"), f"{picture.title}\n{status}  ·  {stamp[-5:]}"
+            )
             item.picture = picture
             item.setToolTip(title + "\n" + stamp)
             item.setForeground(QColor("#a6dfcc" if picture.path else "#ffba81"))
@@ -288,11 +449,15 @@ class GalleryTab(QWidget):
                 self.pool.start(LoadThumbnail(picture, self.bus, self.batch, row))
         self.grid.blockSignals(False)
         self.count.setText(f"  {self.grid.count()} / {len(self.entries)}")
+        self.count.setToolTip(
+            "Ctrl or Shift selects multiple images. Only temporary images can be saved or forgotten."
+        )
         if self.grid.count():
             self.grid.setCurrentRow(target)
             self.grid.scrollToItem(self.grid.currentItem())
         else:
             self.select(None)
+        self.selection_changed()
 
     def loaded(self, batch, row, image):
         if batch != self.batch or not self.grid.item(row):
@@ -323,8 +488,9 @@ class GalleryTab(QWidget):
                 self.preview.full, self.value = full, value
                 status = picture.path.name if picture.path else "Temporary · not saved"
                 description = f"{picture.title}   ·   {full.width()} × {full.height()}   ·   {timestamp(picture)}"
+                task = f"#{picture.task}  ·  " if picture.task else ""
                 self.info.setText(
-                    f"{full.width()} × {full.height()}   ·   {picture.title}\n{status}"
+                    f"{task}{full.width()} × {full.height()}   ·   {picture.title}\n{status}"
                 )
                 self.info.setToolTip(description + "\n" + status)
                 self.preview.scale()
@@ -336,6 +502,7 @@ class GalleryTab(QWidget):
             action.setEnabled(
                 bool(self.value) and (key not in ("forget", "save") or not item.picture.path)
             )
+        self.compare.setEnabled(bool(self.value or self.pinned))
         row = self.grid.currentRow()
         self.prev.setEnabled(row > 0)
         self.next.setEnabled(0 <= row < self.grid.count() - 1)
@@ -354,14 +521,23 @@ class GalleryTab(QWidget):
             elif key == "full":
                 dialogs.fullscreen(self, value)
             elif key == "save":
-                name = save_images(self.source.root, {"image": value})["image"]
-                self.remembered = name
-                self.source.saved(value, name, picture.key)
-                self.owner.notify("Saved to images/" + name)
+                selected = self.selected_temporary()
+                if not selected:
+                    return
+                files = save_images(self.source.root, {p.key: p.value for p in selected})
+                self.remembered = files.get(picture.key, picture.key)
+                if self.pinned in files:
+                    self.pinned = files[self.pinned]
+                self.source.saved_batch(files)
+                self.owner.notify(
+                    "Saved to images/" + self.remembered
+                    if len(files) == 1
+                    else f"Saved {len(files)} PNGs to images/"
+                )
             elif key == "metadata":
                 self.owner.inspect_metadata(read_metadata(value))
             elif key == "forget":
-                self.source.discard(picture.key)
+                self.source.discard([p.key for p in self.selected_temporary()])
             elif key == "use":
                 if len(value.partition(",")[2]) > (MAX_PNG_BYTES // 3) * 4:
                     raise WorkflowError("Too large to embed. Import with Resize down enabled.")
@@ -378,11 +554,21 @@ class GalleryTab(QWidget):
         margin = 9 if narrow else 18
         self.layout().setContentsMargins(margin, margin, margin, margin)
         self.layout().setSpacing(7 if narrow else 12)
-        self.clear.setText("" if tiny else "  Clear temporary")
+        self.clear.setText("" if self.width() < 750 else "  Clear temporary")
+        self.count.setVisible(self.width() >= 520)
+        self.compare.setText(
+            "" if self.width() < 685 else "  Unpin" if self.pinned else "  Compare"
+        )
+        self.pair.setDirection(
+            QBoxLayout.Direction.TopToBottom
+            if self.width() < 820
+            else QBoxLayout.Direction.LeftToRight
+        )
         for key, control in self.actions.items():
             compact = narrow and (tiny or key not in ("use", "save"))
             control.setText("" if compact else "  " + control.accessibleName())
             control.setStyleSheet("padding:6px 9px;" if narrow else "")
+        self.selection_changed()
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -394,5 +580,6 @@ class GalleryTab(QWidget):
         self.grid.clear()
         self.entries = []
         self.thumbs.clear()
+        self.unpin()
         self.select(None)
         super().hideEvent(event)

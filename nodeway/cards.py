@@ -103,6 +103,27 @@ def metadata_field(parent, result):
     return field
 
 
+def input_option(app, node, key, parent=None):
+    title, tooltip = {
+        "required": ("Required", "Block Run if this input is empty. Checked before API calls."),
+        "sessionOnly": (
+            "Session only",
+            "Keep this text in memory. Exclude it and cached Text Displays from saved workflow, preset, export and recovery files. This does not prevent API transmission.",
+        ),
+    }[key]
+    check = QCheckBox(title, parent)
+    check.setChecked(node.get(key, False))
+    check.setToolTip(tooltip)
+    check.toggled.connect(lambda on: app.patch(node["id"], {key: on}, False))
+    return check
+
+
+def input_hint(node):
+    if node.get("sessionOnly"):
+        return "Enter this session’s task… (not saved)"
+    return "Enter required text…" if node.get("required") else "Enter text…"
+
+
 class Card(QFrame):
     def __init__(self, app, node):
         super().__init__()
@@ -183,12 +204,14 @@ class Card(QFrame):
         elif self.kind == "history":
             self.port(False, "post", 70, "Post (optional)")
             self.port(True, "history", 70, "History")
-            self.caption("Active chat, including selected replies", 106)
+            limit = node.get("historyLimit")
+            caption = (f"Latest {limit} user turns" if limit else "All turns") + " · Active chat"
+            self.caption(caption, 106)
             self.action(
                 16,
                 150,
                 self.w - 32,
-                "Post-history message",
+                "History settings",
                 lambda: app.post_options(self.key),
                 "tune",
             )
@@ -238,7 +261,7 @@ class Card(QFrame):
         edit.setStyleSheet("text-align:" + ("left;" if source else "right;"))
         field = QPlainTextEdit(self)
         field.setPlainText(self.n.get("text", ""))
-        field.setPlaceholderText("Enter text…" if source else "Run to display text…")
+        field.setPlaceholderText(input_hint(self.n) if source else "Run to display text…")
         field.setReadOnly(not source)
         field.setGeometry(14, 90, self.w - 28, 106 if source else 196)
         if source:
@@ -252,7 +275,17 @@ class Card(QFrame):
                 self.app.input_text(self.key, value)
 
             field.textChanged.connect(change)
-            return 243
+            required = input_option(self.app, self.n, "required", self)
+            required.setGeometry(16, 231, 119, 26)
+            session = input_option(self.app, self.n, "sessionOnly", self)
+            session.setGeometry(148, 231, 142, 26)
+            for option in (session, required):
+                option.toggled.connect(
+                    lambda: field.setPlaceholderText(
+                        input_hint(node_by_id(self.app.doc, self.key))
+                    )
+                )
+            return 267
         self.caption(str(len(field.toPlainText().split())) + " words", 315)
         self.action(
             self.w - 101, 315, 86, "Copy", lambda: self.app.copy(field.toPlainText()), "copy"
@@ -320,10 +353,17 @@ class Card(QFrame):
         toggle.setChecked(self.n.get("firstLevel", False))
         toggle.setGeometry(17, 91, self.w - 34, 26)
         toggle.toggled.connect(lambda on: self.app.patch(self.key, {"firstLevel": on}, False))
-        self.action(
-            16, 145, self.w - 32, "Set output tags", lambda: self.app.edit_tags(self.key), "edit"
+        check = QCheckBox("Validate image prompts", self)
+        check.setChecked(self.n.get("promptCheck", False))
+        check.setToolTip(
+            "Require one distinct, nonempty positive prompt per preset tag before starting any image job. Ignore other outputs."
         )
-        y = 186
+        check.setGeometry(17, 119, self.w - 34, 26)
+        check.toggled.connect(lambda on: self.app.patch(self.key, {"promptCheck": on}, False))
+        self.action(
+            16, 171, self.w - 32, "Set output tags", lambda: self.app.edit_tags(self.key), "edit"
+        )
+        y = 212
         for name in self.n["tags"]:
             self.port(True, name, y, name)
             y += 33
@@ -646,7 +686,8 @@ class Card(QFrame):
         field.setGeometry(16, 402, self.w - 32, 70)
         field.setPlainText(self.n.get("text", ""))
         field.textChanged.connect(lambda: self.app.input_text(self.key, field.toPlainText()))
-        return 488
+        input_option(self.app, self.n, "required", self).setGeometry(16, 477, 142, 26)
+        return 513
 
 
 class Lite(QScrollArea):
@@ -670,7 +711,9 @@ class Lite(QScrollArea):
         marked = [n for n in self.app.doc["nodes"] if n["lite"]]
         if not marked:
             layout.addWidget(
-                label("Use a node’s menu in Editor to make it available in Lite Mode.", name="hint")
+                label(
+                    "Use a node’s menu in Editor to make it available in Lite Mode.", name="hint"
+                )
             )
         for node in marked:
             key, kind = node["id"], node["kind"]
@@ -686,7 +729,7 @@ class Lite(QScrollArea):
             title.setToolTip(node["label"])
             bar.addWidget(title)
             bar.addStretch()
-            if node["label"] != TITLES[kind]:
+            if node["label"] != TITLES[kind] and self.width() >= 730:
                 bar.addWidget(label(TITLES[kind], name="hint"))
             wrap.addLayout(bar)
             if kind == "size":
@@ -767,7 +810,9 @@ class Lite(QScrollArea):
                         button("Copy", "copy", lambda f=field: self.app.copy(f.toPlainText()))
                     )
             elif kind in IMAGE_KINDS:
-                pic = label("Run to generate an image" if kind in HORDE_MODELS else "Image preview")
+                pic = label(
+                    "Run to generate an image" if kind in HORDE_MODELS else "Image preview"
+                )
                 pic.setFixedHeight(200)
                 value = node.get("image") if kind == "image" else self.app.image_value(key)
                 dims = thumbnail(pic, value, 420, 196)
@@ -830,12 +875,24 @@ class Lite(QScrollArea):
                     )
                 field.setPlainText(value)
                 field.setReadOnly(kind != "text")
-                field.setPlaceholderText("Enter text…" if kind == "text" else "Run to see output…")
+                field.setPlaceholderText(
+                    input_hint(node) if kind == "text" else "Run to see output…"
+                )
                 field.setMinimumHeight(104 if kind == "text" else 146)
                 field.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
                 wrap.addWidget(field)
                 if kind == "text":
-                    bar.addWidget(dynamic_toggle(self.app, node))
+                    controls = QHBoxLayout()
+                    controls.addWidget(dynamic_toggle(self.app, node))
+                    toggle = input_option(self.app, node, "sessionOnly")
+                    controls.addWidget(toggle)
+                    toggle.toggled.connect(
+                        lambda _, k=key, f=field: f.setPlaceholderText(
+                            input_hint(node_by_id(self.app.doc, k))
+                        )
+                    )
+                    controls.addStretch()
+                    wrap.addLayout(controls)
                     field.textChanged.connect(
                         lambda k=key, f=field: self.app.input_text(k, f.toPlainText())
                     )

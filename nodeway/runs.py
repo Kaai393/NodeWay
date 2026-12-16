@@ -11,7 +11,7 @@ from threading import Event
 
 from PyQt6.QtCore import QObject, QThread, pyqtSignal
 
-from .conversation import history
+from .conversation import history, send_branch
 from .engine import execute
 from .model import HORDE_MODELS, WorkflowError
 from .storage import read_json, save_json
@@ -71,6 +71,10 @@ class Run:
     writes_chat: bool = False
     worker: Worker | None = None
     started: float = 0.0
+    total: int = 0
+    step: int = 0
+    stage: str = ""
+    images: int = 0
 
     @property
     def terminal(self):
@@ -89,6 +93,10 @@ class Run:
 
     def inspect(self):
         lines = [f"{self.mode} / {self.date} / {self.duration:.2f} s", self.note]
+        if self.total:
+            lines.append(f"Node {self.step} / {self.total}   ·   {self.stage or 'Not started'}")
+        if self.images:
+            lines.append(f"Generated: {self.images}   ·   Open Gallery to review")
         if self.snapshot and self.values:
             for node in self.snapshot["nodes"]:
                 values = self.values.get(node["id"])
@@ -109,6 +117,8 @@ class Run:
 
 class Worker(QThread):
     progress = pyqtSignal(str)
+    advancing = pyqtSignal(str)
+    produced = pyqtSignal(str, str)
 
     def __init__(self, job, owner):
         super().__init__(owner)
@@ -125,13 +135,13 @@ class Worker(QThread):
             self.result = execute(
                 job.snapshot,
                 job.credentials,
-                lambda n: self.progress.emit("Running " + n["label"] + "..."),
+                lambda node: self.advancing.emit(node["label"]),
                 root=self.root,
                 history=history(job.turns, job.retry),
                 chat_only=job.mode == "Chat",
                 cancel=self.stop,
                 progress=self.progress.emit,
-                generated=lambda node, image: self.rendered.append((node["label"], image)),
+                generated=lambda node, image: self.produced.emit(node["label"], image),
             )
         except WorkflowError as exc:
             self.error = str(exc)
@@ -146,6 +156,7 @@ class RunQueue(QObject):
     changed = pyqtSignal()
     progress = pyqtSignal(str)
     settled = pyqtSignal(object, object)
+    picture = pyqtSignal(int, int, str, str)
 
     def __init__(self, owner):
         super().__init__(owner)
@@ -215,6 +226,7 @@ class RunQueue(QObject):
             retry=retry,
             thread_id=thread_id,
             writes_chat=writes,
+            total=len(send_branch(doc) if chat_only else doc["nodes"]),
         )
         self.active.append(job)
         self._pump()
@@ -231,12 +243,32 @@ class RunQueue(QObject):
             job.state, job.note = "Running", "Starting..."
             job.worker = Worker(job, self)
             job.worker.progress.connect(self._progress)
+            job.worker.advancing.connect(self._advancing)
+            job.worker.produced.connect(self._produced)
             job.worker.finished.connect(self._finished)
             job.worker.finished.connect(job.worker.deleteLater)
             job.worker.start()
             log.info("Task %d started (%s)", job.number, job.mode)
             running += 1
         self.changed.emit()
+
+    def _advancing(self, title):
+        worker = self.sender()
+        job = worker.job
+        if job.state == "Running":
+            job.step += 1
+            job.stage = title
+            job.note = f"Running {title}…"
+            self.progress.emit(f"#{job.number}  {job.step}/{job.total}  ·  {job.note}")
+
+    def _produced(self, title, value):
+        # Queued signals deliver on the GUI thread before the corresponding finish.
+        # The image is available even if a later node fails or is cancelled.
+        worker = self.sender()
+        job = worker.job
+        worker.rendered.append((title, value))
+        job.images += 1
+        self.picture.emit(job.number, job.images, title, value)
 
     def _progress(self, text):
         worker = self.sender()
@@ -281,6 +313,15 @@ class RunQueue(QObject):
                 record.snapshot = record.output = None
                 record.values = {}
         self._save()
+        self._pump()
+
+    def promote(self, job):
+        """Move one waiting run to the next free slot. Never restart active work."""
+        if job not in self.active or job.state != "Queued":
+            return
+        self.active.remove(job)
+        head = next((i for i, j in enumerate(self.active) if not j.worker), len(self.active))
+        self.active.insert(head, job)
         self._pump()
 
     def pause(self):

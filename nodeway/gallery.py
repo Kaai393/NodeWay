@@ -27,6 +27,7 @@ class Picture:
     stamp: float
     value: str = ""
     path: Path | None = None
+    task: int | None = None
 
     def load(self):
         if self.value:
@@ -49,38 +50,62 @@ class Gallery(QObject):
         self.root = owner.store.root
         self.temporary = []
         self.labels = {}
+        self.origins = {}
 
-    def record(self, rendered, values):
-        files = {
-            v["image"]: v["filename"] for v in values.values() if "filename" in v and v.get("image")
-        }
-        for title, value in rendered:
-            if value in files:
-                self.labels[files[value]] = title
-            else:
-                self.temporary.insert(0, Picture(uid(), title, time.time(), value))
+    def _insert(self, picture):
+        self.temporary.insert(0, picture)
         while (
             len(self.temporary) > TEMP_COUNT
             or sum(len(p.value) for p in self.temporary) > TEMP_BYTES
         ):
             self.temporary.pop()
-        if files or rendered:
+
+    def arrive(self, task, index, title, value):
+        # Each completion has an identity, even for identical pixel data.
+        self._insert(Picture(f"live-{task}-{index}", title, time.time(), value, task=task))
+        self.changed.emit()
+
+    def record(self, rendered, values, task=None):
+        """Reconcile live results with committed Save Image files, never revive forgotten ones."""
+        files = {}
+        for output in values.values():
+            if output.get("filename", "").startswith("NodeWay-") and output.get("image"):
+                files.setdefault(output["image"], []).append(output["filename"])
+        for index, (title, value) in enumerate(rendered, 1):
+            if files.get(value):
+                name = files[value].pop(0)
+                self.labels[name] = title
+                if task is not None:
+                    self.origins[name] = task
+                    key = f"live-{task}-{index}"
+                    self.temporary[:] = [p for p in self.temporary if p.key != key]
+            elif task is None:
+                self._insert(Picture(uid(), title, time.time(), value))
+        if files or (rendered and task is None):
             self.changed.emit()
 
     def saved(self, value, filename, key=None):
         match = next(
             (p for p in self.temporary if p.value == value and (key is None or p.key == key)), None
         )
-        if match:
-            self.temporary.remove(match)
-            self.labels[filename] = match.title
+        self.saved_batch({match.key: filename} if match else {})
+
+    def saved_batch(self, files):
+        for pic in self.temporary:
+            if pic.key in files:
+                name = files[pic.key]
+                self.labels[name] = pic.title
+                if pic.task is not None:
+                    self.origins[name] = pic.task
+        self.temporary[:] = [p for p in self.temporary if p.key not in files]
         self.changed.emit()
 
     def discard(self, key=None):
         if key is None:
             self.temporary.clear()
         else:
-            self.temporary[:] = [p for p in self.temporary if p.key != key]
+            keys = {key} if isinstance(key, str) else set(key)
+            self.temporary[:] = [p for p in self.temporary if p.key not in keys]
         self.changed.emit()
 
     def entries(self, mode=0):
@@ -98,12 +123,14 @@ class Gallery(QObject):
                             self.labels.get(path.name, "Saved PNG"),
                             path.stat().st_mtime,
                             path=path,
+                            task=self.origins.get(path.name),
                         )
                     )
                 except OSError:
                     log.warning("Gallery skipped an unavailable file")
             latest = sorted(saved, key=lambda item: -item.stamp)[:SAVED_COUNT]
             self.labels = {item.key: item.title for item in latest if item.key in self.labels}
+            self.origins = {p.key: p.task for p in latest if p.task is not None}
             items.extend(latest)
         return sorted(items, key=lambda item: -item.stamp)
 

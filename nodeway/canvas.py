@@ -221,7 +221,9 @@ class Canvas(QGraphicsView):
             if not rect.intersects(box):
                 continue
             active = bool(self.marked.intersection(keys))
-            painter.setPen(QPen(QColor(ACCENT if active else "#717171"), 1.5, Qt.PenStyle.DashLine))
+            painter.setPen(
+                QPen(QColor(ACCENT if active else "#717171"), 1.5, Qt.PenStyle.DashLine)
+            )
             painter.setBrush(QColor(255, 255, 255, 12))
             painter.drawRoundedRect(box, 13, 13)
             painter.setPen(QColor(ACCENT if active else "#ccc"))
@@ -280,6 +282,7 @@ class Canvas(QGraphicsView):
         for y, line in [
             (36, "Double-click here to add a Text Input."),
             (59, "Right-click for Nodes or use the Node Palette."),
+            (82, "Open Examples in the Workflow Library to start from a template."),
         ]:
             painter.drawText(QRectF(-280, y, 560, 24), Qt.AlignmentFlag.AlignCenter, line)
         painter.restore()

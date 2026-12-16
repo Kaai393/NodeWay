@@ -35,6 +35,10 @@ COLORS = {
     "write_st_card": "#ef91d7",
 }
 PATHS = {
+    "compare": "M3 4H10V20H3ZM14 4H21V20H14ZM6 8L7 9M17 15L18 16",
+    "sort": "M5 3V21M2 18L5 21L8 18M10 5H22M10 12H19M10 19H15",
+    "sort_asc": "M5 3V21M2 6L5 3L8 6M10 5H15M10 12H19M10 19H22",
+    "quote": "M4 6H10V12L6 18H4L6 12H4ZM14 6H20V12L16 18H14L16 12H14Z",
     "chat_input": "M4 4H20V16H11L5 21V16H4ZM8 8H16M12 8V13",
     "group": "M3 8V3H8M16 3H21V8M21 16V21H16M8 21H3V16M7 7H12V12H7ZM12 12H17V17H12Z",
     "ungroup": "M3 3H11V11H3ZM13 13H21V21H13ZM17 4V9M15 7L17 9L19 7M7 20V15M5 17L7 15L9 17",
@@ -139,7 +143,7 @@ def label(text="", parent=None, name=""):
 
 def button(text="", symbol=None, callback=None, tip="", flat=False, color="#dedede", parent=None):
     caption = "  " + text if symbol and text and not text.startswith(" ") else text
-    b = QPushButton(caption, parent)
+    b = QPushButton(caption.replace("&", "&&"), parent)
     if symbol:
         b.setIcon(icon(symbol, color))
         b.setIconSize(QSize(17, 17))

@@ -134,7 +134,9 @@ def make_node(kind: str, x: int, y: int) -> dict:
     elif kind == "combine":
         node.update(entries=[entry(), entry()], separator="\n\n")
     elif kind in LLM_KINDS:
-        node.update(provider="Custom", model="gpt-4o-mini" if kind == "llm" else "", maxTokens=1024)
+        node.update(
+            provider="Custom", model="gpt-4o-mini" if kind == "llm" else "", maxTokens=1024
+        )
         if kind == "llm":
             node.update(imageCount=1, imagesFirst=False)
     elif kind == "lora":
@@ -313,12 +315,35 @@ def clean_tags(raw: str) -> list[str]:
     return tags
 
 
+def check_inputs(nodes):
+    """Catch incomplete example inputs before any API request, even for headless runs."""
+    for node in nodes:
+        if node.get("required") and not node.get(node["kind"], "").strip():
+            fix = "choose or paste an image" if node["kind"] == "image" else "enter text"
+            raise WorkflowError(f"{node['label']}: {fix} before running.")
+
+
+def persistent_workflow(doc: dict) -> dict:
+    """Never change the live graph. Cached displays can contain an earlier wiring's input."""
+    if not any(n.get("sessionOnly") for n in doc["nodes"]):
+        return doc
+    return {
+        **doc,
+        "nodes": [
+            {**n, "text": ""} if n.get("sessionOnly") or n["kind"] == "display" else n
+            for n in doc["nodes"]
+        ],
+    }
+
+
 def validate(doc: dict) -> dict:
     """Reject malformed files, including fields that might contain API keys."""
 
     def check(ok):
         if not ok:
-            raise WorkflowError("Invalid NodeWay workflow. Check the file format and field limits.")
+            raise WorkflowError(
+                "Invalid NodeWay workflow. Check the file format and field limits."
+            )
 
     def string(value, length, required=False):
         check(isinstance(value, str) and len(value) <= length and "\0" not in value)
@@ -374,6 +399,7 @@ def validate(doc: dict) -> dict:
                         "effort",
                         "postRole",
                         "postMessage",
+                        "historyLimit",
                         "completionTokens",
                         "prefill",
                         "imageCount",
@@ -381,6 +407,9 @@ def validate(doc: dict) -> dict:
                         *TEXT_FIELDS,
                         *LORA_DEFAULTS,
                         "dynamicPrompts",
+                        "sessionOnly",
+                        "required",
+                        "promptCheck",
                         "stFields",
                         "stVersion",
                         "extraPorts",
@@ -403,6 +432,13 @@ def validate(doc: dict) -> dict:
                 string(group["name"], 48, True)
                 check(groups.setdefault(group["id"], group["name"]) == group["name"])
             check(type(n["lite"]) is bool)
+            for switch, kinds in (
+                ("sessionOnly", ("text",)),
+                ("required", ("text", "image")),
+                ("promptCheck", ("xml",)),
+            ):
+                if switch in n:
+                    check(n["kind"] in kinds and type(n[switch]) is bool)
             for key in ("collapsed", "firstLevel", "jsonMode", "dynamicPrompts", "resize"):
                 check(type(n.get(key, False)) is bool)
             if n["kind"] in ST_KINDS:
@@ -452,6 +488,10 @@ def validate(doc: dict) -> dict:
             if n["kind"] == "history":
                 check(n.get("postRole", "user") in ("user", "system"))
                 string(n.get("postMessage", ""), 2_000_000)
+                limit = n.get("historyLimit", 0)
+                check(type(limit) is int and 0 <= limit <= 5000)
+            else:
+                check("historyLimit" not in n)
             if n["kind"] == "lora":
                 adapter = {**LORA_DEFAULTS, **n}
                 string(adapter["loraName"], 255)
@@ -478,7 +518,9 @@ def validate(doc: dict) -> dict:
                 check({"sampler", "writeMetadata", "useAnonymous"}.isdisjoint(n))
             if n["kind"] in LLM_KINDS:
                 # Old v1 files keep their model ID, never a provider-specific transport.
-                check(n.get("provider", "Custom") in ("OpenAI", "OpenRouter", "DeepSeek", "Custom"))
+                check(
+                    n.get("provider", "Custom") in ("OpenAI", "OpenRouter", "DeepSeek", "Custom")
+                )
                 n["provider"] = "Custom"
                 string(n["model"], 200)
                 for param in COMMON if n["kind"] == "llm" else TEXT_OPTIONS:

@@ -1,10 +1,12 @@
-# NodeWay 1.6.0
+# NodeWay 1.7.0
 
 A portable, node-based text editor and LLM client for **Python 3.10 and PyQt6**. Compose a document, extract XML, sample a prompt or resize an image offline. Connect an OpenAI-compatible HTTPS endpoint or Stable Horde when you want generation. There are no local model backends.
 
 ![Two text inputs feed Combine and Text Display in Editor](docs/editor.png)
 
-**First launch is empty.** Screenshots show the native interface with illustrative local workflows, images, responses and timings, not a benchmark of model output. No sample workflows or presets are installed. This desktop release continues [NodeWay 1.5.0](https://github.com/LeiLeiMio393/NodeWay/tree/2c59ad91015ced5ee65ca3b523dab18a7603c0e9) and reads version 1 workflow JSON and older chat files. See [changes](CHANGELOG.md). Back up your previous folder before upgrading: 1.5 and older cannot read workflows that use named node groups or Chat Input. The version 1 file layout and 1.5 conversation format have not changed.
+**Open Workflow Library → Examples** for four editable starters, or double-click the empty canvas to begin from scratch. Your own Workflows and Presets folders start empty. Screenshots show the native interface with illustrative local data, artwork, replies and timings; they are not examples of live model output.
+
+This desktop release continues [NodeWay 1.6.0](https://github.com/LeiLeiMio393/NodeWay/tree/c04c8a71c14c22a424049923eb4ce25db25d5e44). It reads earlier version 1 workflows and existing conversation files. Older versions do not understand the new session, validation and history-limit options. Back up your folder before upgrading. See the [changelog](CHANGELOG.md).
 
 ## Install and run
 
@@ -28,9 +30,29 @@ python3.10 -m venv .venv
 
 With an environment that already has the dependencies, run `python nw.py`. A JSON filename can be passed as an argument. On Linux, use a graphical session with the usual Qt libraries, including OpenGL, EGL, D-Bus and xkbcommon. X11 also needs the XCB libraries, including `libxcb-cursor0` on Debian. Use a platform supported by the Qt wheels. When moving machines, recreate `.venv` instead of copying it.
 
-To upgrade, extract to a fresh directory. Back up your old folder. Copy only the portable data directories you want to keep, not old code, `.git` or `.venv`. Do not copy old workflows or presets if you want an empty library. A previous working copy can be restored from `config/session.json` independently of the library.
+To upgrade, extract to a fresh directory. Back up your old folder. Copy only the portable data directories you want to keep, not old code, `.git` or `.venv`. Keep your old custom wildcards, but do not overwrite the included `wildcards/artist.txt` unless you intend to replace the sample list. A previous working copy can be restored from `config/session.json` independently of the library.
 
 **Quick navigation:** Editor, Lite, Chat and Gallery are four tabs in the same window. Use **Ctrl+1** through **Ctrl+4**. **Ctrl+J** toggles Tasks without changing tabs. F1 shows the shortcut guide. All tools work with the same active workflow. No provider account is needed to run local text workflows.
+
+## Included examples
+
+Click a name in **Workflow Library → Examples** to open an unsaved copy, or right-click it and choose **Open in Lite**. The originals in `examples/` are never overwritten. **Ctrl+S** saves a new workflow with its own ID. The first example is entirely offline. The other three need an OpenAI-compatible hosted endpoint, an appropriate model ID in the LLM node, and active Stable Horde workers. Change the model in Lite with **Settings**. Opening a graph never calls a provider.
+
+| Example | What to do | Remote work per run |
+| --- | --- | --- |
+| [Prompt builder](examples/prompt-builder.json) · [diagram](docs/prompt-builder.png) | Define the role and project. Enter the task for this session. Keep any standing rules in the final memo. Run and copy the assembled instruction from Text Display. | None |
+| [Anima variations](examples/anima-variations.json) · [diagram](docs/anima-variations.png) | Replace the short seed. An LLM writes four subject-only XML blocks. The parser checks all four; each Combine prefixes its scene with a separate `@` artist draw. One shared Size Pick controls the four sequential Anima previews. | 1 chat + 4 images |
+| [Image to Krea 2](examples/image-to-krea.json) · [diagram](docs/image-to-krea.png) | Choose one reference and a vision-capable model. The VLM describes it in `<prompt>`, which is extracted, shown and sent to Krea 2. | 1 vision + 1 image |
+| [Style & content](examples/style-and-content.json) · [diagram](docs/style-and-content.png) | Put the **style** reference first and the **content** reference second. A multi-image VLM is asked for the medium, palette and lighting of the first with the subjects, action and composition of the second. The extracted prompt goes to Krea 2. | 1 vision + 1 image |
+
+The image starters use **positive prompts only**. They preview rather than auto-save. Click **Gallery** during a run to see results as they arrive. Use **Save PNG** to keep them. The two Krea examples send the original reference pixels (downscaled when needed) to the VLM, not to Horde; the generated text prompt is sent to Horde. Model output and adherence to instructions can vary. Inspect any failed run in Tasks. A provider call may have incurred charges even when a later step fails; nothing is automatically retried.
+
+### Input and prompt options
+
+- **Required** on Text Input or Image Input blocks execution if the field is empty. Chat sends check only nodes on their own return path.
+- **Session only** on Text Input keeps its contents in the open working copy, not in workflow, preset, recovery or export JSON. When this is enabled on any input, cached Text Display values are also omitted. Closing or reopening the graph clears that field. This is not an API privacy filter: connected models, returned conversations, deliberately saved PNG metadata, the clipboard and in-memory undo/task copies can still contain that text.
+- **Validate image prompts** on XML Parser requires one nonempty positive value per preset tag, rejects duplicates and the Horde `###` separator, and ignores unrequested outputs. This avoids starting four image jobs with incomplete or repeated subjects. Unchecked parsers retain normal tag discovery and allow repeated or missing tags.
+- **Artist wildcard:** `wildcards/artist.txt` contains the first 100 artist-category tags in a [Danbooru count-ranked metadata snapshot](https://danbooru.donmai.us/tags.json?search%5Bcategory%5D=1&search%5Border%5D=count&limit=100&only=name,post_count) retrieved 2026-12-16. Rankings change. Lowercase tag names use spaces in place of underscores for Anima; the Combine row supplies `@` and the comma. The file contains names only. To customize without editing a tracked file, put one name per line in `wildcards/favorites.txt` and change the dynamic inputs to `__favorites__`. Draws are independent, so an artist may repeat.
 
 ## First workflow
 
@@ -62,7 +84,7 @@ Use **Ctrl+N** for a new workflow, **Ctrl+O** for JSON import, **Ctrl+D** to dup
 
 ## Workflow Library and navigation
 
-The library shows two independent trees: **Workflows** and **Presets**. Existing top-level JSON files are still recognized. Nothing is migrated or moved on launch.
+The library has two editable trees, **Workflows** and **Presets**, and a read-only **Examples** section. Search includes all three. Existing top-level JSON files are still recognized. Nothing is migrated or moved on launch.
 
 - Select a folder and click the folder-plus button or press **Ctrl+Shift+N**. Enter a single folder name, not a path. Create subfolders up to 12 levels deep. Right-click a folder to rename it or remove it when empty. The two library roots cannot be removed.
 - Click **+** or press **Ctrl+N** for a new workflow. If you have subfolders, choose the destination in the dialog. **Save as** and **Save as preset** offer the same choice. **Ctrl+S** keeps existing files in their original folder. A first save goes into the selected workflow folder, or the root if none is selected.
@@ -109,6 +131,10 @@ The 17 text sockets are Name, Description, Personality, Scenario, First message,
 - Old **Image Generation** placeholders open as **Image Input**. The local preview, ID, custom label and outgoing image wires survive. The unused incoming prompt wire is discarded, but its source is kept. This never creates an API request. Save a copy to keep the converted graph.
 - **Size Pick** offers landscape and portrait choices near 1 MP, including [Krea 2 Turbo’s 1K anchors](https://www.krea.ai/docs/user-guide/features/krea-2-turbo) and Anima shapes. Swap width and height with the arrows. Wire the numeric outputs to any image request. A wire overrides just its corresponding manual setting. Ports carry native values; the request shows the nearest legal multiple of 64 for Stable Horde, rounding half steps down. For example, 1376 × 768 requests 1344 × 768.
 
+Click the size field in Editor or Lite to browse all 35 shapes. Filter by model and orientation, use the arrow keys to move, then choose **Use size** or double-click. The diagrams use real proportions. The footer compares the native output and the rounded request before any changes are made.
+
+![Visual 1 MP size picker](docs/sizes.png)
+
 ### Recent images and full-resolution copy
 
 ![Recent images in the Gallery](docs/gallery.png)
@@ -132,7 +158,9 @@ The 17 text sockets are Name, Description, Personality, Scenario, First message,
 
 The **Tasks** button or **Ctrl+J** toggles the right panel, hidden on launch. It stays with you across all four tabs. On small screens the library steps aside and returns when you close Tasks. Choose **All tasks**, **Active**, **History** or **Failed**. Double-click an entry to inspect it in the panel, or select it and press **Details**. **Back** returns to the queue. Closing the panel never cancels jobs. Clearing finished history releases its snapshots but does not delete saved files.
 
-Up to two independent workflow runs can execute concurrently. Further runs wait in submission order (12 total outstanding). Nodes within each run still execute once in dependency order. Every task uses its own workflow snapshot, active chat and API settings. Keep editing, switch workflows, inspect progress, pause dispatch, cancel a specific task, or clear finished history. Pausing does not interrupt running tasks. In-flight network calls may need to finish before cancellation takes effect, and the provider may still charge for work already submitted. No task is automatically retried.
+Search by workflow name, mode, status, date or exact `#number`. The selected task shows its current node, image count and any worker queue estimate. The bar measures completed nodes, not elapsed time. The up arrow moves a waiting task to the front without interrupting running work. The Gallery button filters to the selected task’s generated images.
+
+Up to two independent workflow runs can execute concurrently. Further runs wait in submission order unless promoted (12 total outstanding). Nodes within each run still execute once in dependency order. Every task uses its own workflow snapshot, active chat and API settings. Keep editing, switch workflows, inspect progress, pause dispatch, cancel a specific task, or clear finished history. Pausing does not interrupt running tasks. In-flight network calls may need to finish before cancellation takes effect, and the provider may still charge for work already submitted. No task is automatically retried.
 
 Results merge only into a compatible working copy. A late task cannot revert newer edits or a more recent result. **Details** inspects an individual run. **Load copy** opens a new unsaved workflow with the captured results. **Run again** opens a fresh copy and runs with current credentials, including the usual consent check. For conversations use **Retry** in Chat instead. Recent snapshots are held in memory (up to 10 with a 64 MiB target; the newest is retained). The last 100 status summaries, including workflow names and timing but not inputs, outputs, errors or API keys, are stored in `config/tasks.json`. Older sessions have summaries only.
 
@@ -200,9 +228,17 @@ Use **+** next to the conversation name to start another thread in the same work
 
 The **T** button edits the actual System input. If it is empty it can create a wired Text Input; if a processing node supplies it, edit that node instead. Attach files using the paperclip or paste an image into the composer. Each creates an Image Input in Editor and connects the next free socket. These are **workflow inputs shared by all threads**, not private per-turn attachments. They remain connected on subsequent requests until disconnected via the paperclip or Editor. Disconnecting leaves the source node intact. With multiple LLMs, choose the active request from the model button. Chat never sends through a separate hidden model.
 
+### Check context and try another draft
+
+Use **Context** next to **Reply path** to inspect the active branch, selected conversation versions, unsent draft, input connections and attached image names. It previews source data, not guessed model output. There is no extra inference request. Select **History settings** to limit a Chat History node to the most recent user turns, including the new message. Zero means all turns. Assistant replies stay with their user turn. Post-history instructions still come after that selection. The transcript itself is never trimmed. This setting lives on the actual node in Editor and affects Editor and Lite runs too. Plain Chat Input always uses only the latest user text.
+
+![Conversation sources with unsent draft](docs/context.png)
+
+The attachment strip mirrors real image wires. Click a thumbnail to find its source or **×** to disconnect it for all threads. The message menu offers **Quote in draft**, **Edit as a new version** (keep the original), and **Revise in new conversation** on a user turn. Revise forks the preceding history into a new thread, puts the selected text in the composer and waits for you to choose Send. Normal Edit still updates the selected version in place.
+
 ## Portable data and privacy
 
-NodeWay keeps its application data relative to `nw.py`, regardless of your current directory. At startup it creates `workflows/`, `presets/`, `images/`, `exports/`, `wildcards/`, `chats/`, `logs/` and `config/`. These are ignored by Git. The working copy is recovered separately from library saves. JSON writes are atomic. Check **Logs** or the rotating `logs/nodeway.log` for errors. Logs record API status, not provider bodies or authorization headers.
+NodeWay keeps its application data relative to `nw.py`, regardless of your current directory. At startup it creates `workflows/`, `presets/`, `images/`, `exports/`, `wildcards/`, `chats/`, `logs/` and `config/`. These are ignored by Git except the shipped `wildcards/artist.txt`. The working copy is recovered separately from library saves. JSON writes are atomic. Check **Logs** or the rotating `logs/nodeway.log` for errors. Logs record API status, not provider bodies or authorization headers.
 
 The LLM key is session-only. **The API URL and any entered Stable Horde key are stored as plain text in `config/settings.json`.** To avoid saving keys, leave the fields blank and set `NODEWAY_API_URL`, `NODEWAY_API_KEY` or `STABLE_HORDE_API_KEY` in the environment. Do not share your private data folders. HTTPS verifies certificates and does not follow redirects. Endpoints and API keys cannot be configured by workflow files.
 
@@ -210,7 +246,7 @@ Review imported graphs before running. API requests may cost money and send conn
 
 ## Publish with GitHub Desktop
 
-1. Sign in to GitHub Desktop. Fully extract **NodeWay.zip** outside another Git repository, preserving hidden files. Select the nested **NodeWay** directory that contains `nw.py`, `nodeway/`, `docs/`, `tests/`, `README.md`, `requirements.txt`, `LICENSE`, `.gitignore`, `.gitattributes` and the hidden `.git/` directory. Do not select the ZIP or its parent folder.
+1. Sign in to GitHub Desktop. Fully extract **NodeWay.zip** outside another Git repository, preserving hidden files. Select the nested **NodeWay** directory that contains `nw.py`, `nodeway/`, `docs/`, `examples/`, `wildcards/artist.txt`, `tests/`, `README.md`, `requirements.txt`, `LICENSE`, `.gitignore`, `.gitattributes` and the hidden `.git/` directory. Do not select the ZIP or its parent folder.
 2. For a new repository, use **File → Add Local Repository** in GitHub Desktop. Choose that directory, then **Publish repository**. The archive has one local commit on `main`, no remote and no hooks. A clean Changes tab is expected. Nothing has been published automatically.
 3. For an **already-created empty remote** with no README, license or initial commit, keep the extracted repository intact. From that directory use `git remote add origin https://github.com/OWNER/REPOSITORY.git` with your own names. Then use **Publish branch** in Desktop, or `git push -u origin main`. Do not force-push over existing files. Git uses `.git/` locally to push the tracked source, not the `.git/` folder itself.
 
@@ -218,7 +254,7 @@ GitHub’s own source snapshots do not include `.git/`. If an extractor skipped 
 
 ## Tests
 
-With the dependencies installed, run `python nw.py --check` for an offscreen first-launch smoke test. It creates and removes a temporary folder beside `nw.py` without touching your library. Run `python -m unittest discover -s tests -v` for the offline suite. HTTP calls are mocked; no API keys or credits are required. Tests cover both legacy storage and current workflows, including radial navigation, grouped drag and undo, task cancellation, full-resolution clipboard copies, individual temporary image removal, threaded chat, reply-path repair and retries.
+With the dependencies installed, run `python nw.py --check` for an offscreen first-launch smoke test. It creates and removes a temporary folder beside `nw.py` without touching your library. Run `python -m unittest discover -s tests -v` for the offline suite. HTTP calls are mocked; no API keys or credits are required. Tests cover both legacy storage and current workflows, including radial navigation, grouped drag and undo, task cancellation, full-resolution clipboard copies, individual temporary image removal, threaded chat, reply-path repair and retries. The additional cases load the actual four example files and test session-only storage, required inputs, invalid XML batches, image order, history windows, the picker, queued priorities, live partial results and batch PNG saving. 115 tests pass on CPython 3.10.0 with the pinned packages. No paid completions or image requests are needed for the suite.
 
 ## License
 

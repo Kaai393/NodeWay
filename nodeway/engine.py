@@ -9,7 +9,7 @@ import re
 from xml.dom import minidom
 from xml.parsers.expat import ExpatError
 
-from .conversation import latest_input, send_branch
+from .conversation import history_window, latest_input, send_branch
 from .horde import generate_image
 from .images import decode, input_value, save_images
 from .metadata import read_metadata, strip_metadata
@@ -21,6 +21,7 @@ from .model import (
     LORA_DEFAULTS,
     VISION_PORTS,
     WorkflowError,
+    check_inputs,
     clean_tags,
     order,
     validate,
@@ -35,7 +36,9 @@ log = logging.getLogger(__name__)
 LIMIT = 2_000_000
 
 
-def parse_xml(text: str, tags: list[str], first_level: bool) -> dict[str, str]:
+def parse_xml(
+    text: str, tags: list[str], first_level: bool, *, check_prompts=False
+) -> dict[str, str]:
     """Parse a fragment, including multiple roots. Never accept a DTD or entity declaration."""
     if re.search(r"<!\s*(?:DOCTYPE|ENTITY)\b", text, flags=re.IGNORECASE):
         raise WorkflowError("XML document types and custom entities are disabled.")
@@ -73,6 +76,25 @@ def parse_xml(text: str, tags: list[str], first_level: bool) -> dict[str, str]:
             raise WorkflowError("Too many XML outputs. Try first-level tags only.")
     document.unlink()
     clean_tags(",".join(found))
+    if check_prompts:
+        # Validate the complete batch before even the first image can be submitted.
+        if not tags:
+            raise WorkflowError("Set XML tags before enabling image prompt checks.")
+        checked = {}
+        unique = set()
+        for tag in tags:
+            values = found[tag]
+            if len(values) != 1 or not values[0].strip():
+                raise WorkflowError(f"Expected one nonempty <{tag}> prompt. Review the XML reply.")
+            value = values[0].strip()
+            key = " ".join(value.casefold().split())
+            if key in unique:
+                raise WorkflowError(f"The <{tag}> prompt repeats an earlier scene.")
+            if "###" in value:
+                raise WorkflowError(f"Remove the negative prompt separator from <{tag}>.")
+            checked[tag] = value
+            unique.add(key)
+        return checked
     return {key: "\n".join(items) for key, items in found.items()}
 
 
@@ -185,8 +207,10 @@ def execute(
     needed = {n["id"] for n in send_branch(graph)} if chat_only else None
     if sum(n["kind"] == "return" for n in graph["nodes"]) > 1:
         raise WorkflowError("Use only one Return Chat Response node per workflow.")
+    check_inputs(n for n in graph["nodes"] if needed is None or n["id"] in needed)
     results = {}
     pending_images = {}
+    posted = set()
     links = {}
     for link in graph["links"]:
         links.setdefault(link["to"], []).append(link)
@@ -202,7 +226,15 @@ def execute(
         try:
             if kind == "text":
                 template = node.get("text", "")
-                out = {"text": expand(template, root) if node.get("dynamicPrompts") else template}
+                value = expand(template, root) if node.get("dynamicPrompts") else template
+                if node.get("required") and (
+                    not value.strip()
+                    or (node.get("dynamicPrompts") and re.search(r"__[^\n]+?__", value))
+                ):
+                    raise WorkflowError(
+                        "Required text is empty or a wildcard is missing. Check wildcards/."
+                    )
+                out = {"text": value}
             elif kind == "size":
                 out = {"width": node["width"], "height": node["height"]}
             elif kind == "lora":
@@ -246,21 +278,30 @@ def execute(
                         pieces.append(part)
                 out = {"text": node.get("separator", "\n\n").join(pieces)}
             elif kind == "xml":
-                out = parse_xml(args.get("text", ""), node["tags"], node.get("firstLevel", False))
+                out = parse_xml(
+                    args.get("text", ""),
+                    node["tags"],
+                    node.get("firstLevel", False),
+                    check_prompts=node.get("promptCheck", False),
+                )
                 node["tags"] = list(out)
             elif kind in LLM_KINDS:
                 for port in VISION_PORTS:
                     if args.get(port):
                         args[port] = vision_pixels(args[port])
-                        if len(args.get("history", ())) > len(history or ()):
+                        if any(
+                            link["input"] == "history" and link["from"] in posted
+                            for link in links.get(key, [])
+                        ):
                             args["_hasPost"] = True
                 out = request(node, args, credentials or {})
             elif kind == "chat_input":
                 out = {"text": latest_input(history)}
             elif kind == "history":
-                messages = list(history or [])
+                messages = history_window(history or [], node)
                 post = args.get("post", node.get("postMessage", ""))
                 if post.strip():
+                    posted.add(key)
                     messages.append({"role": node.get("postRole", "user"), "content": post})
                 out = {"history": messages}
             elif kind == "return":

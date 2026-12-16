@@ -554,10 +554,15 @@ def generation_settings(owner, node):
 def post_settings(owner, node):
     form = Form(
         owner,
-        "Post-history message",
-        "Appended after the active messages, before any User input. "
-        "A connected Post input overrides this text. This message is never saved as a chat turn.",
+        "Chat History",
+        "A turn begins with a user message. The limit includes the current turn and never deletes saved messages. Post is appended after history; a wire overrides the local text.",
     )
+    limit = QSpinBox()
+    limit.setRange(0, 5000)
+    limit.setSpecialValueText("All turns")
+    limit.setValue(node.get("historyLimit", 0))
+    limit.setAccessibleName("Recent user turns")
+    form.fields.addRow("Recent turns", limit)
     role = QComboBox()
     role.addItems(["user", "system"])
     role.setCurrentText(node.get("postRole", "user"))
@@ -566,7 +571,11 @@ def post_settings(owner, node):
     field.setPlaceholderText("Optional instruction or follow-up")
     form.fields.addRow("Message", field)
     if form.exec():
-        return {"postRole": role.currentText(), "postMessage": field.toPlainText()}
+        return {
+            "postRole": role.currentText(),
+            "postMessage": field.toPlainText(),
+            "historyLimit": limit.value() or None,
+        }
 
 
 def edit_message(owner, value):
@@ -623,7 +632,9 @@ def image_data(owner, clipboard=False, node=None):
                         except WorkflowError:
                             log.warning("Unreadable clipboard MIME; trying native bitmap")
             if not mime.hasImage() and mime.hasUrls():
-                filename = next((url.toLocalFile() for url in mime.urls() if url.isLocalFile()), "")
+                filename = next(
+                    (url.toLocalFile() for url in mime.urls() if url.isLocalFile()), ""
+                )
         if not filename:
             image = cb.image()
     else:

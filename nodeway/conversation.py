@@ -33,6 +33,19 @@ def history(turns, retry=None):
     return [{"role": m["role"], "content": m["variants"][m["index"]]} for m in turns[:retry]]
 
 
+def history_window(messages, node):
+    """A turn starts with a user message. Never split it from its replies."""
+    limit = node.get("historyLimit", 0)
+    if limit:
+        remaining = limit
+        for i in range(len(messages) - 1, -1, -1):
+            if messages[i]["role"] == "user":
+                remaining -= 1
+                if not remaining:
+                    return messages[i:]
+    return list(messages)
+
+
 def with_response(turns, text, retry=None):
     if not text.strip():
         raise WorkflowError("The chat response is empty.")

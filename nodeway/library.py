@@ -9,13 +9,15 @@ from PyQt6.QtGui import QColor, QDrag
 from PyQt6.QtWidgets import QComboBox, QMenu, QMessageBox, QTreeWidget, QTreeWidgetItem
 
 from . import dialogs
+from .examples import EXAMPLES
 from .model import WorkflowError, uid
 from .storage import LIBRARIES
-from .visuals import ACCENT, icon
+from .visuals import ACCENT, COLORS, icon
 
 log = logging.getLogger(__name__)
 ID_ROLE = Qt.ItemDataRole.UserRole
 FOLDER_ROLE = ID_ROLE.value + 1
+EXAMPLE_ROLE = ID_ROLE.value + 2
 DRAG_TYPE = "application/x-nodeway-library-entry"
 
 
@@ -55,7 +57,7 @@ class LibraryTree(QTreeWidget):
         self.itemClicked.connect(owner.select_library)
         self.itemExpanded.connect(lambda item: self.expanded_change(item, True))
         self.itemCollapsed.connect(lambda item: self.expanded_change(item, False))
-        self.open_paths = {"workflows"}
+        self.open_paths = {"workflows", "examples"}
         self.by_key = {}
         self.by_path = {}
         self.past, self.future = [], []
@@ -63,6 +65,8 @@ class LibraryTree(QTreeWidget):
 
     def expanded_change(self, item, state):
         path = item.data(0, FOLDER_ROLE)
+        if item.data(0, EXAMPLE_ROLE) == "examples":
+            path = "examples"
         if not self.query and path:
             (self.open_paths.add if state else self.open_paths.discard)(path)
 
@@ -148,7 +152,24 @@ class LibraryTree(QTreeWidget):
                 self.by_key[key] = item
             for path, item in self.by_path.items():
                 item.setExpanded(bool(self.query) or path in self.open_paths)
-            if not visible:
+            self.by_example = {}
+            root = None
+            for key, (title, glyph, hint) in EXAMPLES.items():
+                if self.query not in f"examples/{title} {hint}".casefold():
+                    continue
+                if root is None:
+                    root = QTreeWidgetItem(self, ["Examples"])
+                    root.setIcon(0, icon("folder", ACCENT))
+                    root.setData(0, EXAMPLE_ROLE, "examples")
+                    root.setToolTip(0, "Built-in workflows · Each opens as a new copy")
+                item = QTreeWidgetItem(root, [title])
+                item.setIcon(0, icon(glyph, COLORS[glyph]))
+                item.setToolTip(0, hint + "\nOpens an editable copy.")
+                item.setData(0, EXAMPLE_ROLE, key)
+                self.by_example[key] = item
+            if root is not None:
+                root.setExpanded(bool(self.query) or "examples" in self.open_paths)
+            if not visible and not self.by_example:
                 empty = QTreeWidgetItem(self, ["No matches"])
                 empty.setFlags(Qt.ItemFlag.NoItemFlags)
             item = self.by_path.get(folder) if folder else self.by_key.get(selected)
@@ -164,6 +185,9 @@ class LibraryTree(QTreeWidget):
     def first_match(self):
         if self.by_key:
             self.owner.select_library(next(iter(self.by_key.values())))
+            self.setFocus()
+        elif self.by_example:
+            self.owner.select_library(next(iter(self.by_example.values())))
             self.setFocus()
         elif self.by_path:
             self.setCurrentItem(list(self.by_path.values())[-1])
@@ -304,7 +328,17 @@ class LibraryTree(QTreeWidget):
         def action(text, fn):
             actions[menu.addAction(text)] = fn
 
-        if key:
+        example = item.data(0, EXAMPLE_ROLE) if item else None
+        if example:
+            if example == "examples":
+                action(
+                    "Collapse" if item.isExpanded() else "Expand",
+                    lambda: self.owner.select_library(item),
+                )
+            else:
+                action("Open a copy", lambda: self.owner.open_template(example))
+                action("Open in Lite", lambda: self.owner.open_template(example, lite=True))
+        elif key:
             doc, preset, _ = self.store.library[key]
             action(
                 "Open a copy" if preset else "Open workflow",
@@ -385,6 +419,8 @@ class LibraryTree(QTreeWidget):
         elif item and event.key() in (Qt.Key.Key_Enter, Qt.Key.Key_Return):
             self.owner.select_library(item)
         elif item and event.key() in (Qt.Key.Key_F2, Qt.Key.Key_Delete):
+            if item.data(0, EXAMPLE_ROLE):
+                return
             key, path = item.data(0, ID_ROLE), item.data(0, FOLDER_ROLE)
             fn = self.rename_item if event.key() == Qt.Key.Key_F2 else self.remove_item
             self.operation(lambda: fn(key, path))

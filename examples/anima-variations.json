@@ -1,0 +1,479 @@
+{
+  "version": 1,
+  "id": "anima-variations",
+  "name": "Anima variations",
+  "nodes": [
+    {
+      "id": "seed",
+      "kind": "text",
+      "label": "Seed concept",
+      "x": 0,
+      "y": 777,
+      "lite": true,
+      "dynamicPrompts": false,
+      "text": "A tiny observatory at the edge of the world",
+      "required": true
+    },
+    {
+      "id": "rules",
+      "kind": "text",
+      "label": "Four subject prompts",
+      "x": 0,
+      "y": 444,
+      "lite": false,
+      "dynamicPrompts": false,
+      "text": "Create four distinct, positive Anima image prompts for the seed concept. Vary the subject, action, setting, viewpoint and composition. Describe only subjects and visible scene content. Never name an artist or specify art style, medium, rendering method, quality tags or a negative prompt. Use concise, concrete English. Return exactly four adjacent XML blocks: <scene1>...</scene1><scene2>...</scene2><scene3>...</scene3><scene4>...</scene4>. Escape XML special characters. No wrapper, Markdown or commentary. Do not use ###."
+    },
+    {
+      "id": "writer",
+      "kind": "llm",
+      "label": "Write four scenes",
+      "x": 390,
+      "y": 551,
+      "lite": true,
+      "provider": "Custom",
+      "model": "gpt-4o-mini",
+      "maxTokens": 1024,
+      "imageCount": 1,
+      "imagesFirst": false
+    },
+    {
+      "id": "scenes",
+      "kind": "xml",
+      "label": "Extract four scenes",
+      "x": 785,
+      "y": 544,
+      "lite": false,
+      "tags": [
+        "scene1",
+        "scene2",
+        "scene3",
+        "scene4"
+      ],
+      "firstLevel": true,
+      "promptCheck": true
+    },
+    {
+      "id": "size",
+      "kind": "size",
+      "label": "Canvas size",
+      "x": 762,
+      "y": 1184,
+      "lite": true,
+      "width": 1024,
+      "height": 1024
+    },
+    {
+      "id": "artist1",
+      "kind": "text",
+      "label": "Artist draw 1",
+      "x": 1160,
+      "y": 0,
+      "lite": false,
+      "dynamicPrompts": true,
+      "text": "__artist__",
+      "required": true
+    },
+    {
+      "id": "prompt1",
+      "kind": "combine",
+      "label": "Artist + scene 1",
+      "x": 1178,
+      "y": 285,
+      "lite": false,
+      "entries": [
+        {
+          "id": "row0",
+          "prefix": "@",
+          "postfix": ", "
+        },
+        {
+          "id": "row1",
+          "prefix": "",
+          "postfix": ""
+        }
+      ],
+      "separator": ""
+    },
+    {
+      "id": "art1",
+      "kind": "anima",
+      "label": "Anima Turbo 1",
+      "x": 1560,
+      "y": 36,
+      "lite": false,
+      "width": 1024,
+      "height": 1024,
+      "steps": 8,
+      "cfg": 1.0,
+      "seed": "",
+      "sampler": "",
+      "replaceUnsafe": true,
+      "shared": false,
+      "downgrade": true,
+      "trusted": false,
+      "slow": true,
+      "extraSlow": false,
+      "writeMetadata": false,
+      "useAnonymous": false
+    },
+    {
+      "id": "art1_view",
+      "kind": "display_image",
+      "label": "Preview 1",
+      "x": 1965,
+      "y": 114,
+      "lite": true
+    },
+    {
+      "id": "artist2",
+      "kind": "text",
+      "label": "Artist draw 2",
+      "x": 1160,
+      "y": 606,
+      "lite": false,
+      "dynamicPrompts": true,
+      "text": "__artist__",
+      "required": true
+    },
+    {
+      "id": "prompt2",
+      "kind": "combine",
+      "label": "Artist + scene 2",
+      "x": 1178,
+      "y": 891,
+      "lite": false,
+      "entries": [
+        {
+          "id": "row0",
+          "prefix": "@",
+          "postfix": ", "
+        },
+        {
+          "id": "row1",
+          "prefix": "",
+          "postfix": ""
+        }
+      ],
+      "separator": ""
+    },
+    {
+      "id": "art2",
+      "kind": "anima",
+      "label": "Anima Turbo 2",
+      "x": 1560,
+      "y": 642,
+      "lite": false,
+      "width": 1024,
+      "height": 1024,
+      "steps": 8,
+      "cfg": 1.0,
+      "seed": "",
+      "sampler": "",
+      "replaceUnsafe": true,
+      "shared": false,
+      "downgrade": true,
+      "trusted": false,
+      "slow": true,
+      "extraSlow": false,
+      "writeMetadata": false,
+      "useAnonymous": false
+    },
+    {
+      "id": "art2_view",
+      "kind": "display_image",
+      "label": "Preview 2",
+      "x": 1965,
+      "y": 720,
+      "lite": true
+    },
+    {
+      "id": "artist3",
+      "kind": "text",
+      "label": "Artist draw 3",
+      "x": 1160,
+      "y": 1212,
+      "lite": false,
+      "dynamicPrompts": true,
+      "text": "__artist__",
+      "required": true
+    },
+    {
+      "id": "prompt3",
+      "kind": "combine",
+      "label": "Artist + scene 3",
+      "x": 1178,
+      "y": 1497,
+      "lite": false,
+      "entries": [
+        {
+          "id": "row0",
+          "prefix": "@",
+          "postfix": ", "
+        },
+        {
+          "id": "row1",
+          "prefix": "",
+          "postfix": ""
+        }
+      ],
+      "separator": ""
+    },
+    {
+      "id": "art3",
+      "kind": "anima",
+      "label": "Anima Turbo 3",
+      "x": 1560,
+      "y": 1248,
+      "lite": false,
+      "width": 1024,
+      "height": 1024,
+      "steps": 8,
+      "cfg": 1.0,
+      "seed": "",
+      "sampler": "",
+      "replaceUnsafe": true,
+      "shared": false,
+      "downgrade": true,
+      "trusted": false,
+      "slow": true,
+      "extraSlow": false,
+      "writeMetadata": false,
+      "useAnonymous": false
+    },
+    {
+      "id": "art3_view",
+      "kind": "display_image",
+      "label": "Preview 3",
+      "x": 1965,
+      "y": 1326,
+      "lite": true
+    },
+    {
+      "id": "artist4",
+      "kind": "text",
+      "label": "Artist draw 4",
+      "x": 1160,
+      "y": 1818,
+      "lite": false,
+      "dynamicPrompts": true,
+      "text": "__artist__",
+      "required": true
+    },
+    {
+      "id": "prompt4",
+      "kind": "combine",
+      "label": "Artist + scene 4",
+      "x": 1178,
+      "y": 2103,
+      "lite": false,
+      "entries": [
+        {
+          "id": "row0",
+          "prefix": "@",
+          "postfix": ", "
+        },
+        {
+          "id": "row1",
+          "prefix": "",
+          "postfix": ""
+        }
+      ],
+      "separator": ""
+    },
+    {
+      "id": "art4",
+      "kind": "anima",
+      "label": "Anima Turbo 4",
+      "x": 1560,
+      "y": 1854,
+      "lite": false,
+      "width": 1024,
+      "height": 1024,
+      "steps": 8,
+      "cfg": 1.0,
+      "seed": "",
+      "sampler": "",
+      "replaceUnsafe": true,
+      "shared": false,
+      "downgrade": true,
+      "trusted": false,
+      "slow": true,
+      "extraSlow": false,
+      "writeMetadata": false,
+      "useAnonymous": false
+    },
+    {
+      "id": "art4_view",
+      "kind": "display_image",
+      "label": "Preview 4",
+      "x": 1965,
+      "y": 1932,
+      "lite": true
+    }
+  ],
+  "links": [
+    {
+      "from": "rules",
+      "port": "text",
+      "to": "writer",
+      "input": "system"
+    },
+    {
+      "from": "seed",
+      "port": "text",
+      "to": "writer",
+      "input": "user"
+    },
+    {
+      "from": "writer",
+      "port": "reply",
+      "to": "scenes",
+      "input": "text"
+    },
+    {
+      "from": "artist1",
+      "port": "text",
+      "to": "prompt1",
+      "input": "row0"
+    },
+    {
+      "from": "scenes",
+      "port": "scene1",
+      "to": "prompt1",
+      "input": "row1"
+    },
+    {
+      "from": "prompt1",
+      "port": "text",
+      "to": "art1",
+      "input": "text"
+    },
+    {
+      "from": "size",
+      "port": "width",
+      "to": "art1",
+      "input": "width"
+    },
+    {
+      "from": "size",
+      "port": "height",
+      "to": "art1",
+      "input": "height"
+    },
+    {
+      "from": "art1",
+      "port": "image",
+      "to": "art1_view",
+      "input": "image"
+    },
+    {
+      "from": "artist2",
+      "port": "text",
+      "to": "prompt2",
+      "input": "row0"
+    },
+    {
+      "from": "scenes",
+      "port": "scene2",
+      "to": "prompt2",
+      "input": "row1"
+    },
+    {
+      "from": "prompt2",
+      "port": "text",
+      "to": "art2",
+      "input": "text"
+    },
+    {
+      "from": "size",
+      "port": "width",
+      "to": "art2",
+      "input": "width"
+    },
+    {
+      "from": "size",
+      "port": "height",
+      "to": "art2",
+      "input": "height"
+    },
+    {
+      "from": "art2",
+      "port": "image",
+      "to": "art2_view",
+      "input": "image"
+    },
+    {
+      "from": "artist3",
+      "port": "text",
+      "to": "prompt3",
+      "input": "row0"
+    },
+    {
+      "from": "scenes",
+      "port": "scene3",
+      "to": "prompt3",
+      "input": "row1"
+    },
+    {
+      "from": "prompt3",
+      "port": "text",
+      "to": "art3",
+      "input": "text"
+    },
+    {
+      "from": "size",
+      "port": "width",
+      "to": "art3",
+      "input": "width"
+    },
+    {
+      "from": "size",
+      "port": "height",
+      "to": "art3",
+      "input": "height"
+    },
+    {
+      "from": "art3",
+      "port": "image",
+      "to": "art3_view",
+      "input": "image"
+    },
+    {
+      "from": "artist4",
+      "port": "text",
+      "to": "prompt4",
+      "input": "row0"
+    },
+    {
+      "from": "scenes",
+      "port": "scene4",
+      "to": "prompt4",
+      "input": "row1"
+    },
+    {
+      "from": "prompt4",
+      "port": "text",
+      "to": "art4",
+      "input": "text"
+    },
+    {
+      "from": "size",
+      "port": "width",
+      "to": "art4",
+      "input": "width"
+    },
+    {
+      "from": "size",
+      "port": "height",
+      "to": "art4",
+      "input": "height"
+    },
+    {
+      "from": "art4",
+      "port": "image",
+      "to": "art4_view",
+      "input": "image"
+    }
+  ]
+}

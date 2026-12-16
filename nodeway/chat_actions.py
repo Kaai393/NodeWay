@@ -301,15 +301,47 @@ class ChatActions:
         menu.deleteLater()
         self.rebuild(False)
 
+    def quote(self, index):
+        msg = self.turns[index]
+        quoted = "\n".join("> " + line for line in msg["variants"][msg["index"]].splitlines())
+        cursor = self.field.textCursor()
+        cursor.insertText(("\n" if cursor.positionInBlock() else "") + quoted + "\n\n")
+        self.field.setTextCursor(cursor)
+        self.field.setFocus()
+
+    def revise(self, index):
+        """Fork the prefix as normal, then put the selected turn back in the composer."""
+        msg = self.turns[index]
+        if msg["role"] != "user":
+            return
+        original = self.thread_id
+        self.new_thread(index - 1)
+        if original != self.thread_id:
+            self.field.setPlainText(msg["variants"][msg["index"]])
+            self.field.selectAll()
+            self.app.notify("New conversation · Edit the draft before sending")
+
     def message_menu(self, index):
         menu = QMenu(self)
+        quote = menu.addAction("Quote in draft")
+        quote.setEnabled(self.ready)
+        copy_edit = menu.addAction("Edit as a new version…")
+        copy_edit.setEnabled(not self.busy)
+        revise = menu.addAction("Revise in new conversation…")
+        revise.setVisible(self.turns[index]["role"] == "user" and self.ready)
         fork = menu.addAction("Fork conversation here...")
         send = menu.addAction("Add as Text Input in Editor")
         remove = menu.addAction("Delete message...")
         remove.setEnabled(not self.busy)
         action = menu.exec(QCursor.pos())
         menu.deleteLater()
-        if action == fork:
+        if action == quote:
+            self.quote(index)
+        elif action == copy_edit:
+            self.edit(index, as_copy=True)
+        elif action == revise:
+            self.revise(index)
+        elif action == fork:
             self.new_thread(index)
         elif action == remove:
             self.remove(index)

@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .chat_actions import ChatActions
+from .context import AttachmentStrip, ContextInspector
 from .conversation import CHAT_SOURCES, chat_branch, history, turn, with_response
 from .dialogs import Form, edit_message, request_settings
 from .model import (
@@ -116,11 +117,25 @@ class Chat(QWidget, ChatActions):
             color=ACCENT,
         )
         path.addWidget(self.route)
+        self.context = button(
+            "Context",
+            "history",
+            tip="Preview the messages reaching Chat History and Chat Input",
+            color=COLORS["history"],
+            flat=True,
+        )
+        self.context.setCheckable(True)
+        self.inspector = ContextInspector(self)
+        body.addWidget(self.inspector, 1)
+        self.context.toggled.connect(self.toggle_context)
+        path.addWidget(self.context)
         self.info = label(name="hint")
         self.info.setWordWrap(True)
         self.info.setMinimumWidth(70)
         path.addWidget(self.info, 1)
         body.addLayout(path)
+        self.attachments = AttachmentStrip(self)
+        body.addWidget(self.attachments)
         compose = QHBoxLayout()
         context = QVBoxLayout()
         self.instructions = button(
@@ -151,10 +166,23 @@ class Chat(QWidget, ChatActions):
         self.model_id = None
         self.load()
 
+    def toggle_context(self, opened):
+        self.inspector.setVisible(opened)
+        self.area.setVisible(not opened)
+        if opened:
+            self.inspector.refresh()
+        else:
+            self.inspector.content.clear()
+            self.field.setFocus()
+        self.compact_header()
+
     def compact_header(self):
         narrow = self.width() < 780
         tiny = self.width() < 560
         self.route.setText("" if tiny else "  Reply path")
+        self.context.setText(
+            "" if narrow else "  Messages" if self.context.isChecked() else "  Context"
+        )
         self.submit.setStyleSheet("padding:7px 11px;" if narrow else "")
         self.layout().setContentsMargins(*((10, 8, 10, 10) if narrow else (24, 16, 24, 20)))
         self.layout().setSpacing(7 if narrow else 12)
@@ -162,7 +190,7 @@ class Chat(QWidget, ChatActions):
         title = QFontMetrics(self.title.font()).elidedText(
             self.thread_name, Qt.TextElideMode.ElideRight, 68 if tiny else (112 if narrow else 206)
         )
-        self.title.setText("  " + title)
+        self.title.setText("  " + title.replace("&", "&&"))
         self.title.setToolTip(self.thread_name + " / Conversations and export")
         self.total.setVisible(not narrow)
         self.clear.setText("" if narrow else "  Clear chat")
@@ -183,6 +211,7 @@ class Chat(QWidget, ChatActions):
         self.compact_header()
 
     def load(self):
+        self.context.setChecked(False)
         if self.draft_key:
             draft = self.field.toPlainText()
             if draft:
@@ -314,6 +343,7 @@ class Chat(QWidget, ChatActions):
         self.app.copy(self.transcript_text())
 
     def find(self):
+        self.context.setChecked(False)
         if self.search.isVisible() and self.search.hasFocus():
             self.search.clear()
             self.search.hide()
@@ -362,6 +392,8 @@ class Chat(QWidget, ChatActions):
         self.check_draft()
 
     def check_draft(self):
+        if self.context.isChecked():
+            self.inspector.debounce.start()
         self.submit.setText("  Stop" if self.busy else "  Send")
         self.submit.setIcon(icon("close" if self.busy else "send", "#26180e"))
         self.submit.setEnabled(
@@ -402,6 +434,11 @@ class Chat(QWidget, ChatActions):
         self.attach.setVisible(bool(self.model_id))
         self.compact_header()
         self.route.setVisible(bool(branch))
+        self.context.setVisible(bool(branch))
+        self.attachments.refresh(node_by_id(self.app.doc, self.model_id))
+        if not branch:
+            self.context.setChecked(False)
+        self.inspector.refresh()
         self.ready = any(n["kind"] in CHAT_SOURCES for n in branch) and not self.read_error
         self.field.setEnabled(self.ready)
         self.check_draft()
@@ -426,7 +463,7 @@ class Chat(QWidget, ChatActions):
             count = len(wired_images(self.app.doc, model))
             if count:
                 placement = "before" if model.get("imagesFirst") else "after"
-                note = f"{count} image input{'s' if count != 1 else ''} {placement} text on every run. Clip to disconnect."
+                note = f"{count} image input{'s' if count != 1 else ''} {placement} text on every run. Use × to disconnect."
         if self.busy:
             job = self.active_job()
             note = (
@@ -553,14 +590,14 @@ class Chat(QWidget, ChatActions):
             speaker.setStyleSheet("color:#8bc7ff;")
         row.addWidget(speaker)
         row.addStretch()
-        if not user and len(choices) > 1:
+        if len(choices) > 1:
             for direction, delta in [("prev", -1), ("next", 1)]:
                 if delta > 0:
                     row.addWidget(label(f"{selected + 1} / {len(choices)}", name="muted"))
                 swipe = button(
                     symbol=direction,
                     callback=lambda d=delta: self.swipe(i, d),
-                    tip="Previous reply" if delta < 0 else "Next reply",
+                    tip="Previous version" if delta < 0 else "Next version",
                     flat=True,
                 )
                 swipe.setEnabled(not self.busy and 0 <= selected + delta < len(choices))
@@ -580,6 +617,12 @@ class Chat(QWidget, ChatActions):
             row.addWidget(
                 button(symbol="edit", callback=lambda: self.edit(i), tip="Edit message", flat=True)
             )
+        if self.width() >= 660:
+            row.addWidget(
+                button(
+                    symbol="quote", callback=lambda: self.quote(i), tip="Quote in draft", flat=True
+                )
+            )
         row.addWidget(
             button(
                 symbol="copy", callback=lambda: self.app.copy(value), tip="Copy message", flat=True
@@ -589,7 +632,7 @@ class Chat(QWidget, ChatActions):
             button(
                 symbol="dots",
                 callback=lambda: self.message_menu(i),
-                tip="Fork, use as input or delete",
+                tip="Quote, edit a copy, fork, use as input or delete",
                 flat=True,
             )
         )
@@ -609,6 +652,7 @@ class Chat(QWidget, ChatActions):
 
     def accept_user(self, value):
         # Called only after validation and confirmation, before the worker starts.
+        self.context.setChecked(False)
         self.search.clear()
         if not self.commit([*self.turns, turn("user", value)], True):
             return False
@@ -628,12 +672,19 @@ class Chat(QWidget, ChatActions):
             updated[index]["index"] = target
             self.commit(updated)
 
-    def edit(self, index):
+    def edit(self, index, as_copy=False):
+        if self.busy:
+            return
         updated = deepcopy(self.turns)
         msg = updated[index]
-        value = edit_message(self, msg["variants"][msg["index"]])
-        if value:
-            msg["variants"][msg["index"]] = value
+        before = msg["variants"][msg["index"]]
+        value = edit_message(self, before)
+        if value and value != before:
+            if as_copy:
+                msg["index"] = len(msg["variants"])
+                msg["variants"].append(value)
+            else:
+                msg["variants"][msg["index"]] = value
             self.commit(updated)
 
     def remove(self, index):

@@ -22,7 +22,8 @@ Thumbs.db
 /workflows/
 /presets/
 /exports/
-/wildcards/
+/wildcards/*
+!/wildcards/artist.txt
 /.check-*/
 /.test-*/
 *.zip

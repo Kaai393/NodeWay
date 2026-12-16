@@ -8,7 +8,9 @@ from PyQt6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QHeaderView,
+    QLineEdit,
     QPlainTextEdit,
+    QProgressBar,
     QSizePolicy,
     QStackedWidget,
     QTreeWidget,
@@ -46,7 +48,7 @@ class TaskPanel(QFrame):
         self.setFixedWidth(320)
         body = QVBoxLayout(self)
         body.setContentsMargins(10, 9, 10, 10)
-        body.setSpacing(8)
+        body.setSpacing(6)
         header = QHBoxLayout()
         badge = label()
         badge.setPixmap(pixmap("tasks", ACCENT, 20))
@@ -88,6 +90,28 @@ class TaskPanel(QFrame):
         )
         tools.addWidget(self.clear_btn)
         body.addLayout(tools)
+        find = QHBoxLayout()
+        find.setSpacing(5)
+        self.search = QLineEdit()
+        self.search.setAccessibleName("Search tasks by number, workflow, type or state")
+        self.search.setPlaceholderText("Find a task or #…")
+        self.search.addAction(icon("search", "#bdbdbd"), QLineEdit.ActionPosition.LeadingPosition)
+        self.search.setClearButtonEnabled(True)
+        self.search.setMinimumWidth(65)
+        self.search.textChanged.connect(self.change_filter)
+        self.search.returnPressed.connect(self.table_focus)
+        find.addWidget(self.search, 1)
+        self.promote_btn = button(
+            symbol="up",
+            callback=lambda: self.queue.promote(self.current()),
+            tip="Move selected waiting task to front of queue",
+        )
+        self.pictures_btn = button(
+            symbol="gallery", callback=self.pictures, tip="Open this task’s images in Gallery"
+        )
+        find.addWidget(self.promote_btn)
+        find.addWidget(self.pictures_btn)
+        body.addLayout(find)
         self.stack = QStackedWidget()
         self.stack.setMinimumSize(150, 82)
         self.table = QTreeWidget()
@@ -115,6 +139,15 @@ class TaskPanel(QFrame):
         for page in (self.table, self.empty, self.details):
             self.stack.addWidget(page)
         body.addWidget(self.stack, 1)
+        self.meter = QProgressBar()
+        self.meter.setAccessibleName("Selected run · node progress")
+        self.meter.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.meter.setFixedHeight(22)
+        self.meter.setStyleSheet("""
+            QProgressBar { background:#181818; border:1px solid #101010; border-bottom-color:#454545; border-radius:4px; color:#fff; font-weight:600; font-size:12px; }
+            QProgressBar::chunk { border-radius:3px; background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #be682c,stop:1 #784120); }
+        """)
+        body.addWidget(self.meter)
         self.note = label(name="hint")
         self.note.setWordWrap(True)
         self.note.setFixedHeight(43)
@@ -148,6 +181,16 @@ class TaskPanel(QFrame):
         item = self.table.currentItem()
         return item.job if item else None
 
+    def table_focus(self):
+        if self.current():
+            self.table.setFocus()
+
+    def pictures(self):
+        job = self.current()
+        if job and job.images:
+            self.owner.show_gallery()
+            self.owner.gallery_tab.show_task(job.number)
+
     def change_filter(self):
         self.stack.setCurrentWidget(self.table)
         self.refresh()
@@ -169,11 +212,20 @@ class TaskPanel(QFrame):
         self.pause_btn.setIcon(icon("play", ACCENT) if paused else icon("pause"))
         self.clear_btn.setEnabled(bool(self.queue.records))
         mode = self.filter.currentIndex()
+        query = self.search.text().casefold().strip()
         for job in self.queue.active + self.queue.records:
             if (
                 (mode == 1 and job.terminal)
                 or (mode == 2 and not job.terminal)
                 or (mode == 3 and job.state != "Failed")
+            ):
+                continue
+            if query.startswith("#") and query[1:].isdigit():
+                if query != f"#{job.number}":
+                    continue
+            elif (
+                query
+                not in f"#{job.number} {job.name} {job.mode} {job.state} {job.date}".casefold()
             ):
                 continue
             symbol, tint = STATE_STYLE[job.state]
@@ -195,7 +247,7 @@ class TaskPanel(QFrame):
         self.table.blockSignals(False)
         self.empty.setText(
             "No tasks in this view."
-            if mode
+            if mode or query
             else "Run a workflow or send a chat message to see it here."
         )
         if not self.current():
@@ -223,6 +275,10 @@ class TaskPanel(QFrame):
             if item.job.worker:
                 self.set_elapsed(item)
         self.update_selection()
+        if self.current() and self.current().worker and self.stack.currentWidget() == self.details:
+            old = self.details.verticalScrollBar().value()
+            self.show_details()
+            self.details.verticalScrollBar().setValue(old)
 
     def update_selection(self):
         job = self.current()
@@ -230,6 +286,28 @@ class TaskPanel(QFrame):
         self.inspect_btn.setText("  Back" if details else "  Details")
         self.inspect_btn.setIcon(icon("prev" if details else "log"))
         self.inspect_btn.setEnabled(bool(job))
+        waiting = [j for j in self.queue.active if not j.worker]
+        self.promote_btn.setEnabled(job in waiting[1:])
+        self.pictures_btn.setEnabled(bool(job and job.images))
+        self.meter.setVisible(bool(job and job.total))
+        if job and job.total:
+            done = job.total if job.state == "Completed" else max(0, job.step - 1)
+            self.meter.setRange(0, job.total)
+            self.meter.setValue(done)
+            if job in waiting:
+                title = f"Waiting  ·  {waiting.index(job) + 1} of {len(waiting)}"
+            elif job.state == "Completed":
+                title = f"{job.total} nodes completed"
+            else:
+                title = f"{job.step}/{job.total}  ·  {job.stage or job.state}"
+            if job.images:
+                title += f"   ·   {job.images} img"
+            self.meter.setFormat(
+                self.meter.fontMetrics().elidedText(
+                    title, Qt.TextElideMode.ElideRight, self.width() - 44
+                )
+            )
+            self.meter.setToolTip(title)
         note = job.note if job else "History keeps summaries, not credentials or prompts."
         self.note.setText(note[:130])
         self.note.setToolTip(note)

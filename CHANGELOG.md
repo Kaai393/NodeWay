@@ -1,3 +1,14 @@
+# NodeWay 1.7.0
+
+Changes since [1.6.0](https://github.com/LeiLeiMio393/NodeWay/tree/c04c8a71c14c22a424049923eb4ce25db25d5e44):
+
+- Add a searchable, read-only Examples section and four portable JSON graphs. New workflows can require inputs, omit session-only text from saved documents and validate an entire XML prompt batch before generating images. Supply 100 ranked artist tags for the independent Anima wildcard draws.
+- Refine radial menus with animated beveled spokes, drag selection, intentional hover submenus, backtracking, letter and scroll navigation. Keep the keyboard shortcuts and the original click position.
+- Replace the size list with a model- and orientation-filtered visual browser. Show both native pixel anchors and actual Horde dimensions.
+- Add quick search, priority changes, live node progress and Gallery navigation to the hidden Tasks sidebar. Stream completed images into the Gallery tab before a workflow finishes. Compare previews, sort by time, filter by task, and save or forget a selection without changing saved files.
+- Add a source inspector, user-turn limits, workflow attachment thumbnails, quotes, alternative edits and draft forks to Chat. Preserve post-history ordering when the active conversation is trimmed and images are attached.
+- Keep all prior node types and existing file readers. New optional flags require this release. Add native screenshots and 14 offline regression cases. No new runtime dependencies.
+
 # NodeWay 1.6.0
 
 Changes since [1.5.0](https://github.com/LeiLeiMio393/NodeWay/tree/2c59ad91015ced5ee65ca3b523dab18a7603c0e9):

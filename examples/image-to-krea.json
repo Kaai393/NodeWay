@@ -1,0 +1,154 @@
+{
+  "version": 1,
+  "id": "image-to-krea",
+  "name": "Image to Krea 2",
+  "nodes": [
+    {
+      "id": "ref1",
+      "kind": "image",
+      "label": "Source image",
+      "x": 0,
+      "y": 308,
+      "lite": true,
+      "resize": true,
+      "resizeMode": "longest",
+      "resizePixels": 1280,
+      "resizeMP": 1.0,
+      "required": true
+    },
+    {
+      "id": "brief",
+      "kind": "text",
+      "label": "Vision instructions",
+      "x": 10,
+      "y": 0,
+      "lite": false,
+      "dynamicPrompts": false,
+      "text": "Study the attached picture. Describe its visible subjects, actions, setting, framing, spatial relationships, lighting, palette, texture and medium. Be precise about the composition and perspective. Write one concise standalone English text-to-image prompt for Krea 2. Speak directly about the final picture, without mentioning references or instructions. Positive prompt only; no negative prompt, ### or commentary. Respond with exactly one XML block: <prompt>...</prompt>. Escape special XML characters. No Markdown or wrappers."
+    },
+    {
+      "id": "vision",
+      "kind": "llm",
+      "label": "Vision model",
+      "x": 415,
+      "y": 208,
+      "lite": true,
+      "provider": "Custom",
+      "model": "gpt-4o-mini",
+      "maxTokens": 1024,
+      "imageCount": 1,
+      "imagesFirst": true
+    },
+    {
+      "id": "parse",
+      "kind": "xml",
+      "label": "Extract prompt",
+      "x": 820,
+      "y": 150,
+      "lite": false,
+      "tags": [
+        "prompt"
+      ],
+      "firstLevel": true,
+      "promptCheck": true
+    },
+    {
+      "id": "words",
+      "kind": "display",
+      "label": "Krea 2 prompt",
+      "x": 1220,
+      "y": -80,
+      "lite": true
+    },
+    {
+      "id": "size",
+      "kind": "size",
+      "label": "Canvas size",
+      "x": 790,
+      "y": 530,
+      "lite": true,
+      "width": 1376,
+      "height": 768
+    },
+    {
+      "id": "final",
+      "kind": "krea",
+      "label": "Krea 2 Turbo",
+      "x": 1210,
+      "y": 280,
+      "lite": false,
+      "width": 1024,
+      "height": 1024,
+      "steps": 8,
+      "cfg": 1.0,
+      "seed": "",
+      "sampler": "",
+      "replaceUnsafe": true,
+      "shared": false,
+      "downgrade": true,
+      "trusted": false,
+      "slow": true,
+      "extraSlow": false,
+      "writeMetadata": false,
+      "useAnonymous": false
+    },
+    {
+      "id": "final_view",
+      "kind": "display_image",
+      "label": "Preview",
+      "x": 1615,
+      "y": 358,
+      "lite": true
+    }
+  ],
+  "links": [
+    {
+      "from": "brief",
+      "port": "text",
+      "to": "vision",
+      "input": "user"
+    },
+    {
+      "from": "ref1",
+      "port": "image",
+      "to": "vision",
+      "input": "image"
+    },
+    {
+      "from": "vision",
+      "port": "reply",
+      "to": "parse",
+      "input": "text"
+    },
+    {
+      "from": "parse",
+      "port": "prompt",
+      "to": "words",
+      "input": "text"
+    },
+    {
+      "from": "parse",
+      "port": "prompt",
+      "to": "final",
+      "input": "text"
+    },
+    {
+      "from": "size",
+      "port": "width",
+      "to": "final",
+      "input": "width"
+    },
+    {
+      "from": "size",
+      "port": "height",
+      "to": "final",
+      "input": "height"
+    },
+    {
+      "from": "final",
+      "port": "image",
+      "to": "final_view",
+      "input": "image"
+    }
+  ]
+}
