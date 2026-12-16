@@ -21,7 +21,6 @@ from .controls import LoraControl, ResizeControl, SizeControl, dynamic_toggle
 from .dialogs import image_pixmap
 from .horde import SCHEDULER
 from .model import (
-    DEFAULT_GENERATION,
     DEFAULT_SAMPLER,
     HORDE_MODELS,
     IMAGE_KINDS,
@@ -32,7 +31,10 @@ from .model import (
     ST_FIELDS,
     ST_KINDS,
     TITLES,
+    VISION_PORTS,
+    generation_defaults,
     incoming,
+    min_image_count,
     node_by_id,
     ports,
     size_links,
@@ -56,6 +58,9 @@ WIDTHS = {
     "lora": 316,
     "anima": 326,
     "krea": 326,
+    "moss": 326,
+    "read_metadata": 326,
+    "strip_metadata": 326,
     "history": 296,
     "return": 320,
 }
@@ -86,6 +91,15 @@ def thumbnail(target, content, width, height):
     elif content:
         target.setText("Unreadable image")
     return dimensions
+
+
+def metadata_field(parent, result):
+    field = QPlainTextEdit(parent)
+    field.setReadOnly(True)
+    field.setAccessibleName("Image metadata")
+    field.setPlainText(result.get("metadata", ""))
+    field.setPlaceholderText("No metadata found" if result else "Connect an image and run")
+    return field
 
 
 class Card(QFrame):
@@ -147,6 +161,8 @@ class Card(QFrame):
             height = control.height() + 74
         elif self.kind == "xml":
             height = self.xml_card()
+        elif self.kind == "read_metadata":
+            height = self.metadata_card()
         elif self.kind == "size":
             SizeControl(app, node, self).setGeometry(16, 58, self.w - 32, 67)
             self.port(True, "width", 153, f"Width    {node['width']}")
@@ -315,10 +331,36 @@ class Card(QFrame):
             self.port(False, "system", 65, "System")
             self.port(False, "history", 95, "History")
             self.port(False, "user", 125, "User")
-            self.port(False, "image", 155, "Image (optional)")
+            count = self.n.get("imageCount", 1)
+            for i, port in enumerate(VISION_PORTS[:count]):
+                self.port(False, port, 155 + 24 * i, f"Image {i + 1}")
+            for delta, symbol, x in ((-1, "minus", 85), (1, "plus", 49)):
+                control = self.action(
+                    self.w - x,
+                    155,
+                    31,
+                    "",
+                    lambda step=delta: self.app.patch(self.key, {"imageCount": count + step}),
+                    symbol,
+                    tip="Add image input" if delta == 1 else "Remove last unwired image input",
+                )
+                control.setEnabled(
+                    count < 5 if delta == 1 else count > min_image_count(self.app.doc, self.n)
+                )
+            first = self.n.get("imagesFirst", False)
+            placement = self.action(
+                85,
+                155,
+                self.w - 173,
+                "Before text" if first else "After text",
+                lambda: self.app.patch(self.key, {"imagesFirst": not first}),
+                flat=True,
+                tip="Switch image position in the user message",
+            )
+            placement.setStyleSheet("color:#ffb578; padding:1px;")
             self.port(True, "reply", 65, "Reply")
             self.port(True, "thinking", 95, "Thinking")
-            option, y = "prefill", 185
+            option, y = "prefill", 185 + 24 * (count - 1)
             hint = "Start the assistant response..."
         else:
             self.port(False, "prompt", 65, "Prompt")
@@ -357,7 +399,7 @@ class Card(QFrame):
         return y + 67
 
     def generation_card(self):
-        cfg = {**DEFAULT_GENERATION, **self.n}
+        cfg = {**generation_defaults(self.kind), **self.n}
         self.port(False, "text", 65, "Prompt")
         self.port(True, "image", 65, "Image")
         self.port(False, "negative", 94, "Negative prompt (optional)")
@@ -381,7 +423,8 @@ class Card(QFrame):
             self.caption(title, y, muted=not link, width=118).setToolTip(hint)
         holder = label("Run to generate", self)
         holder.setGeometry(142, 114, self.w - 158, 198)
-        thumbnail(holder, self.n.get("image"), self.w - 160, 196)
+        value = self.app.image_value(self.key)
+        thumbnail(holder, value, self.w - 160, 196)
         sampler = cfg["sampler"] or DEFAULT_SAMPLER
         note = f"{sampler}  /  {SCHEDULER}  /  {cfg['steps']} steps  /  CFG {cfg['cfg']:g}"
         self.caption(note, 335).setToolTip(note)
@@ -402,7 +445,7 @@ class Card(QFrame):
             "dots",
             tip="Full screen, copy or save image",
         )
-        more.setEnabled(bool(self.n.get("image")))
+        more.setEnabled(bool(value))
         return 405
 
     def st_card(self):
@@ -512,15 +555,35 @@ class Card(QFrame):
             y += 29
         return y + 6
 
+    def metadata_card(self):
+        self.port(False, "image", 68, "Image")
+        self.port(True, "prompt", 68, "Prompt")
+        self.port(True, "negative", 96, "Negative Prompt")
+        self.port(True, "metadata", 124, "Metadata")
+        result = self.app.results.get(self.key, {})
+        field = metadata_field(self, result)
+        field.setGeometry(16, 145, self.w - 32, 142)
+        self.action(
+            16, 318, 175, "Inspect", lambda: self.app.inspect_metadata(result), "display"
+        ).setEnabled(bool(result))
+        self.action(
+            202, 318, self.w - 218, "Copy", lambda: self.app.copy(field.toPlainText()), "copy"
+        ).setEnabled(bool(result.get("metadata")))
+        return 349
+
     def output_card(self):
         saving = self.kind == "save_image"
         self.port(False, "image", 68, "Image")
+        if self.kind == "strip_metadata":
+            self.port(True, "image", 68, "Clean image")
         result = self.app.results.get(self.key, {})
         value = result.get("image")
         holder = label("Connect an image and run", self)
         holder.setGeometry(16, 90, self.w - 32, 226)
         thumbnail(holder, value, self.w - 34, 224)
         note = "Run saves a PNG in images/" if saving else "Preview only · No automatic save"
+        if self.kind == "strip_metadata":
+            note = "Metadata removed" if value else "Original image stays unchanged"
         if result.get("filename"):
             note = "images/" + result["filename"]
         self.caption(note, 338).setToolTip(note)
@@ -685,14 +748,22 @@ class Lite(QScrollArea):
                 actions.addLayout(row)
                 info.addLayout(actions, 1)
                 wrap.addLayout(info)
+            elif kind == "read_metadata":
+                result = self.app.results.get(key, {})
+                field = metadata_field(panel, result)
+                field.setMinimumHeight(140)
+                wrap.addWidget(field)
+                if result:
+                    bar.addWidget(
+                        button("Inspect", "display", lambda r=result: self.app.inspect_metadata(r))
+                    )
+                    bar.addWidget(
+                        button("Copy", "copy", lambda f=field: self.app.copy(f.toPlainText()))
+                    )
             elif kind in IMAGE_KINDS:
                 pic = label("Run to generate an image" if kind in HORDE_MODELS else "Image preview")
                 pic.setFixedHeight(200)
-                value = (
-                    self.app.results.get(key, {}).get("image")
-                    if kind in IMAGE_VIEWS
-                    else node.get("image")
-                )
+                value = node.get("image") if kind == "image" else self.app.image_value(key)
                 dims = thumbnail(pic, value, 420, 196)
                 wrap.addWidget(pic)
                 if kind in IMAGE_VIEWS:

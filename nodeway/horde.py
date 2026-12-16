@@ -11,14 +11,15 @@ from threading import Event
 from urllib.parse import urlsplit
 
 from . import __version__
+from .metadata import write_parameters
 from .model import (
-    DEFAULT_GENERATION,
     DEFAULT_SAMPLER,
     HORDE_MODELS,
     LORA_DEFAULTS,
     LORA_PORTS,
     SAMPLER_NAME,
     WorkflowError,
+    generation_defaults,
 )
 from .remote import exchange
 from .sizes import horde_pixels
@@ -40,6 +41,21 @@ res_multistep_ancestral_cfg_pp res_multistep_cfg_pp sa_solver sa_solver_pece see
 seeds_3 uni_pc uni_pc_bh2
 """.split()
 SCHEDULER = "simple"
+
+
+def fetch_workers():
+    """Read the public image catalog without sending a key, prompt or generation."""
+    rows = exchange(
+        API + "status/models?type=image", "Horde workers", AGENT, timeout=15, array=True
+    )
+    result = []
+    for row in rows:
+        if not isinstance(row, dict) or row.get("name") not in HORDE_MODELS.values():
+            continue
+        count = row.get("count")
+        if type(count) is int and count >= 0:
+            result.append((row["name"], count))
+    return result
 
 
 def fetch_samplers():
@@ -70,7 +86,9 @@ def fetch_samplers():
     return sorted(names, key=str.casefold)
 
 
-def horde_key(credentials):
+def horde_key(credentials, node=None):
+    if node and node.get("useAnonymous", node["kind"] == "moss"):
+        return ANONYMOUS
     return credentials.get("Horde") or os.getenv("STABLE_HORDE_API_KEY") or ANONYMOUS
 
 
@@ -109,7 +127,7 @@ def adapters(inputs):
 
 
 def generation_payload(node, inputs, anonymous=False):
-    cfg = {**DEFAULT_GENERATION, **node}
+    cfg = {**generation_defaults(node["kind"]), **node}
     prompt, negative = inputs.get("text", "").strip(), inputs.get("negative", "").strip()
     if not prompt:
         raise WorkflowError("Connect a nonempty prompt.")
@@ -143,7 +161,7 @@ def generation_payload(node, inputs, anonymous=False):
         "censor_nsfw": True,
         "r2": False,
         "replacement_filter": cfg["replaceUnsafe"],
-        "shared": anonymous or cfg["shared"],
+        "shared": anonymous or cfg["useAnonymous"] or cfg["shared"],
         "allow_downgrade": cfg["downgrade"],
         "trusted_workers": cfg["trusted"],
         "slow_workers": cfg["slow"],
@@ -186,7 +204,7 @@ def read_image(result):
 
 def generate_image(node, inputs, credentials, *, cancel=None, progress=lambda message: None):
     stop = cancel or Event()
-    key = horde_key(credentials)
+    key = horde_key(credentials, node)
     data = generation_payload(node, inputs, key == ANONYMOUS)
     log.info("Submitting %s to Stable Horde", data["models"][0])
     job = exchange(BASE + "async", "Stable Horde", {**AGENT, "apikey": key}, data, timeout=45)
@@ -242,4 +260,4 @@ def generate_image(node, inputs, credentials, *, cancel=None, progress=lambda me
             log.warning("Stable Horde worker could not apply a LoRA: %s", item["value"])
             progress("Stable Horde: a LoRA was not applied. Check Logs for details.")
     log.info("Stable Horde generation received")
-    return image
+    return write_parameters(image, data, images[0]) if node.get("writeMetadata") else image

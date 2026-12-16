@@ -12,12 +12,14 @@ from xml.parsers.expat import ExpatError
 from .conversation import chat_branch
 from .horde import generate_image
 from .images import decode, input_value, save_images
+from .metadata import read_metadata, strip_metadata
 from .model import (
     HORDE_MODELS,
     IMAGE_KINDS,
     IMAGE_VIEWS,
     LLM_KINDS,
     LORA_DEFAULTS,
+    VISION_PORTS,
     WorkflowError,
     clean_tags,
     order,
@@ -102,13 +104,25 @@ def payload(node: dict, inputs: dict) -> dict:
     if inputs.get("system"):
         messages.append({"role": "system", "content": inputs["system"]})
     messages.extend(inputs.get("history", []))
-    prompt, image = inputs.get("user", ""), inputs.get("image", "")
-    if prompt or image:
-        content = prompt
-        if image:
-            content = [{"type": "text", "text": prompt}] if prompt else []
-            content.append({"type": "image_url", "image_url": {"url": image}})
-        messages.append({"role": "user", "content": content})
+    prompt = inputs.get("user", "")
+    pictures = [
+        {"type": "image_url", "image_url": {"url": inputs[port]}}
+        for port in VISION_PORTS[: node.get("imageCount", 1)]
+        if inputs.get(port)
+    ]
+    if pictures:
+        # In Chat the user's text is already in History. Replace only this request's
+        # copy of that message, keeping reusable image data out of the transcript.
+        index = len(messages)
+        last = len(messages) - 1 - int(inputs.get("_hasPost", False))
+        if not prompt and last >= 0 and messages[last]["role"] == "user":
+            index = last
+            prompt = messages.pop(last)["content"]
+        parts = [{"type": "text", "text": prompt}] if prompt else []
+        parts = pictures + parts if node.get("imagesFirst") else parts + pictures
+        messages.insert(index, {"role": "user", "content": parts})
+    elif prompt:
+        messages.append({"role": "user", "content": prompt})
     if not messages:
         raise WorkflowError("Connect a message, chat history or an image.")
     prefill = inputs.get("prefill", node.get("prefill", ""))
@@ -164,6 +178,7 @@ def execute(
     generate=generate_image,
     cancel=None,
     progress=lambda message: None,
+    generated=lambda node, value: None,
 ) -> tuple[dict, dict]:
     """Return an updated copy plus per-port results. No partial edits on failure."""
     graph = validate(copy.deepcopy(doc))
@@ -193,10 +208,10 @@ def execute(
             elif kind == "lora":
                 out = {"lora": {k: node.get(k, v) for k, v in LORA_DEFAULTS.items()}}
             elif kind in HORDE_MODELS:
-                node["image"] = generate(
-                    node, args, credentials or {}, cancel=cancel, progress=progress
-                )
-                out = {"image": node["image"]}
+                image = generate(node, args, credentials or {}, cancel=cancel, progress=progress)
+                generated(node, image)
+                # Previews are session data, not inputs to subsequent workflow runs.
+                out = {"image": image}
             elif kind == "image":
                 out = {"image": input_value(node), "caption": node.get("text", "")}
             elif kind == "read_st_card":
@@ -205,15 +220,20 @@ def execute(
                 image = write_card(node, args)
                 pending_images[key] = image
                 out = {"image": image}
-            elif kind in IMAGE_VIEWS:
+            elif kind in (*IMAGE_VIEWS, "read_metadata"):
                 value = args.get("image")
                 if not value:
                     raise WorkflowError("Connect a nonempty image output.")
-                if kind == "save_image":
-                    pending_images[key] = value
+                if kind == "read_metadata":
+                    out = read_metadata(value)
+                elif kind == "strip_metadata":
+                    out = {"image": strip_metadata(value)}
                 else:
-                    decode(value)  # Validate the preview without writing it to disk.
-                out = {"image": value}
+                    if kind == "save_image":
+                        pending_images[key] = value
+                    else:
+                        decode(value)  # Validate the preview without writing it to disk.
+                    out = {"image": value}
             elif kind == "combine":
                 pieces = []
                 size = 0
@@ -229,8 +249,11 @@ def execute(
                 out = parse_xml(args.get("text", ""), node["tags"], node.get("firstLevel", False))
                 node["tags"] = list(out)
             elif kind in LLM_KINDS:
-                if args.get("image"):
-                    args["image"] = vision_pixels(args["image"])
+                for port in VISION_PORTS:
+                    if args.get(port):
+                        args[port] = vision_pixels(args[port])
+                        if len(args.get("history", ())) > len(history or ()):
+                            args["_hasPost"] = True
                 out = request(node, args, credentials or {})
             elif kind == "history":
                 messages = list(history or [])

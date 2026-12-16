@@ -21,6 +21,9 @@ COLORS = {
     "lora": "#d69dff",
     "anima": "#ff87c5",
     "krea": "#ff9d6c",
+    "moss": "#a3df82",
+    "read_metadata": "#80cbff",
+    "strip_metadata": "#f99a99",
     "history": "#69e4cd",
     "return": "#ffa977",
     "xml": "#6edce9",
@@ -31,6 +34,12 @@ COLORS = {
     "write_st_card": "#ef91d7",
 }
 PATHS = {
+    "moss": "M3 17C3 7 12 9 20 3C21 19 11 23 5 19M3 21L15 11M9 15V11M9 15H14",
+    "read_metadata": "M10 3H3V21H10M14 3H21V21H14M12 11V17M12 7V7.5",
+    "strip_metadata": "M12 4L21 13L13 21H9L2 14ZM7 9L16 18M13 21H22",
+    "gallery": "M3 7V21H17M7 3H21V17H7ZM7 14L11 10L14 13L17 9L21 13M12 7H12.5",
+    "tasks": "M3 5L5 7L9 3M12 5H21M3 12L5 14L9 10M12 12H21M3 19L5 21L9 17M12 19H21",
+    "attach": "M20 10L11 19A5 5 0 0 1 4 12L13 3A3.5 3.5 0 0 1 18 8L9 17A1.5 1.5 0 0 1 7 15L15 7",
     "read_st_card": "M13 20H2V4H22V10M6 16Q10 11 14 16M12 9A2 2 0 1 1 8 9A2 2 0 1 1 12 9M19 13V21M16 18L19 21L22 18",
     "write_st_card": "M10 20H2V4H22V8M5 16Q8 12 12 15M11 9A2 2 0 1 1 7 9A2 2 0 1 1 11 9M14 18L20 12L22 14L16 20L13 21Z",
     "new_folder": "M3 6Q3 4 5 4H10L13 7H21V20H3ZM9 13H15M12 10V16",
@@ -202,6 +211,12 @@ QTreeWidget#library::item { padding:5px 3px; border:1px solid transparent; borde
 QTreeWidget#library::branch:selected { background:transparent; border:none; }
 QTreeWidget#library::item:hover { background:#343434; }
 QTreeWidget#library::item:selected { background:#483629; color:#ffb47b; border-color:#875334; }
+QTreeWidget { alternate-background-color:#242424; }
+QTreeWidget::item { padding:6px 1px; }
+QTreeWidget::item:selected { background:#5a3924; }
+QHeaderView { padding:0; border:none; background:#343434; }
+QHeaderView::section { padding:6px 2px; color:#eee; border:1px solid #262626; border-top-color:#646464; background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #4d4d4d,stop:1 #343434); }
+QListWidget#gallery { background:#191919; border:1px solid #464646; border-radius:5px; padding:2px; font-size:12px; }
 QListWidget { background:transparent; border:none; padding:0; outline:none; }
 QListWidget::item { padding:6px; border:1px solid transparent; border-radius:5px; }
 QListWidget::item:hover { background:#343434; }

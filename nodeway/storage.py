@@ -11,12 +11,14 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path, PureWindowsPath
 
 from .conversation import validate_turns
-from .model import ID, MAX_BYTES, WorkflowError, validate
+from .model import ID, MAX_BYTES, WorkflowError, uid, validate
 
 ROOT = Path(__file__).resolve().parents[1]
 log = logging.getLogger(__name__)
 LIBRARIES = ("workflows", "presets")
 MAX_DEPTH = 12
+# Five independent 9 MB image inputs can occupy 60 MB once encoded.
+WORKFLOW_BYTES = 64 * 1024 * 1024
 
 
 def _check_part(part: str):
@@ -55,8 +57,9 @@ def directory(root: Path, name: str) -> Path:
 
 def save_json(path: Path, obj):
     data = json.dumps(obj, indent=2, ensure_ascii=False, allow_nan=False).encode("utf-8")
-    if len(data) > MAX_BYTES:
-        raise WorkflowError("File exceeds 16 MiB. Try smaller images.")
+    limit = WORKFLOW_BYTES if isinstance(obj, dict) and "nodes" in obj else MAX_BYTES
+    if len(data) > limit:
+        raise WorkflowError(f"File exceeds {limit // 1048576} MiB. Reduce the contents.")
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".nodeway-")
     try:
         with os.fdopen(fd, "wb") as handle:
@@ -66,11 +69,11 @@ def save_json(path: Path, obj):
         Path(tmp).unlink(missing_ok=True)
 
 
-def read_json(path: Path):
+def read_json(path: Path, limit=WORKFLOW_BYTES):
     with path.open("rb") as handle:
-        data = handle.read(MAX_BYTES + 1)
-    if len(data) > MAX_BYTES:
-        raise WorkflowError("File exceeds 16 MiB.")
+        data = handle.read(limit + 1)
+    if len(data) > limit:
+        raise WorkflowError(f"File exceeds {limit // 1048576} MiB.")
     return json.loads(data.decode("utf-8-sig"))
 
 
@@ -97,7 +100,7 @@ class Store:
     def settings(self):
         if self.settings_path.is_file() and not self.settings_path.is_symlink():
             try:
-                saved = read_json(self.settings_path)
+                saved = read_json(self.settings_path, MAX_BYTES)
                 return {k: saved[k] for k in ("Horde", "url") if isinstance(saved.get(k), str)}
             except (OSError, ValueError, AttributeError, RecursionError):
                 log.error("Invalid portable settings file")
@@ -112,12 +115,61 @@ class Store:
             raise WorkflowError("Invalid workflow ID or chat path.")
         return path
 
-    def chat(self, key):
+    def conversations(self, key):
         path = self.chat_path(key)
-        return validate_turns(read_json(path)) if path.is_file() else []
+        obj = read_json(path, MAX_BYTES) if path.is_file() else []
+        if isinstance(obj, list):
+            # Legacy single transcripts stay readable without a migration on launch.
+            return {
+                "active": "main",
+                "threads": {"main": {"name": "Conversation", "turns": validate_turns(obj)}},
+            }
+        return self._validated_chats(obj)
 
-    def save_chat(self, key, turns):
-        save_json(self.chat_path(key), validate_turns(turns))
+    @staticmethod
+    def _validated_chats(obj):
+        if (
+            not isinstance(obj, dict)
+            or set(obj) != {"active", "threads"}
+            or not isinstance(obj["threads"], dict)
+            or len(obj["threads"]) > 100
+            or not isinstance(obj["active"], str)
+            or obj["active"] not in obj["threads"]
+        ):
+            raise WorkflowError("Invalid chat collection or over 100 conversations.")
+        for ident, thread in obj["threads"].items():
+            if (
+                not ID.fullmatch(ident)
+                or not isinstance(thread, dict)
+                or set(thread) != {"name", "turns"}
+                or not isinstance(thread["name"], str)
+                or not thread["name"].strip()
+                or len(thread["name"]) > 80
+            ):
+                raise WorkflowError("Invalid conversation name or ID.")
+            validate_turns(thread["turns"])
+        return obj
+
+    def chat(self, key):
+        obj = self.conversations(key)
+        return obj["threads"][obj["active"]]["turns"]
+
+    def save_conversations(self, key, obj):
+        save_json(self.chat_path(key), self._validated_chats(obj))
+
+    def save_chat(self, key, turns, thread=None):
+        obj = self.conversations(key)
+        thread = thread or obj["active"]
+        if thread not in obj["threads"]:
+            raise WorkflowError("This conversation is no longer available.")
+        obj["threads"][thread]["turns"] = validate_turns(turns)
+        self.save_conversations(key, obj)
+
+    def export_chat(self, text):
+        target = directory(self.root, "exports") / f"Chat-{uid()[:12]}.txt"
+        with target.open("x", encoding="utf-8") as stream:
+            stream.write(text)
+        return target
 
     def export(self, doc, name):
         if name.lower().endswith(".json"):

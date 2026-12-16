@@ -14,12 +14,19 @@ import struct
 import zlib
 from pathlib import Path
 
-from .images import MAX_PNG_BYTES, decode, encode
+from .images import (
+    MAX_PNG_BYTES,
+    PNG,
+    PREFIX,
+    data_url,
+    decode,
+    encode,
+    pixel_png,
+    png_chunks,
+)
 from .model import MAX_BYTES, ST_FIELDS, WorkflowError
 
 log = logging.getLogger(__name__)
-PNG = b"\x89PNG\r\n\x1a\n"
-PREFIX = "data:image/png;base64,"
 JSON_LIMIT = 2 * 1024 * 1024
 TEXT_LIMIT = (JSON_LIMIT + 2) // 3 * 4
 ARRAYS = ("tags", "alternate_greetings", "group_only_greetings")
@@ -145,36 +152,16 @@ def _text_chunk(data: bytes) -> bytes:
 
 def _split_png(raw: bytes) -> tuple[bytes, dict]:
     """Extract only the two recognized keys. Never inflate arbitrary metadata."""
-    if len(raw) > MAX_BYTES or not raw.startswith(PNG):
-        raise WorkflowError("Choose a valid card PNG of at most 16 MiB.")
     clean, records = bytearray(PNG), {}
-    offset = len(PNG)
-    seen_pixels = False
-    for i in range(65536):
-        if offset + 12 > len(raw):
-            break
-        length, kind = struct.unpack_from(">I4s", raw, offset)
-        end = offset + 12 + length
-        if end > len(raw) or (i == 0 and (kind != b"IHDR" or length != 13)):
-            break
-        expected = struct.unpack_from(">I", raw, end - 4)[0]
-        if zlib.crc32(memoryview(raw)[offset + 4 : end - 4]) != expected:
-            raise WorkflowError("PNG checksum mismatch. Choose an intact file.")
+    for kind, record in png_chunks(raw):
         if kind == b"tEXt":
-            key, _, payload = raw[offset + 8 : end - 4].partition(b"\0")
+            key, _, payload = record[8:-4].partition(b"\0")
             key = key.lower()
             if key in (b"chara", b"ccv3"):
                 records.setdefault(key, payload)
         elif kind not in (b"iTXt", b"zTXt", b"eXIf", b"tIME"):
-            clean.extend(raw[offset:end])
-        if kind == b"IDAT":
-            seen_pixels = True
-        if kind == b"IEND":
-            if seen_pixels and not length:
-                return bytes(clean), records
-            break
-        offset = end
-    raise WorkflowError("The PNG is damaged or incomplete.")
+            clean.extend(record)
+    return bytes(clean), records
 
 
 def _read_record(encoded: bytes) -> tuple[dict, str]:
@@ -188,7 +175,7 @@ def _read_record(encoded: bytes) -> tuple[dict, str]:
 
 
 def _png_url(raw: bytes) -> str:
-    return PREFIX + base64.b64encode(raw).decode("ascii")
+    return data_url(raw)
 
 
 def _png_bytes(image: str) -> bytes:
@@ -281,7 +268,7 @@ def write_card(node: dict, inputs: dict) -> str:
 def vision_pixels(image: str) -> str:
     """An image connection to a hosted LLM is not consent to send hidden text."""
     if not image.startswith(PREFIX):
-        return image
+        return data_url(pixel_png(image))
     raw = _png_bytes(image)
     if not any(kind in raw for kind in (b"tEXt", b"zTXt", b"iTXt", b"eXIf")):
         return image

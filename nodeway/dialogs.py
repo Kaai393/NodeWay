@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import logging
 import os
 import re
@@ -16,7 +15,7 @@ from PyQt6.QtCore import (
     QThreadPool,
     pyqtSignal,
 )
-from PyQt6.QtGui import QImageReader, QPixmap
+from PyQt6.QtGui import QImageReader, QKeySequence, QPixmap, QShortcut
 from PyQt6.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
@@ -37,15 +36,17 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from .horde import ANONYMOUS, SAMPLERS, SCHEDULER, fetch_samplers, horde_key
-from .images import MAX_PNG_BYTES, decode, encode, fit_image
+from .horde import ANONYMOUS, SAMPLERS, SCHEDULER, fetch_samplers, fetch_workers, horde_key
+from .images import MAX_PNG_BYTES, copy_pixels, data_url, decode, encode, fit_image
 from .model import (
-    DEFAULT_GENERATION,
     DEFAULT_SAMPLER,
     HORDE_MODELS,
     TITLES,
+    VISION_PORTS,
     WorkflowError,
+    generation_defaults,
     incoming,
+    min_image_count,
     size_links,
 )
 from .remote import fetch_models
@@ -199,6 +200,48 @@ class CatalogFetch(QRunnable):
             self.args = ()
 
 
+class WorkerCheck(QWidget):
+    def __init__(self, kind):
+        super().__init__()
+        self.model = HORDE_MODELS[kind]
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.check = button(
+            "Check workers",
+            "retry",
+            self.start,
+            tip="Public availability only. No prompt or API key is sent.",
+        )
+        self.check.setAutoDefault(False)
+        self.status = label("Availability varies.", name="hint")
+        self.status.setWordWrap(True)
+        row.addWidget(self.check)
+        row.addWidget(self.status, 1)
+
+    def start(self):
+        self.check.setEnabled(False)
+        self.status.setText("Checking...")
+        job = CatalogFetch(fetch_workers)
+        job.signals.finished.connect(self.loaded)
+        QThreadPool.globalInstance().start(job)
+
+    def loaded(self, rows, error):
+        self.check.setEnabled(True)
+        count = dict(rows).get(self.model)
+        if error:
+            text = "Unavailable. See Logs."
+        elif count is None:
+            text = "Not listed right now."
+        elif not count:
+            text = "No workers online. Try later."
+        else:
+            text = f"{count} worker{'s' if count != 1 else ''} online."
+        self.status.setText(text)
+        self.status.setToolTip(
+            error or "Current count only. Individual settings can limit matching."
+        )
+
+
 class CatalogPicker(QWidget):
     def __init__(self, form, subject):
         super().__init__(form)
@@ -324,6 +367,20 @@ def request_settings(owner, node):
     form.body.setSpacing(10)
     model = ModelPicker(form, node["model"], owner.credentials)
     form.fields.addRow("Model ID", model)
+    if not text_mode:
+        count = QSpinBox()
+        count.setAccessibleName("Image inputs")
+        count.setRange(min_image_count(owner.doc, node), len(VISION_PORTS))
+        count.setValue(node.get("imageCount", 1))
+        count.setToolTip("Up to five. Disconnect the last image to remove its socket.")
+        position = QComboBox()
+        position.setAccessibleName("Image placement")
+        position.addItems(["After user text", "Before user text"])
+        position.setCurrentIndex(int(node.get("imagesFirst", False)))
+        vision = QHBoxLayout()
+        vision.addWidget(count)
+        vision.addWidget(position, 1)
+        form.fields.addRow("Image inputs", vision)
     option = "suffix" if text_mode else "prefill"
     tail = QPlainTextEdit(node.get(option, ""))
     tail.setFixedHeight(78)
@@ -394,6 +451,8 @@ def request_settings(owner, node):
             patch.update(completionSeed=int(raw_seed) if raw_seed else None, echo=echo.isChecked())
         else:
             patch.update(
+                imageCount=count.value(),
+                imagesFirst=bool(position.currentIndex()),
                 completionTokens=completion_tokens.isChecked(),
                 effort=effort.currentText() if effort.currentIndex() else None,
                 jsonMode=json_mode.isChecked(),
@@ -405,23 +464,24 @@ def request_settings(owner, node):
 
 def generation_settings(owner, node):
     anon = horde_key(owner.credentials) == ANONYMOUS
-    steps = "8 to 12" if node["kind"] == "anima" else "8"
+    defaults = generation_defaults(node["kind"])
+    steps = {"anima": "8 to 12", "krea": "8", "moss": "25 to 50"}[node["kind"]]
     form = Form(
         owner,
         TITLES[node["kind"]] + " / Stable Horde",
         HORDE_MODELS[node["kind"]] + "\n"
-        f"Recommended: {DEFAULT_SAMPLER} / {SCHEDULER}, {steps} steps, CFG 1. Other samplers may be unsupported. "
+        f"Recommended: {DEFAULT_SAMPLER} / {SCHEDULER}, {steps} steps, CFG {defaults['cfg']:g}. "
         + (
-            "Anonymous generations are always shared with LAION."
+            "No key configured. Anonymous generations are always shared."
             if anon
-            else "Your configured Horde key will be used."
+            else "Anonymous mode skips your key and always shares the generation."
         ),
     )
-    defaults = DEFAULT_GENERATION
     cfg = {**defaults, **node}
     wired = size_links(owner.doc, node)
     form.fields.setSpacing(8)
     form.body.setSpacing(10)
+    form.fields.addRow("Availability", WorkerCheck(node["kind"]))
     sampler = SamplerPicker(form, cfg["sampler"])
     form.fields.addRow("Sampler", sampler)
     fields = {}
@@ -445,6 +505,8 @@ def generation_settings(owner, node):
     seed.setPlaceholderText("Random")
     options = {}
     for key, title in [
+        ("writeMetadata", "Write prompts and settings to PNG (Automatic1111)"),
+        ("useAnonymous", "Use anonymous queue (no account kudos, shared)"),
         ("downgrade", "Allow size / step reduction if needed"),
         ("replaceUnsafe", "Replace unsafe words"),
         ("shared", "Share with LAION"),
@@ -458,6 +520,14 @@ def generation_settings(owner, node):
         options[key] = toggle
     options["slow"].toggled.connect(options["extraSlow"].setEnabled)
     options["extraSlow"].setEnabled(cfg["slow"])
+
+    def update_sharing():
+        public = anon or options["useAnonymous"].isChecked()
+        options["shared"].setEnabled(not public)
+        options["shared"].setText("Shared automatically" if public else "Share with LAION")
+
+    options["useAnonymous"].toggled.connect(update_sharing)
+    update_sharing()
 
     def reset():
         seed.clear()
@@ -536,8 +606,26 @@ def row_settings(owner, row, name, index, count):
 
 
 def image_data(owner, clipboard=False, node=None):
+    filename = ""
     if clipboard:
-        image = QApplication.clipboard().image()
+        cb = QApplication.clipboard()
+        mime = cb.mimeData()
+        if mime:
+            for fmt in ("png", "jpeg", "webp"):
+                key = "image/" + fmt
+                if mime.hasFormat(key):
+                    raw = bytes(mime.data(key))
+                    if 0 < len(raw) <= MAX_PNG_BYTES:
+                        value = data_url(raw, fmt)
+                        try:
+                            decode(value)
+                            return value
+                        except WorkflowError:
+                            log.warning("Unreadable clipboard MIME; trying native bitmap")
+            if not mime.hasImage() and mime.hasUrls():
+                filename = next((url.toLocalFile() for url in mime.urls() if url.isLocalFile()), "")
+        if not filename:
+            image = cb.image()
     else:
         path = str(owner.store.root) if hasattr(owner, "store") else ""
         filename, _ = QFileDialog.getOpenFileName(
@@ -549,16 +637,18 @@ def image_data(owner, clipboard=False, node=None):
         )
         if not filename:
             return None
-        if node and node["kind"] == "image" and Path(filename).suffix.lower() == ".png":
-            # A non-resized image wire can be a card input. Preserve its tEXt
-            # chunks instead of letting Qt change the text compression format.
+    if filename:
+        fmt = Path(filename).suffix.lower().lstrip(".")
+        fmt = "jpeg" if fmt == "jpg" else fmt
+        if fmt in ("png", "jpeg", "webp"):
+            # Keep compressed text, EXIF and international text until an explicit edit.
             try:
                 with Path(filename).open("rb") as src:
                     raw = src.read(MAX_PNG_BYTES + 1)
             except OSError:
                 raise WorkflowError("Could not open that image file.") from None
-            if len(raw) <= MAX_PNG_BYTES and b"tEXt" in raw:
-                value = "data:image/png;base64," + base64.b64encode(raw).decode("ascii")
+            if len(raw) <= MAX_PNG_BYTES:
+                value = data_url(raw, fmt)
                 decode(value)
                 return value
         reader = QImageReader(filename)
@@ -597,23 +687,53 @@ def image_pixmap(data):
     return QPixmap()
 
 
-def fullscreen(owner, pix):
+def fullscreen(owner, value):
+    pix = QPixmap.fromImage(decode(value))
     view = QDialog(owner)
+    view.setModal(True)
     view.setWindowTitle("Image preview")
-    view.setStyleSheet("background:#101010")
+    view.setStyleSheet("QDialog { background:#101010; }")
     body = QVBoxLayout(view)
+    area = QScrollArea()
+    area.setAlignment(Qt.AlignmentFlag.AlignCenter)
     canvas = label()
     canvas.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    screen = owner.screen().size()
-    canvas.setPixmap(
-        pix.scaled(
-            screen.width() - 60,
-            screen.height() - 100,
-            Qt.AspectRatioMode.KeepAspectRatio,
-            Qt.TransformationMode.SmoothTransformation,
+    area.setWidget(canvas)
+    body.addWidget(area, 1)
+    controls = QHBoxLayout()
+    status = label(f"{pix.width()} x {pix.height()} px")
+    controls.addWidget(status)
+    controls.addStretch()
+
+    def resize_image(actual=False):
+        size = area.viewport().size()
+        fit = pix.size().scaled(size, Qt.AspectRatioMode.KeepAspectRatio)
+        shown = (
+            pix
+            if actual or fit.width() >= pix.width()
+            else pix.scaled(
+                fit, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
+            )
         )
-    )
-    body.addWidget(canvas, 1)
-    body.addWidget(button("Close  (Esc)", callback=view.accept))
+        canvas.setPixmap(shown)
+        canvas.resize(shown.size())
+
+    def copy():
+        try:
+            copy_pixels(QApplication.clipboard(), value)
+            status.setText(f"Copied {pix.width()} x {pix.height()} pixels")
+        except WorkflowError as exc:
+            log.error("Clipboard: %s", exc)
+            status.setText(str(exc))
+
+    controls.addWidget(button("Fit", "fit", resize_image))
+    controls.addWidget(button("100%", callback=lambda: resize_image(True)))
+    controls.addWidget(button("Copy image", "copy", copy))
+    controls.addWidget(button("Close  (Esc)", callback=view.accept))
+    body.addLayout(controls)
+    QShortcut(QKeySequence.StandardKey.Copy, view).activated.connect(copy)
     view.showFullScreen()
+    view.activateWindow()
+    resize_image()
     view.exec()
+    view.deleteLater()

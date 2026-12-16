@@ -1,3 +1,16 @@
+# NodeWay 1.5.0
+
+Changes since [1.4.0](https://github.com/LeiLeiMio393/NodeWay/tree/e3d42de8107f5bcd5990edf2d4a0929a3ea60487):
+
+- Gallery (Ctrl+G) combines a bounded session buffer with saved PNGs. Filter, inspect, copy at original resolution, save or reuse an image as a graph input.
+- Read Metadata and Remove Metadata nodes. Optional Automatic1111-compatible PNG parameters on Horde requests. Extract prompts from common ComfyUI graphs and EXIF comments. Preserve original image files.
+- Add MOSS-SFT alongside both Turbo models, with anonymous mode, recommended sampling settings and model-specific reset. Check current worker availability without sending a prompt or key.
+- Tasks (Ctrl+J) provides parallel workflow runs, pause, per-task cancellation, result inspection, snapshot recovery, re-run and persistent summaries. Late results no longer overwrite newer edits.
+- Named conversation threads, forks, in-session drafts, transcript export, Stop and direct editing of connected system and image inputs. Up to five ordered image inputs before or after user text. API consent and the return branch are shared with the existing workflow engine.
+- Socket drawing and hit testing now follow the node stack. Improve compact menus, full-screen preview, paste and clipboard handling, including encoded images and original versus resized pixels.
+- Increase the workflow file budget to 64 MiB to accommodate five embedded inputs. New generation previews stay out of workflow files. Older version 1 workflows and single-thread transcripts open without conversion on launch. Back up data before saving with this release.
+- Add Pillow for metadata reading. Reinstall `requirements.txt` in a local Python 3.10 environment. Add real desktop screenshots and offline tests for the new behavior.
+
 # NodeWay 1.4.0
 
 Changes since [1.3.0](https://github.com/LeiLeiMio393/NodeWay/tree/e6e7905da6d83d72b783f2512a90de1d94b9afc1):

@@ -22,7 +22,9 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def exchange(url, service, headers=None, data=None, *, timeout=120, method=None, binary=False):
+def exchange(
+    url, service, headers=None, data=None, *, timeout=120, method=None, binary=False, array=False
+):
     try:
         parts = urlsplit(url)
         if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
@@ -43,6 +45,10 @@ def exchange(url, service, headers=None, data=None, *, timeout=120, method=None,
         if binary:
             return raw
         obj = json.loads(raw)
+        if array:
+            if not isinstance(obj, list):
+                raise WorkflowError(f"{service}: expected a JSON array.")
+            return obj
         if not isinstance(obj, dict):
             raise WorkflowError(f"{service}: expected a JSON object.")
         return obj

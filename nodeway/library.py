@@ -180,8 +180,6 @@ class LibraryTree(QTreeWidget):
         self.future.clear()
 
     def travel(self, forward=False):
-        if self.owner.running:
-            return
         source, dest = (self.future, self.past) if forward else (self.past, self.future)
         if not source or not self.owner.can_leave():
             return
@@ -193,8 +191,6 @@ class LibraryTree(QTreeWidget):
         self.owner.open_doc(self.store.library[key][0], remember=False)
 
     def reload(self):
-        if self.owner.running:
-            return
         try:
             self.store.load()
             self.owner.notify("Library refreshed · working copy unchanged")
@@ -216,8 +212,6 @@ class LibraryTree(QTreeWidget):
             self.owner.update_chrome()
 
     def new_folder(self, parent=None):
-        if self.owner.running:
-            return
         current = self.currentItem()
         parent = parent or (current.data(0, FOLDER_ROLE) if current else None) or "workflows"
         name = dialogs.ask(
@@ -265,6 +259,8 @@ class LibraryTree(QTreeWidget):
     def remove_item(self, key, path):
         if not key and (not path or path in LIBRARIES):
             return
+        if key and self.owner.queue.chat_busy(key):
+            raise WorkflowError("Wait for the pending chat reply or cancel it in Tasks first.")
         prompt = "Delete this saved file and its chat?" if key else "Remove this empty folder?"
         option = QMessageBox.StandardButton
         if (

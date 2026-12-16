@@ -15,7 +15,9 @@ from PyQt6.QtGui import (
     QPen,
 )
 from PyQt6.QtWidgets import (
+    QApplication,
     QGraphicsDropShadowEffect,
+    QGraphicsItem,
     QGraphicsScene,
     QGraphicsView,
     QMenu,
@@ -32,6 +34,34 @@ def wire(start: QPointF, end: QPointF) -> QPainterPath:
     bend = max(56, abs(end.x() - start.x()) * 0.52)
     curve.cubicTo(start + QPointF(bend, 0), end - QPointF(bend, 0), end)
     return curve
+
+
+class SocketLayer(QGraphicsItem):
+    """A proxy's child shares its stacking order, even when only half a dot is covered."""
+
+    def __init__(self, canvas, proxy):
+        super().__init__(proxy)
+        self.canvas = canvas
+        self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+
+    def boundingRect(self):
+        return self.parentItem().boundingRect().adjusted(-10, -10, 10, 10)
+
+    def shape(self):
+        # Socket hit testing is handled by the view, not by the graphics scene.
+        return QPainterPath()
+
+    def paint(self, painter, option, widget=None):
+        card = self.parentItem().widget()
+        painter.setPen(QPen(QColor("#121212"), 2.4))
+        for (output, name), y in card.sockets.items():
+            pos = QPointF(card.width() if output else 0, y)
+            tint = self.canvas.linked_color(card.key, output, name)
+            painter.setBrush(QBrush(QColor(tint)))
+            painter.drawEllipse(pos, 6.8, 6.8)
+            if tint == "#858585":
+                painter.setBrush(QBrush(QColor("#252525")))
+                painter.drawEllipse(pos, 3.3, 3.3)
 
 
 class Canvas(QGraphicsView):
@@ -59,9 +89,12 @@ class Canvas(QGraphicsView):
         self.z = 1
 
     def rebuild(self):
+        previous = {key: proxy.zValue() for key, proxy in self.cards.items()}
         self.scene().clear()
         self.cards.clear()
         self.moving = self.panning = self.pending = None
+        self.viewport().unsetCursor()
+        self.z += 1
         for node in self.app.doc["nodes"]:
             w = Card(self.app, node)
             proxy = self.scene().addWidget(w)
@@ -71,15 +104,15 @@ class Canvas(QGraphicsView):
             shadow.setColor(QColor(0, 0, 0, 125))
             proxy.setGraphicsEffect(shadow)
             proxy.setPos(node["x"], node["y"])
-            proxy.setZValue(2 if self.selected == node["id"] else 1)
+            proxy.setZValue(self.z if self.selected == node["id"] else previous.get(node["id"], 1))
             self.cards[node["id"]] = proxy
+            SocketLayer(self, proxy)
         self.link_colors = {
             (edge["to"], edge["input"]): self.cards[edge["from"]].widget().color
             for edge in self.app.doc["links"]
         }
         if self.selected not in self.cards:
             self.selected = None
-        self.z = 2
         self.viewport().update()
 
     def zoom(self, factor):
@@ -126,16 +159,20 @@ class Canvas(QGraphicsView):
         # Skip entire cards before examining individual sockets on large graphs.
         best = None
         distance = 13**2
-        for key in reversed(self.cards):
-            proxy = self.cards[key]
-            box = proxy.sceneBoundingRect()
-            if not box.adjusted(-13, -13, 13, 13).contains(pos):
+        nearby = QRectF(pos.x() - 13, pos.y() - 13, 26, 26)
+        # Qt returns the topmost proxy first. An opaque card blocks underlying hits.
+        for proxy in self.scene().items(nearby, Qt.ItemSelectionMode.IntersectsItemBoundingRect):
+            if proxy.parentItem() is not None:
                 continue
+            key = proxy.widget().key
+            box = proxy.sceneBoundingRect()
             for (output, name), y in proxy.widget().sockets.items():
                 x = box.right() if output else box.left()
                 d = (x - pos.x()) ** 2 + (box.top() + y - pos.y()) ** 2
                 if d < distance:
                     best, distance = (key, output, name), d
+            if best or box.contains(pos):
+                break
         return best
 
     def linked_color(self, key, output, port):
@@ -211,24 +248,11 @@ class Canvas(QGraphicsView):
     def drawForeground(self, painter, rect):
         if not self.cards:
             self.empty_guide(painter)
-            return
-        for key, proxy in self.cards.items():
-            if not proxy.sceneBoundingRect().adjusted(-10, -10, 10, 10).intersects(rect):
-                continue
-            widget = proxy.widget()
-            if key == self.selected:
-                painter.setPen(QPen(QColor(widget.color), 1.6))
-                painter.setBrush(Qt.BrushStyle.NoBrush)
-                painter.drawRoundedRect(proxy.sceneBoundingRect().adjusted(-2, -2, 2, 2), 10, 10)
-            for output, name in widget.sockets:
-                pos = self.socket_pos(key, output, name)
-                tint = self.linked_color(key, output, name)
-                painter.setPen(QPen(QColor("#121212"), 2.4))
-                painter.setBrush(QBrush(QColor(tint)))
-                painter.drawEllipse(pos, 6.8, 6.8)
-                if tint == "#858585":
-                    painter.setBrush(QBrush(QColor("#252525")))
-                    painter.drawEllipse(pos, 3.3, 3.3)
+        elif self.selected in self.cards:
+            proxy = self.cards[self.selected]
+            painter.setPen(QPen(QColor(proxy.widget().color), 1.6))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(proxy.sceneBoundingRect().adjusted(-2, -2, 2, 2), 10, 10)
 
     def select(self, key):
         self.selected = key
@@ -355,6 +379,18 @@ class Canvas(QGraphicsView):
             super().contextMenuEvent(event)
 
     def keyPressEvent(self, event):
+        if event.matches(QKeySequence.StandardKey.Paste):
+            mime = QApplication.clipboard().mimeData()
+            node = node_by_id(self.app.doc, self.selected)
+            if (
+                node
+                and node["kind"] in ("image", "write_st_card")
+                and mime
+                and (mime.hasImage() or mime.hasFormat("image/png") or mime.hasUrls())
+            ):
+                self.app.load_image(self.selected, True)
+                event.accept()
+                return
         if event.key() == Qt.Key.Key_Escape:
             self.pending = None
             self.select(None)
@@ -371,8 +407,5 @@ class Canvas(QGraphicsView):
             self.app.duplicate_node(self.selected)
         elif event.key() == Qt.Key.Key_F:
             self.fit()
-        elif event.matches(QKeySequence.StandardKey.Paste) and self.selected:
-            if node_by_id(self.app.doc, self.selected)["kind"] in ("image", "write_st_card"):
-                self.app.load_image(self.selected, True)
         else:
             super().keyPressEvent(event)

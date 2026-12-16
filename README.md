@@ -1,10 +1,10 @@
-# NodeWay 1.4.0
+# NodeWay 1.5.0
 
 A portable, node-based text editor and LLM client for **Python 3.10 and PyQt6**. Compose a document, extract XML, sample a prompt or resize an image offline. Connect an OpenAI-compatible HTTPS endpoint or Stable Horde when you want generation. There are no local model backends.
 
-![NodeWay Editor with a small text workflow](docs/editor.png)
+![Two text inputs connected to Combine and MOSS-SFT in Editor](docs/editor.png)
 
-The screenshots show working sessions. **First launch is empty.** No example workflows or presets are installed. This desktop release continues [NodeWay 1.3.0](https://github.com/LeiLeiMio393/NodeWay/tree/e6e7905da6d83d72b783f2512a90de1d94b9afc1) and reads version 1 workflow JSON. See [changes](CHANGELOG.md).
+**First launch is empty.** Screenshots show the native interface with illustrative local data, not a benchmark of model output. No sample workflows or presets are installed. This desktop release continues [NodeWay 1.4.0](https://github.com/LeiLeiMio393/NodeWay/tree/e3d42de8107f5bcd5990edf2d4a0929a3ea60487) and reads version 1 workflow JSON and older chat files. See [changes](CHANGELOG.md). Back up your previous folder before upgrading: earlier versions cannot read the new node fields or multi-conversation chat format.
 
 ## Install and run
 
@@ -42,6 +42,8 @@ To upgrade, extract to a fresh directory. Back up your old folder. Copy only the
 Drag a header to move a node, drag blank space to pan, and scroll to zoom. **F** fits the graph. Use **Add Node**, the palette, or the canvas context menu. Click a text label or use **…** to rename a node. The menu also offers duplication, last-result inspection and deletion. One output can feed multiple inputs. A new connection replaces just that input’s wire. Invalid types and cycles are rejected. Right-click a dot to disconnect; Esc cancels a pending wire.
 
 Mark **Available in Lite Mode** in a node’s menu to include it in **Lite**. The editor and form share inputs, settings, outputs and the Run action. No separate copy of the graph is created.
+
+![The same working copy in Lite](docs/lite.png)
 
 Use **Ctrl+N** for a new workflow, **Ctrl+O** for JSON import, **Ctrl+D** to duplicate a selected node, **Ctrl+Z** and **Ctrl+Y** for undo and redo. **Ctrl+F** searches the library or Chat. **F1** opens help. Right-click a library item to export or delete it. Deleting a saved workflow also deletes its chat. Import assigns a fresh ID. Export creates a separate JSON file under `exports/`; existing copies are never overwritten.
 
@@ -92,7 +94,32 @@ The 17 text sockets are Name, Description, Personality, Scenario, First message,
 - The **Image** port supplies pixels to an image viewer, saver or vision-capable LLM. **Caption** is a separate, editable text output. The image menu offers full screen, clipboard copy and manual PNG save.
 - **Display Image** previews the result in memory. It writes no file unless you save manually. **Save Image** previews and saves a new PNG in `images/` after a successful run. Neither duplicates the preview in workflow JSON.
 - Old **Image Generation** placeholders open as **Image Input**. The local preview, ID, custom label and outgoing image wires survive. The unused incoming prompt wire is discarded, but its source is kept. This never creates an API request. Save a copy to keep the converted graph.
-- **Size Pick** offers landscape and portrait choices near 1 MP, including [Krea 2 Turbo’s 1K anchors](https://www.krea.ai/docs/user-guide/features/krea-2-turbo) and Anima shapes. Swap width and height with the arrows. Wire the numeric outputs to either image request. A wire overrides just its corresponding manual setting. Ports carry native values; the request shows the nearest legal multiple of 64 for Stable Horde, rounding half steps down. For example, 1376 × 768 requests 1344 × 768.
+- **Size Pick** offers landscape and portrait choices near 1 MP, including [Krea 2 Turbo’s 1K anchors](https://www.krea.ai/docs/user-guide/features/krea-2-turbo) and Anima shapes. Swap width and height with the arrows. Wire the numeric outputs to any image request. A wire overrides just its corresponding manual setting. Ports carry native values; the request shows the nearest legal multiple of 64 for Stable Horde, rounding half steps down. For example, 1376 × 768 requests 1344 × 768.
+
+### Recent images and full-resolution copy
+
+![Recent images in the Gallery](docs/gallery.png)
+
+- Open **Gallery** with **Ctrl+G**. It lists recent generated images even if no Save Image node is attached. Filter by **Temporary** or **Saved**. Saved images are read from the latest 120 `NodeWay-*.png` files in `images/`; refresh after making changes outside NodeWay. ST card exports have their own naming convention.
+- Temporary images are held only in memory (up to 36 or 64 MiB of encoded data, oldest first to expire). **Clear temporary** removes them from Gallery, not from other open views or previous task results. Close the application to release session data. New generation previews are never written into workflow, preset or recovery JSON unless explicitly reused as an input.
+- Double-click for full screen. Use **Fit** or **100%** and scroll. **Copy image** or **Ctrl+C** in the viewer copies the full pixel dimensions, not the scaled thumbnail, without embedded metadata. For a resized Image Input, its menu offers **Copy original image** and **Copy resized output** separately. A downstream preview gets the actual wire resolution. **Paste** or **Ctrl+V** on a selected Image Input accepts a clipboard bitmap, supported encoded image or local image file.
+- **Save PNG** writes a new file; **Use as input** creates an embedded Image Input in the active graph. The latter becomes part of the workflow when you save it. A full PNG save, not clipboard transfer, is the way to retain embedded text.
+
+### Generation metadata
+
+![Image Input feeding Read Metadata and Remove Metadata](docs/metadata.png)
+
+1. Open **Generation settings** on an image request and enable **Write prompts and settings to PNG (Automatic1111)**. This is off by default. The output PNG carries a `parameters` text record with the sent prompts, requested sampler, scheduler, steps and CFG, returned seed if available, actual dimensions, model and requested LoRAs. Worker substitutions or a downgrade can change the settings actually used. API keys, the chat transcript and the graph are not added. Review the prompts before sharing.
+2. Connect an image to **Read Metadata** and run, or choose **Metadata** in Gallery. The node has separate **Prompt**, **Negative Prompt** and **Metadata** text outputs. Wire a prompt back to a request, Combine, or Text Display. The reader supports PNG text including `iTXt` and `zTXt`, EXIF comments in JPEG/WebP, Automatic1111 parameters, and common ComfyUI API prompt and workflow graphs. Custom conditioning nodes may not yield separate prompts. Unrecognized text stays inspectable. Absent values are empty. Reading never runs embedded code or workflows.
+3. **Remove Metadata** outputs a new static PNG with only image samples, palette and transparency. Original PNG pixel chunks are reused. Other formats are decoded first. The original file is not modified. This also removes color profiles and character definitions. It does not erase visible text or watermarks. Connect **Save Image** if you need a file.
+
+## Tasks and history
+
+![Task queue and history](docs/tasks.png)
+
+**Ctrl+J** opens Tasks. Up to two independent workflow runs can execute concurrently. Further runs wait in submission order (12 total outstanding). Nodes within each run still execute once in dependency order. Every task uses its own workflow snapshot, active chat and API settings. Keep editing, switch workflows, inspect progress, pause dispatch, cancel a specific task, or clear finished history. Pausing does not interrupt running tasks. In-flight network calls may need to finish before cancellation takes effect, and the provider may still charge for work already submitted. No task is automatically retried.
+
+Results merge only into a compatible working copy. A late task cannot revert newer edits or a more recent result. **Details** inspects an individual run. **Load copy** opens a new unsaved workflow with the captured results. **Run again** opens a fresh copy and runs with current credentials, including the usual consent check. For conversations use **Retry** in Chat instead. Recent snapshots are held in memory (up to 10 with a 64 MiB target; the newest is retained). The last 100 status summaries, including workflow names and timing but not inputs, outputs, errors or API keys, are stored in `config/tasks.json`. Older sessions have summaries only.
 
 ## Hosted models
 
@@ -100,7 +127,9 @@ Set the **API URL** to your hosted OpenAI-compatible HTTPS base (for example `ht
 
 ### LLM Request: chat completion
 
-Connect System, User, structured History and/or a vision image. The chat endpoint receives a `messages` array. Set the token cap and field, temperature, top P, reasoning effort and JSON mode as supported. Reply and Thinking are separate outputs. Thinking is populated only when the provider returns `reasoning_content` or `reasoning`.
+Use **+** / **-** on the node, or **Image inputs** in Request settings, to expose one to five optional image sockets. The original `image` port stays first. Wired sockets cannot be removed until disconnected. Click **After text** to switch to **Before text**, or select placement in the dialog. Connected images are sent in numbered order around the user text as parts of one message. When Chat History supplies the user text, the images are attached to the user turn for this request only, before any post-history instructions. Missing sockets are skipped. An image-only message also works on supporting models. More images can incur higher charges and providers impose their own limits.
+
+Connect System, User, structured History or up to five vision images. The chat endpoint receives a `messages` array. Set the token cap and field, temperature, top P, reasoning effort and JSON mode as supported. Reply and Thinking are separate outputs. Thinking is populated only when the provider returns `reasoning_content` or `reasoning`.
 
 **Prefill** is optional. Type the beginning of an answer on the node or in **Request settings**, or wire a text output to Prefill. A connected value takes priority, including an empty string. A nonempty value is sent verbatim as the **final assistant message**, after all system, history, post-history, user and image content. It is not added to the transcript or automatically prepended to Reply. Some providers reject this or treat it as an ordinary turn instead of continuing. Clear or disconnect the input in that case; NodeWay does not retry a paid request automatically.
 
@@ -113,11 +142,19 @@ Connect System, User, structured History and/or a vision image. The chat endpoin
 
 ### Stable Horde and samplers
 
+Use **Check workers** in Generation settings for a snapshot of how many workers report serving this model. This optional check reads only the [public image catalog](https://aihorde.net/api/v2/status/models?type=image); it never sends your key or prompt or submits a job. Zero workers means generation may time out. If workers are available, their supported sizes and other settings can still vary.
+
 **Anima Turbo** (`Anima-Turbo-v1.1`) and **Krea 2 Turbo** (`Krea2-Turbo_fp8`) each request one image via [Stable Horde](https://aihorde.net/api/). Connect a prompt and, optionally, a negative prompt. Defaults are 1024 × 1024, 8 steps, CFG 1, `er_sde` and `simple`, random seed, slow workers allowed and automatic downgrading enabled. Adjust generation settings on the node. Requests use the service’s SFW settings. Anonymous requests have low priority and are shared. Worker availability, model licenses, costs and limits can change. Cancel stops queued work after the active network operation; completed work may still incur charges. The queue timeout is ten minutes.
 
 Both Turbo defaults match the [Horde recommendations](https://haidra.net/an-image-generation-studio-and-documentation-on-aihorde-net/). [Anima Turbo](https://aihorde.net/details/models/image/Anima-Turbo-v1.1) recommends 8 to 12 steps. [Krea 2 Turbo FP8](https://huggingface.co/AlperKTS/Krea2_FP8) recommends 8. These are recommended settings, not a guarantee of the best result for every prompt.
 
 In **Generation settings**, choose an override or leave **Default (er_sde)**. **Fetch samplers** reads the [public Horde sampler contract](https://aihorde.net/api/v2/status/sampler_constraints) in the background, with no API key or prompt. The list is service-wide, not a promise of model or worker support. Pairs explicitly rejected for `simple` are excluded. The built-in list works offline. Refreshing never silently changes a saved override, and a failed fetch leaves the existing choices usable. **Restore defaults** resets the override and other generation settings. Overrides are per node, not global.
+
+### MOSS-SFT and anonymous generation
+
+**MOSS-SFT** uses the Horde identifier [`MOSS-Image-SFT`](https://stablehorde.net/details/models/image/MOSS-Image-SFT/). Defaults follow the lower end of the published 25 to 50 steps: **25 steps, CFG 2.5, `er_sde`, `simple`, 1024 x 1024, one image**, slow workers and automatic downgrade enabled. Restore defaults returns to these values, not the Turbo defaults. A connected dimension still overrides the corresponding local setting.
+
+The **Use anonymous queue** switch is on by default for MOSS. This uses the public anonymous key, even if you have configured a personal key. Anonymous requests are shared and do not spend account kudos. Turn it off to use your configured key. Without a key the service remains anonymous. [Free-tier limits](https://github.com/Haidra-Org/AI-Horde/blob/main/horde/classes/stable/waiting_prompt.py) vary with queue pressure and model policy. The service can reduce the job or reject it, and a compatible worker must be available. No completion time or free quota is guaranteed.
 
 ### LoRA
 
@@ -125,14 +162,20 @@ In **Generation settings**, choose an override or leave **Default (er_sde)**. **
 
 1. Add **LoRA**. Enter the exact LoRA name or Civitai model page ID. Check **Version ID** only for a specific numeric Civitai **version** ID. Choose a LoRA compatible with the model's base. NodeWay never downloads weights.
 2. Set Model and CLIP strength independently from -5 to 5. Both default to 1. Optional trigger words are literal prompt text, not automatic trigger discovery.
-3. Connect the purple output to a numbered LoRA input on either Horde node. An output can feed both nodes. Stable Horde accepts **at most five adapters per generation** ([server validator](https://github.com/Haidra-Org/AI-Horde/blob/469a9b65d3f3e46009fffa6536dc92ce244aea4c/horde/validation.py#L239-L244), [payload specification](https://aihorde.net/api/swagger.json)). Uncheck **Enabled** to bypass an adapter and its triggers without deleting wires.
+3. Connect the purple output to a numbered LoRA input on any Horde node. An output can feed multiple requests. Stable Horde accepts **at most five adapters per generation** ([server validator](https://github.com/Haidra-Org/AI-Horde/blob/469a9b65d3f3e46009fffa6536dc92ce244aea4c/horde/validation.py#L239-L244), [payload specification](https://aihorde.net/api/swagger.json)). Uncheck **Enabled** to bypass an adapter and its triggers without deleting wires.
 4. Active adapters go into `params.loras` in socket order. If the prompt is `valley`, the triggers are `soft ink` and `grain`, and the negative input is `fog`, the submitted text is `valley, soft ink, grain###fog`. The source text is unchanged. With no active adapters the LoRA field is omitted. Adapter availability depends on the worker; reported download, format and base-model problems are recorded in **Logs**.
 
 ## Chat
 
+![A conversation connected to a workflow](docs/chat.png)
+
 Start on the **Chat** tab. **Connect model** lets you choose or configure a request and wire the required nodes into your working copy. Nothing is added to the library until you save. Alternatively, wire **Chat History → LLM Request → Return Chat Response** yourself. Add a Text Input to System for context. The selected replies are sent as structured messages, not a flattened transcript. Optional post-history instructions follow the transcript; a connected Post overrides the text field. You can connect one reply to another request for a second pass. Use exactly one Return Chat Response.
 
-Enter sends, Shift+Enter inserts a line break. Edit, copy, filter or remove messages, or copy the full selected conversation. **Retry** uses the prefix before a reply and adds an alternative. Use the arrows to switch versions without losing later turns. Retry the last user message after a failed call. Declining the initial send confirmation keeps the draft. Send and Retry execute only the return branch. Run in Editor or Lite evaluates the whole workflow and appends any returned answer. Chat is stored separately per workflow ID.
+Enter sends, Shift+Enter inserts a line break. Edit, copy, filter or remove messages, or copy the full selected conversation. **Retry** uses the prefix before a reply and adds an alternative. Use the arrows to switch versions without losing later turns. Retry the last user message after a failed call. Declining the initial send confirmation keeps the draft. Send and Retry execute only the return branch. Run in Editor or Lite evaluates the whole workflow and appends any returned answer. Conversations are stored separately per workflow ID.
+
+Use **+** next to the conversation name to start another thread in the same workflow. Use the title menu to switch, rename, export the selected transcript to `exports/`, or delete a thread. The message menu can **Fork conversation here** (copies the prefix including reply variants) or add the selected message as a Text Input in Editor. Drafts are retained in memory while switching threads. Only one reply per thread can be pending. Start a different conversation while waiting; a reply returns to its original thread. **Stop** cancels that task, and a failed call leaves the user turn available for Retry.
+
+The **T** button edits the actual System input. If it is empty it can create a wired Text Input; if a processing node supplies it, edit that node instead. Attach files using the paperclip or paste an image into the composer. Each creates an Image Input in Editor and connects the next free socket. These are **workflow inputs shared by all threads**, not private per-turn attachments. They remain connected on subsequent requests until disconnected via the paperclip or Editor. Disconnecting leaves the source node intact. With multiple LLMs, choose the active request from the model button. Chat never sends through a separate hidden model.
 
 ## Portable data and privacy
 
@@ -140,15 +183,13 @@ NodeWay keeps its application data relative to `nw.py`, regardless of your curre
 
 The LLM key is session-only. **The API URL and any entered Stable Horde key are stored as plain text in `config/settings.json`.** To avoid saving keys, leave the fields blank and set `NODEWAY_API_URL`, `NODEWAY_API_KEY` or `STABLE_HORDE_API_KEY` in the environment. Do not share your private data folders. HTTPS verifies certificates and does not follow redirects. Endpoints and API keys cannot be configured by workflow files.
 
-Review imported graphs before running. API requests may cost money and send connected inputs to your provider or community workers. Do not send sensitive data. Exports can include input text, embedded images and cached Text Display results, including chat-derived text. Limits: 16 MiB per JSON file, about 9 MB per embedded image, two million characters per field, 300 nodes, 3,000 connections and 500 Combine rows. Large changes may require a smaller embedded image or a split workflow.
+Review imported graphs before running. API requests may cost money and send connected inputs to your provider or community workers. Do not send sensitive data. Exports can include input text, embedded images and cached Text Display results, including chat-derived text. Limits: 64 MiB per workflow or preset, 16 MiB per chat collection, about 9 MB per embedded image, two million characters per field, 300 nodes, 3,000 connections and 500 Combine rows. Large changes may require a smaller embedded image or a split workflow.
 
 ## Publish with GitHub Desktop
 
 1. Sign in to GitHub Desktop. Fully extract **NodeWay.zip** outside another Git repository, preserving hidden files. Select the nested **NodeWay** directory that contains `nw.py`, `nodeway/`, `docs/`, `tests/`, `README.md`, `requirements.txt`, `LICENSE`, `.gitignore`, `.gitattributes` and the hidden `.git/` directory. Do not select the ZIP or its parent folder.
 2. For a new repository, use **File → Add Local Repository** in GitHub Desktop. Choose that directory, then **Publish repository**. The archive has one local commit on `main`, no remote and no hooks. A clean Changes tab is expected. Nothing has been published automatically.
-3. If you already made a blank remote, use **File → Clone Repository** in GitHub Desktop to clone it into a separate directory. Copy the extracted **source files and folders** into the clone, including `.gitignore` and `.gitattributes`, but **not** the archive’s `.git/`, `.venv/` or runtime folders. Review Changes, commit to `main`, then publish the branch or push origin. Keep the clone’s own `.git/` directory.
-
-Alternatively, for an already-created **empty** remote, open the extracted repository in a terminal, run `git remote add origin https://github.com/OWNER/REPOSITORY.git` with your own names, then `git push -u origin main`. Do not force-push over existing files.
+3. For an **already-created empty remote** with no README, license or initial commit, keep the extracted repository intact. From that directory use `git remote add origin https://github.com/OWNER/REPOSITORY.git` with your own names. Then use **Publish branch** in Desktop, or `git push -u origin main`. Do not force-push over existing files. Git uses `.git/` locally to push the tracked source, not the `.git/` folder itself.
 
 GitHub’s own source snapshots do not include `.git/`. If an extractor skipped dot folders, recover the full ZIP contents first. From the extracted folder, `git rev-parse --show-toplevel` should print that exact folder. If starting from a source snapshot instead, initialize a repository with `git init -b main`, `git add .` and `git commit -m "Initial NodeWay source"` before adding it to Desktop. Confirm that no private files are staged.
 
@@ -158,4 +199,4 @@ With the dependencies installed, run `python nw.py --check` for an offscreen fir
 
 ## License
 
-NodeWay source is released under the [MIT License](LICENSE). The archive does not bundle PyQt6 or Qt. PyQt6 is separately available under the GPLv3 or a Riverbank commercial license. Qt and the other dependencies have their own terms. Review these before distributing combined applications or binaries.
+NodeWay source is released under the [MIT License](LICENSE). The archive contains source only. PyQt6, Qt and Pillow are installed separately. PyQt6 is separately available under the GPLv3 or a Riverbank commercial license. Qt and the other dependencies have their own terms. Review these before distributing combined applications or binaries.

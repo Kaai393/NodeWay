@@ -6,9 +6,8 @@ import logging
 import time
 from copy import deepcopy
 from pathlib import Path
-from threading import Event
 
-from PyQt6.QtCore import QRectF, QSize, Qt, QThread, QTimer, pyqtSignal
+from PyQt6.QtCore import QRectF, QSize, Qt, QTimer
 from PyQt6.QtGui import QCursor, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QApplication,
@@ -31,10 +30,10 @@ from .canvas import Canvas
 from .card_editor import portrait
 from .cards import WIDTHS, Lite, elide
 from .chat import Chat
-from .conversation import chat_branch, history
-from .engine import execute
+from .conversation import chat_branch, with_response
+from .gallery import Gallery, GalleryDialog
 from .horde import ANONYMOUS, horde_key
-from .images import decode, input_value, save_images
+from .images import copy_pixels, input_value, save_images
 from .library import FOLDER_ROLE, ID_ROLE, LibraryTree
 from .model import (
     HORDE_MODELS,
@@ -56,6 +55,7 @@ from .model import (
     validate,
 )
 from .remote import api_base
+from .runs import MAX_OUTSTANDING, RunQueue, TaskDialog, compatible
 from .storage import Store, read_json, save_json
 from .visuals import ACCENT, COLORS, button, icon, label, pixmap
 
@@ -75,11 +75,17 @@ for literal text. Use Combine to join several inputs; click a row to
 set its order, prefix and postfix. XML Parser can discover output tags.
 
 Image Input can limit the long edge, short edge or total megapixels.
-Size Pick supplies width and height to either Stable Horde model.
+Size Pick supplies dimensions to all three Stable Horde models.
 Wire up to five LoRA outputs to a model. Triggers follow the positive
 prompt in socket order. Fetch samplers in Generation settings.
 Display Image previews in memory. Save Image writes to images/ on Run.
 Use the image menu to view full-screen, copy or save manually.
+Ctrl+G opens recent images. Ctrl+J opens queued runs and history.
+Two workflows can run at once. Load a recent task to recover its
+inputs and results without replacing changes in the current document.
+Use Ctrl+V to paste into an Image Input. Full-screen Copy preserves
+the complete image. Generate with Write prompts and settings enabled
+to embed metadata. Read Metadata and Remove Metadata take image wires.
 
 Use a node’s menu to choose Available in Lite Mode. Chat can connect
 a model on demand. For manual wiring use Chat History → LLM Request
@@ -92,6 +98,7 @@ Ctrl+D         Duplicate selection      Ctrl+K   Find a node
 F                 Fit graph                         Esc       Cancel connection
 
 LLM Request can end with an assistant Prefill for supported models.
+Add up to five image inputs with +. Click After text to reverse placement.
 Text Completion sends a raw Prompt to /completions, with an optional
 Suffix for insertion. Wires override typed Prefill and Suffix values.
 
@@ -110,40 +117,6 @@ Drag a file to a folder or right-click to move, rename, export or delete.
 Ctrl+F searches names and paths. Enter opens a match. Alt+Left and
 Alt+Right revisit saved workflows; F5 rescans without replacing your work.
 The most recent working copy is restored on startup."""
-
-
-class Worker(QThread):
-    completed = pyqtSignal(object, object)
-    failed = pyqtSignal(str)
-    progress = pyqtSignal(str)
-
-    def __init__(self, doc, credentials, parent, messages, chat_only):
-        super().__init__(parent)
-        self.doc, self.credentials = doc, credentials
-        self.messages, self.chat_only = messages, chat_only
-        self.stop = Event()
-        self.root = parent.store.root
-
-    def run(self):
-        try:
-            graph, values = execute(
-                self.doc,
-                self.credentials,
-                lambda n: self.progress.emit("Running " + n["label"] + "..."),
-                root=self.root,
-                chat_only=self.chat_only,
-                history=self.messages,
-                cancel=self.stop,
-                progress=self.progress.emit,
-            )
-            self.completed.emit(graph, values)
-        except WorkflowError as exc:
-            self.failed.emit(str(exc))
-        except Exception:
-            log.exception("Unexpected workflow failure")
-            self.failed.emit("Unexpected workflow failure. See the log for details.")
-        finally:
-            self.credentials.clear()
 
 
 def bar(name, height, padding=14):
@@ -167,7 +140,11 @@ class Window(QMainWindow):
         self.results = {}
         self.undo_stack, self.redo_stack = [], []
         self.last_change = (None, 0)
-        self.running = False
+        self.queue = RunQueue(self)
+        self.gallery = Gallery(self)
+        self.applied_run = 0
+        self.close_pending = False
+        self.gallery_dialog = self.task_dialog = None
         self.mode = 0
         self.setWindowIcon(icon("brand"))
         # Keep the restored size usable even if the desktop ignores maximization.
@@ -201,6 +178,9 @@ class Window(QMainWindow):
         self.stack.addWidget(self.chat)
         workspace.addWidget(self.stack, 1)
         self.footer()
+        self.queue.changed.connect(self.update_queue)
+        self.queue.progress.connect(self.notify)
+        self.queue.settled.connect(self.finished_run)
         self.session_timer = QTimer(self)
         self.session_timer.setSingleShot(True)
         self.session_timer.timeout.connect(self.write_session)
@@ -217,6 +197,8 @@ class Window(QMainWindow):
             ("Ctrl+Y", self.redo),
             ("Ctrl+Shift+Z", self.redo),
             ("Ctrl+K", self.focus_palette),
+            ("Ctrl+G", self.show_gallery),
+            ("Ctrl+J", self.show_tasks),
             ("Ctrl+F", self.find),
             ("Ctrl+Shift+N", self.list.new_folder),
             ("Alt+Left", self.list.travel),
@@ -253,9 +235,39 @@ class Window(QMainWindow):
             self.tabs.append(b)
             row.addWidget(b)
         row.addStretch()
-        row.addWidget(button("API settings", "tune", self.settings))
-        row.addWidget(button("Help", "help", self.help, tip="Desktop shortcuts (F1)", flat=True))
+        self.tools = {}
+        for name, symbol, call, tip in (
+            ("Gallery", "gallery", self.show_gallery, "Recent images (Ctrl+G)"),
+            ("Tasks", "tasks", self.show_tasks, "Queue and task history (Ctrl+J)"),
+            ("API settings", "tune", self.settings, "API settings"),
+            ("Help", "help", self.help, "Desktop shortcuts (F1)"),
+        ):
+            control = button(name, symbol, call, tip=tip, flat=name != "API settings")
+            row.addWidget(control)
+            self.tools[name] = control
         self.root.addWidget(top)
+
+    @property
+    def running(self):
+        return bool(self.queue.active)
+
+    @property
+    def chat_busy(self):
+        return self.queue.chat_busy(self.doc["id"], self.chat.thread_id)
+
+    def show_gallery(self):
+        if self.gallery_dialog is None:
+            self.gallery_dialog = GalleryDialog(self)
+        self.gallery_dialog.show()
+        self.gallery_dialog.raise_()
+        self.gallery_dialog.activateWindow()
+
+    def show_tasks(self):
+        if self.task_dialog is None:
+            self.task_dialog = TaskDialog(self)
+        self.task_dialog.show()
+        self.task_dialog.raise_()
+        self.task_dialog.activateWindow()
 
     def build_sidebar(self):
         sidebar = QFrame()
@@ -343,11 +355,14 @@ class Window(QMainWindow):
     def filter_nodes(self, text):
         term = text.strip().casefold()
         aliases = {
-            "llm": "chat completion prefill",
+            "llm": "chat completion prefill vision",
             "text_completion": "llm prompt",
             "lora": "stable horde adapter",
             "anima": "stable horde image request",
             "krea": "stable horde image request",
+            "moss": "stable horde image request moss-image-sft moss sft",
+            "read_metadata": "png info prompt automatic1111 comfyui exif",
+            "strip_metadata": "clear clean strip purge exif",
         }
         matched = False
         for kind, btn in self.node_buttons.items():
@@ -365,15 +380,12 @@ class Window(QMainWindow):
                 return
 
     def focus_palette(self):
-        if not self.running:
-            self.switch(0)
-            self.sidebar.show()
-            self.node_search.setFocus()
-            self.node_search.selectAll()
+        self.switch(0)
+        self.sidebar.show()
+        self.node_search.setFocus()
+        self.node_search.selectAll()
 
     def find(self):
-        if self.running:
-            return
         if self.mode == 2:
             self.chat.find()
             return
@@ -468,6 +480,10 @@ class Window(QMainWindow):
             self.compact = compact
             self.top.setFixedHeight(45 if compact else 59)
             self.brand.setMinimumWidth(115 if compact else 180)
+            for name, control in self.tools.items():
+                control.setText("" if compact else "  " + name)
+                control.setStyleSheet("padding:6px;" if compact else "")
+            self.update_queue()
             for tab in self.tabs:
                 tab.setFixedHeight(44 if compact else 58)
                 tab.setStyleSheet("padding:5px 10px;" if compact else "")
@@ -577,6 +593,9 @@ class Window(QMainWindow):
         )
 
     def redraw(self):
+        if self.view.moving or QApplication.activePopupWidget():
+            self.refresh_timer.start(50)
+            return
         if self.mode == 1:
             self.lite.rebuild()
             return
@@ -609,7 +628,7 @@ class Window(QMainWindow):
             self.refresh_timer.start(0)
 
     def undo(self, reverse=False):
-        if self.running or self.mode == 2:
+        if self.mode == 2:
             return
         src, dst = (
             (self.redo_stack, self.undo_stack) if reverse else (self.undo_stack, self.redo_stack)
@@ -672,6 +691,7 @@ class Window(QMainWindow):
         if remember and self.doc["id"] != doc["id"]:
             self.list.remember(self.doc["id"])
         self.doc = deepcopy(doc)
+        self.applied_run = 0
         self.chat.load()
         self.results = {}
         self.last_change = (None, 0)
@@ -688,8 +708,6 @@ class Window(QMainWindow):
         self.session_timer.start(250)
 
     def select_library(self, item):
-        if self.running:
-            return
         key = item.data(0, ID_ROLE)
         if not key:
             if item.data(0, FOLDER_ROLE):
@@ -720,7 +738,7 @@ class Window(QMainWindow):
         menu.exec(QCursor.pos())
 
     def new(self, parent=None):
-        if self.running or not self.can_leave():
+        if not self.can_leave():
             return
         name, folder = self.list.save_destination(
             "New workflow", "Untitled Workflow", parent=parent
@@ -742,8 +760,6 @@ class Window(QMainWindow):
             self.apply({**self.doc, "name": name})
 
     def save(self, copy=False, preset=False):
-        if self.running:
-            return False
         doc = deepcopy(self.doc)
         folder = self.list.selection_folder(preset)
         if copy:
@@ -771,8 +787,6 @@ class Window(QMainWindow):
         return True
 
     def import_file(self, filename=None):
-        if self.running:
-            return
         if not filename:
             filename, _ = QFileDialog.getOpenFileName(
                 self,
@@ -812,15 +826,36 @@ class Window(QMainWindow):
 
     def add_menu(self, point, scene_pos):
         menu = QMenu(self)
+        groups = {}
         for kind, title in TITLES.items():
-            menu.addAction(
+            target = menu
+            if self.compact:
+                section = (
+                    "Chat and models"
+                    if kind in (*LLM_KINDS, "history", "return")
+                    else "Stable Horde"
+                    if kind in (*HORDE_MODELS, "size", "lora")
+                    else "Images"
+                    if kind in (*IMAGE_KINDS, "read_metadata")
+                    else "Text"
+                )
+                if section not in groups:
+                    groups[section] = menu.addMenu(section)
+                target = groups[section]
+            target.addAction(
                 icon(kind, COLORS[kind]),
                 title,
                 lambda checked=False, k=kind: self.add_node(k, scene_pos),
             )
         menu.exec(point)
 
-    def add_node(self, kind, position=None):
+    def add_picture(self, value):
+        self.switch(0)
+        previous = len(self.doc["nodes"])
+        self.add_node("image", picture=value)
+        return previous < len(self.doc["nodes"])
+
+    def add_node(self, kind, position=None, *, picture=None, text=None):
         if len(self.doc["nodes"]) >= 300:
             self.notify("Maximum of 300 nodes reached.", True)
             return
@@ -864,6 +899,10 @@ class Window(QMainWindow):
             self.notify("Add nodes closer to the center of the canvas.", True)
             return
         node = make_node(kind, round(x), round(y))
+        if picture:
+            node["image"] = picture
+        if text is not None:
+            node["text"] = text
         number = 2
         while any(n["label"] == node["label"] for n in self.doc["nodes"]):
             node["label"] = f"{TITLES[kind]} {number}"
@@ -1041,35 +1080,48 @@ class Window(QMainWindow):
         except WorkflowError as exc:
             self.notify(str(exc), True)
 
-    def image_value(self, key):
+    def inspect_metadata(self, result):
+        text = "\n\n".join(
+            f"{title}:\n{result.get(port) or '(none)'}"
+            for port, title in (
+                ("prompt", "Prompt"),
+                ("negative", "Negative Prompt"),
+                ("metadata", "Metadata"),
+            )
+        )
+        dialogs.show_text(self, "Image metadata", text)
+
+    def image_value(self, key, original=False):
         node = node_by_id(self.doc, key)
+        if not node:
+            return ""
         if node["kind"] in ST_KINDS:
             return portrait(self, node)
         if node["kind"] == "image":
-            return input_value(node)
-        if node["kind"] in IMAGE_VIEWS:
-            return self.results.get(key, {}).get("image", "")
-        return node.get("image", "")
+            return node.get("image", "") if original else input_value(node)
+        return self.results.get(key, {}).get("image", node.get("image", ""))
 
     def preview_image(self, key):
         try:
-            pix = dialogs.image_pixmap(self.image_value(key))
-            if pix.isNull():
+            data = self.image_value(key, original=True)
+            if not data:
                 raise WorkflowError("There is no readable preview yet.")
-            dialogs.fullscreen(self, pix)
+            dialogs.fullscreen(self, data)
         except WorkflowError as exc:
             self.notify(str(exc), True)
 
-    def copy_image(self, key):
+    def copy_image(self, key, original=False):
         try:
-            QApplication.clipboard().setImage(decode(self.image_value(key)))
-            self.notify("Image copied")
+            copy_pixels(QApplication.clipboard(), self.image_value(key, original))
+            self.notify("Full image copied")
         except WorkflowError as exc:
             self.notify(str(exc), True)
 
     def save_image(self, key):
         try:
-            saved = save_images(self.store.root, {key: self.image_value(key)})
+            value = self.image_value(key)
+            saved = save_images(self.store.root, {key: value})
+            self.gallery.saved(value, saved[key])
             self.notify("Saved to images/" + saved[key])
         except WorkflowError as exc:
             self.notify(str(exc), True)
@@ -1079,10 +1131,12 @@ class Window(QMainWindow):
     def image_actions(self, key):
         menu = QMenu(self)
         full = menu.addAction("Full screen")
-        copy = menu.addAction("Copy image")
-        save = menu.addAction("Save to ./images")
         node = node_by_id(self.doc, key)
-        output = node["kind"] in IMAGE_VIEWS or (
+        resized = node["kind"] == "image" and node.get("resize")
+        copy = menu.addAction("Copy original image" if resized else "Copy image")
+        small = menu.addAction("Copy resized output") if resized else None
+        save = menu.addAction("Save output to ./images")
+        output = node["kind"] in (*IMAGE_VIEWS, *HORDE_MODELS) or (
             node["kind"] in ST_KINDS and incoming(self.doc, node, "image")
         )
         reader = node["kind"] == "read_st_card"
@@ -1093,12 +1147,16 @@ class Window(QMainWindow):
         if selection == full:
             self.preview_image(key)
         elif selection == copy:
+            self.copy_image(key, original=True)
+        elif small and selection == small:
             self.copy_image(key)
         elif selection == save:
             self.save_image(key)
         elif selection == remove:
             if output:
                 self.results.pop(key, None)
+                if node["kind"] in HORDE_MODELS and node.get("image"):
+                    self.patch(key, {"image": None})
                 self.refresh_timer.start(0)
             elif reader:
                 self.patch(key, {"image": None, "stFields": {}, "stVersion": None})
@@ -1106,13 +1164,17 @@ class Window(QMainWindow):
                 self.patch(key, {"image": None})
 
     def run(self, chat_only=False, retry=None, user_message=None):
-        if self.running:
-            return
         if self.mode == 2 and not chat_only:
             self.chat.send()
             return
         if not self.doc["nodes"]:
             self.notify("Add a node before running.")
+            return
+        if len(self.queue.active) >= MAX_OUTSTANDING:
+            self.notify("Queue full. Check Tasks (Ctrl+J).", True)
+            return
+        if self.chat_busy and any(n["kind"] == "return" for n in self.doc["nodes"]):
+            self.notify("A reply is in progress for this conversation.")
             return
         try:
             branch = chat_branch(self.doc) if chat_only else self.doc["nodes"]
@@ -1139,7 +1201,7 @@ class Window(QMainWindow):
                 text += "\nThis includes the active chat history."
             if any(
                 n["kind"] in HORDE_MODELS
-                and (n.get("shared") or horde_key(self.credentials) == ANONYMOUS)
+                and (n.get("shared") or horde_key(self.credentials, n) == ANONYMOUS)
                 for n in branch
             ):
                 text += "\nShared or anonymous generations are shared with LAION."
@@ -1150,79 +1212,119 @@ class Window(QMainWindow):
             self.chat.approved = chat_only
         if user_message is not None and not self.chat.accept_user(user_message):
             return
-        self.running = True
-        self.retry = retry
-        self.toggle_run_state(True)
-        self.start_time = time.monotonic()
-        log.info("Run started: %d nodes", len(branch))
-        self.worker = Worker(
-            self.doc, self.credentials.copy(), self, history(self.chat.turns, retry), chat_only
+        try:
+            job = self.queue.submit(
+                self.doc, self.credentials, self.chat.turns, self.chat.thread_id, chat_only, retry
+            )
+            self.notify(f"#{job.number}  {job.state}")
+        except WorkflowError as exc:
+            self.notify(str(exc), True)
+
+    def update_queue(self):
+        count = len(self.queue.active)
+        self.stop_button.setVisible(bool(count))
+        self.stop_button.setEnabled(any(j.state != "Cancelling" for j in self.queue.active))
+        self.stop_button.setText("  Cancel run" if count < 2 else f"  Manage {count} tasks")
+        self.stop_button.setIcon(icon("close" if count < 2 else "tasks"))
+        self.counts.setVisible(not (self.compact and count))
+        self.tools["Tasks"].setText(
+            ("" if self.compact else "  Tasks") + (f"  {count}" if count else "")
         )
-        self.worker.progress.connect(self.notify)
-        self.worker.completed.connect(self.finished_run)
-        self.worker.failed.connect(self.run_error)
-        self.worker.finished.connect(self.unlock)
-        self.worker.finished.connect(self.worker.deleteLater)
-        self.worker.start()
+        self.chat.set_busy(self.chat_busy)
+        if self.close_pending and not count:
+            QTimer.singleShot(0, self.close)
 
-    def run_error(self, message):
-        if self.worker.stop.is_set():
-            self.notify("Run cancelled")
-            log.info("Run cancelled")
+    def _commit_reply(self, job):
+        node = next(n for n in job.output["nodes"] if n["kind"] == "return")
+        value = job.values[node["id"]]["text"]
+        key = job.snapshot["id"]
+        try:
+            saved = self.store.conversations(key)["threads"].get(job.thread_id)
+            if not saved or saved["turns"] != job.turns:
+                raise WorkflowError("Conversation changed while the task was running.")
+            if self.doc["id"] == key and self.chat.thread_id == job.thread_id:
+                if not self.chat.receive(value, job.retry):
+                    raise WorkflowError("Could not save this reply.")
+            else:
+                self.store.save_chat(key, with_response(job.turns, value, job.retry), job.thread_id)
+        except (OSError, ValueError, RecursionError):
+            log.exception("Cannot attach task response to its original chat")
+            job.note = "Reply not saved. Open Tasks for the result."
+            dialogs.show_text(self, "Unsaved chat response", value)
+
+    def finished_run(self, job, rendered):
+        self.gallery.record(rendered, job.values)
+        if job.state != "Completed":
+            self.notify(job.note, job.state == "Failed")
             return
-        self.notify(message, True)
-        QMessageBox.warning(self, "Workflow stopped", message)
-
-    def finished_run(self, doc, values):
-        if self.worker.chat_only:
-            self.results.update(values)
+        same_chat = job.thread_id == self.chat.thread_id or not any(
+            n["kind"] == "history" for n in job.snapshot["nodes"]
+        )
+        if same_chat and job.number >= self.applied_run and compatible(self.doc, job.snapshot):
+            self.applied_run = job.number
+            self.results = (
+                {**self.results, **job.values} if job.mode == "Chat" else job.values.copy()
+            )
+            # Only merge fields written by evaluation; never revert a drag, label or Lite edit.
+            nodes = []
+            for current, output in zip(self.doc["nodes"], job.output["nodes"]):
+                key = {"display": "text", "xml": "tags"}.get(current["kind"])
+                if key and current["id"] in job.values:
+                    current = {**current, key: output[key]}
+                nodes.append(current)
+            approved = self.chat.approved
+            self.apply({**self.doc, "nodes": nodes})
+            self.chat.approved = approved
+            self.refresh_timer.start(0)
         else:
-            self.results = values
-        approved = self.chat.approved
-        self.apply(doc)
-        self.chat.approved = approved
-        for node in doc["nodes"]:
-            if node["kind"] == "return" and not self.chat.receive(
-                values[node["id"]]["text"], self.retry
-            ):
-                dialogs.show_text(self, "Unsaved chat response", values[node["id"]]["text"])
-                return
-        self.refresh_timer.start(0)
-        duration = (time.monotonic() - self.start_time) * 1000
-        saved = sum("filename" in result for result in values.values())
-        summary = f"  ·  {saved} saved to images/" if saved else ""
-        self.notify(f"Completed in {duration:.0f} ms" + summary)
-        log.info("Run completed in %.0f ms", duration)
+            job.note += " / Older snapshot. See Tasks."
+        if job.writes_chat:
+            self._commit_reply(job)
+        self.notify(job.note)
 
-    def unlock(self):
-        self.running = False
-        self.toggle_run_state(False)
-        if self.mode == 2:
-            self.chat.field.setFocus()
-
-    def toggle_run_state(self, running):
-        for widget in (
-            self.sidebar,
-            self.stack,
-            self.name_button.parentWidget(),
-            self.tabs[0].parentWidget(),
-        ):
-            widget.setEnabled(not running)
-        self.chat.set_busy(running)
-        self.stop_button.setVisible(running)
-        self.stop_button.setEnabled(running)
+    def restore_run(self, job, run=False):
+        if not job.snapshot or not self.can_leave():
+            return False
+        doc = job.output or job.snapshot
+        self.open_doc({**doc, "id": uid(), "name": doc["name"][:68] + " (copy)"})
+        self.results = job.values.copy()
+        self.redraw()
+        if run:
+            self.run()
+        else:
+            self.notify("Opened run snapshot as a new workflow")
+        return True
 
     def cancel_run(self):
-        if self.running:
-            self.worker.stop.set()
-            self.stop_button.setEnabled(False)
-            self.notify("Cancelling after the active network operation...")
+        if len(self.queue.active) == 1:
+            job = self.queue.active[0]
+            self.queue.cancel(job)
+            self.notify(job.note)
+        elif self.running:
+            self.show_tasks()
 
     def closeEvent(self, event):
         if self.running:
-            self.notify("Wait for the current request to finish.")
             event.ignore()
+            if (
+                not self.close_pending
+                and QMessageBox.question(
+                    self,
+                    "Tasks in progress",
+                    "Cancel all tasks and close after active network operations finish?",
+                )
+                == QMessageBox.StandardButton.Yes
+            ):
+                self.close_pending = True
+                self.base.setEnabled(False)
+                self.queue.cancel_all()
+                self.notify("Closing after cancellation...")
         else:
+            if self.gallery_dialog:
+                self.gallery_dialog.close()
+                self.gallery_dialog.pool.waitForDone()
+            if self.task_dialog:
+                self.task_dialog.close()
             self.session_timer.stop()
             self.refresh_timer.stop()
             self.write_session()
