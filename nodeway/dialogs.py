@@ -664,7 +664,7 @@ def extract_settings(owner, node):
     separator.setAccessibleName("Separator")
     separator.addItems([*SEPARATORS, "Custom…"])
     separator.setCurrentText(next((k for k, v in SEPARATORS.items() if v == value), "Custom…"))
-    separator.textActivated.connect(lambda text: _custom_separator(owner, separator, text, value))
+    separator.textActivated.connect(lambda text: _pick_separator(owner, separator, text, value))
     form.fields.addRow("Separator", separator)
     group = QSpinBox()
     group.setAccessibleName("Capture group")
@@ -688,28 +688,32 @@ def extract_settings(owner, node):
         }
 
 
-def _custom_separator(owner, combo, text, current):
-    """Offer a custom separator while the form is still open."""
-    if text == "Custom…":
-        value = ask(
-            owner,
-            "Custom separator",
-            current.replace("\n", "\\n"),
-            "Text",
-            10000,
-            "Use \\n for a line break.",
-            True,
-        )
-        if value is not None:
-            stored = value.replace("\\n", "\n")
-            name = next((k for k, v in SEPARATORS.items() if v == stored), None)
-            combo.blockSignals(True)
-            if name:
-                combo.setCurrentText(name)
-            else:
-                combo.setCurrentText(stored.replace("\n", "\\n")[:20])
-            combo.blockSignals(False)
+def _pick_separator(owner, combo, text, current):
+    """Track the live separator choice while the form stays open."""
+    if text != "Custom…":
+        # A named choice replaces any earlier custom value.
+        combo.setProperty("custom", None)
+        return
+    value = ask(
+        owner,
+        "Custom separator",
+        current.replace("\n", "\\n"),
+        "Text",
+        10000,
+        "Use \\n for a line break.",
+        True,
+    )
+    if value is not None:
+        stored = value.replace("\\n", "\n")
+        name = next((k for k, v in SEPARATORS.items() if v == stored), None)
+        combo.blockSignals(True)
+        if name:
+            combo.setCurrentText(name)
+            combo.setProperty("custom", None)
+        else:
+            combo.setCurrentText(stored.replace("\n", "\\n")[:20])
             combo.setProperty("custom", stored)
+        combo.blockSignals(False)
 
 
 def row_settings(owner, row, name, index, count):

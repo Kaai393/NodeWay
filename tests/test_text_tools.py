@@ -2,6 +2,7 @@
 
 import os
 import unittest
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtTest import QTest
@@ -87,6 +88,15 @@ class TextOperations(unittest.TestCase):
         node.update(isRegex=True, pattern="no-group", capture=3)
         with self.assertRaises(WorkflowError):  # pattern has no third group
             extract_matches("no-group", node)
+
+    def test_extract_skips_zero_width_matches(self):
+        node = make_node("extract", 0, 0)
+        node.update(pattern="x*", isRegex=True, separator=",")
+        self.assertEqual(
+            extract_matches("axxb", node), {"text": "xx", "count": "1"}
+        )
+        node.update(pattern="(?:)")
+        self.assertEqual(extract_matches("abc", node), {"text": "", "count": "0"})
 
     def test_stats_report(self):
         report = text_stats("One two three.\nFour five!\n\nSix seven eight?")
@@ -264,6 +274,43 @@ class ToolDesktop(unittest.TestCase):
         w.switch(1)
         self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 4)
         w.switch(0)
+
+    def test_extract_settings_dialog_separator_flow(self):
+        from PyQt6.QtWidgets import QComboBox
+
+        from nodeway.dialogs import Form, _pick_separator, extract_settings
+        from nodeway.model import SEPARATORS
+
+        w = self.window
+        w.add_node("extract")
+        node = w.doc["nodes"][0]
+        node.update(separator="~", pattern="x")
+        combo = QComboBox()
+        combo.addItems([*SEPARATORS, "Custom…"])
+        with patch("nodeway.dialogs.ask", return_value=" | "):
+            _pick_separator(w, combo, "Custom…", "~")
+        self.assertEqual(combo.property("custom"), " | ")
+        # A named choice after a custom one must clear the stale custom value.
+        _pick_separator(w, combo, "Comma", "~")
+        self.assertIsNone(combo.property("custom"))
+        # A custom entry matching a named separator selects that name instead.
+        with patch("nodeway.dialogs.ask", return_value=" "):
+            _pick_separator(w, combo, "Custom…", "~")
+        self.assertIsNone(combo.property("custom"))
+        self.assertEqual(combo.currentText(), "Space")
+        # The accepted form returns a complete patch for the working copy.
+        with patch.object(Form, "exec", return_value=True):
+            result = extract_settings(w, node)
+        self.assertEqual(
+            result,
+            {
+                "pattern": "x",
+                "isRegex": False,
+                "ignoreCase": False,
+                "separator": "~",
+                "capture": 0,
+            },
+        )
 
     def test_example_opens_runs_and_reports(self):
         from nodeway.examples import open_example

@@ -55,6 +55,9 @@ def extract_matches(text: str, node: dict) -> dict[str, str]:
     values: list[str] = []
     try:
         for match in engine.finditer(text):
+            if match.end() == match.start():
+                # Zero-width matches are positions, not content: skip them.
+                continue
             try:
                 values.append(match.group(group))
             except IndexError:
