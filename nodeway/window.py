@@ -96,7 +96,9 @@ Replace Text swaps every occurrence of a search — literal or regex, with
 optional case folding — and counts the substitutions on its Replaced
 port. Extract Matches pulls each match out with a separator and optional
 capture group. Text Statistics measures words, characters, lines,
-sentences, paragraphs and reading time. All three run locally.
+sentences, paragraphs and reading time. Sort Lines reorders whole
+lines and can drop duplicates; Truncate Text keeps a prefix of whole
+words or exact characters and marks a cut. All five run locally.
 
 Image Input can limit the long edge, short edge or total megapixels.
 Postprocessing → Adjust previews local edits. Run applies them to pixels.
@@ -414,6 +416,8 @@ class Window(QMainWindow, CanvasMenus):
             "replace": "find swap search regex substitute clean",
             "extract": "collect pull filter regex matches grep",
             "stats": "word count characters words lines sentences paragraphs reading time statistics",
+            "sort": "alphabetical order az za unique dedupe duplicate lines arrange",
+            "truncate": "shorten cut limit words characters prefix ellipsis budget clamp",
             "lora": "stable horde adapter",
             "anima": "stable horde image request",
             "krea": "stable horde image request",
@@ -1161,10 +1165,17 @@ class Window(QMainWindow, CanvasMenus):
         node = node_by_id(self.doc, key)
         if not node:
             return
-        if node["kind"] == "extract":
-            values = dialogs.extract_settings(self, node)
+        for kind, editor in (
+            ("replace", dialogs.replace_settings),
+            ("extract", dialogs.extract_settings),
+            ("sort", dialogs.sort_settings),
+            ("truncate", dialogs.truncate_settings),
+        ):
+            if node["kind"] == kind:
+                values = editor(self, node)
+                break
         else:
-            values = dialogs.replace_settings(self, node)
+            return
         if values:
             self.patch(key, values)
 

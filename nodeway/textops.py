@@ -69,6 +69,43 @@ def extract_matches(text: str, node: dict) -> dict[str, str]:
     return {"text": node.get("separator", "\n").join(values), "count": f"{len(values):,}"}
 
 
+def sort_lines(text: str, node: dict) -> dict[str, str]:
+    """Sort whole lines. Unique keeps the first copy of each line before sorting."""
+    lines = text.splitlines()
+    if node.get("unique"):
+        seen = set()
+        distinct = []
+        key = str.casefold if node.get("ignoreCase") else str
+        for line in lines:
+            token = key(line)
+            if token not in seen:
+                seen.add(token)
+                distinct.append(line)
+        lines = distinct
+    lines.sort(
+        key=str.casefold if node.get("ignoreCase") else None,
+        reverse=node.get("order", "az") == "za",
+    )
+    tail = "\n" if text.endswith(("\n", "\r\n")) else ""
+    return {"text": "\n".join(lines) + tail}
+
+
+def truncate_text(text: str, node: dict) -> dict[str, str]:
+    """Keep a prefix of the text: whole words or exact characters, plus a marker."""
+    limit = node.get("limit", 240)
+    marker = node.get("marker", "…")
+    if node.get("by", "words") == "words":
+        parts = text.split()
+        if len(parts) <= limit:
+            return {"text": text}
+        head = " ".join(parts[:limit])
+    else:
+        if len(text) <= limit:
+            return {"text": text}
+        head = text[:limit]
+    return {"text": head + marker}
+
+
 def text_stats(text: str) -> str:
     """A plain-text report a writer can read, wire to a prompt or copy."""
     words = len(text.split())

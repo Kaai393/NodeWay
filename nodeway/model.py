@@ -20,6 +20,8 @@ TITLES = {
     "replace": "Replace Text",
     "extract": "Extract Matches",
     "stats": "Text Statistics",
+    "sort": "Sort Lines",
+    "truncate": "Truncate Text",
     "read_st_card": "Read ST card",
     "write_st_card": "Write ST card",
     "size": "Size Pick",
@@ -38,9 +40,12 @@ TITLES = {
     "return": "Return Chat Response",
 }
 # The local, offline text operations. They never reach a network service.
-TEXT_TOOLS = ("replace", "extract", "stats")
+TEXT_TOOLS = ("replace", "extract", "stats", "sort", "truncate")
 # Replace Text and Extract Matches share the search fields.
 SEARCHERS = ("replace", "extract")
+# Sort Lines and Truncate Text have their own small settings.
+ORDERS = ("az", "za")
+LIMITS = ("words", "characters")
 LLM_KINDS = ("llm", "text_completion")
 HORDE_MODELS = {"anima": "Anima-Turbo-v1.1", "krea": "Krea2-Turbo_fp8", "moss": "MOSS-Image-SFT"}
 VISION_PORTS = ("image", "image2", "image3", "image4", "image5")
@@ -159,6 +164,10 @@ def make_node(kind: str, x: int, y: int) -> dict:
         node.update(pattern="", replacement="")
     elif kind == "extract":
         node.update(pattern="", separator="\n", capture=0)
+    elif kind == "sort":
+        node.update(order="az")
+    elif kind == "truncate":
+        node.update(limit=240, by="words", marker="…")
     elif kind in ST_KINDS:
         node.update(stFields={}, extraPorts=False)
     elif kind == "size":
@@ -425,6 +434,11 @@ def validate(doc: dict) -> dict:
                         "isRegex",
                         "ignoreCase",
                         "capture",
+                        "order",
+                        "unique",
+                        "by",
+                        "limit",
+                        "marker",
                         "completionTokens",
                         "prefill",
                         "imageCount",
@@ -535,7 +549,9 @@ def validate(doc: dict) -> dict:
                 for key in ("isRegex", "ignoreCase"):
                     check(type(n.get(key, False)) is bool)
             else:
-                check({"pattern", "isRegex", "ignoreCase"}.isdisjoint(n))
+                check("pattern" not in n and "isRegex" not in n)
+            if n["kind"] not in (*SEARCHERS, "sort"):
+                check("ignoreCase" not in n)
             if n["kind"] == "replace":
                 string(n.get("replacement", ""), 10000)
             else:
@@ -545,6 +561,18 @@ def validate(doc: dict) -> dict:
                 check(type(group) is int and 0 <= group <= 9)
             else:
                 check("capture" not in n)
+            if n["kind"] == "sort":
+                check(n.get("order", "az") in ORDERS)
+                check(type(n.get("unique", False)) is bool)
+            else:
+                check({"order", "unique"}.isdisjoint(n))
+            if n["kind"] == "truncate":
+                check(n.get("by", "words") in LIMITS)
+                limit = n.get("limit", 240)
+                check(type(limit) is int and 1 <= limit <= 1_000_000)
+                string(n.get("marker", "…"), 20)
+            else:
+                check({"by", "limit", "marker"}.isdisjoint(n))
             if n["kind"] == "history":
                 check(n.get("postRole", "user") in ("user", "system"))
                 string(n.get("postMessage", ""), 2_000_000)

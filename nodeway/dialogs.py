@@ -688,6 +688,67 @@ def extract_settings(owner, node):
         }
 
 
+def sort_settings(owner, node):
+    form = Form(
+        owner,
+        "Sort Lines",
+        "Reorder whole lines of the connected text. Unique keeps the first copy of "
+        "each line before sorting. Ignore case compares letters without changing them.",
+    )
+    order = QComboBox()
+    order.setAccessibleName("Sort order")
+    order.addItem("A → Z")
+    order.addItem("Z → A")
+    order.setCurrentIndex(1 if node.get("order", "az") == "za" else 0)
+    form.fields.addRow("Order", order)
+    unique = QCheckBox("Unique lines")
+    unique.setChecked(node.get("unique", False))
+    unique.setToolTip("Keep the first copy of each line before sorting.")
+    form.fields.addRow(unique)
+    fold = QCheckBox("Ignore case")
+    fold.setChecked(node.get("ignoreCase", False))
+    form.fields.addRow(fold)
+    if form.exec():
+        return {
+            "order": "za" if order.currentIndex() else "az",
+            "unique": unique.isChecked(),
+            "ignoreCase": fold.isChecked(),
+        }
+
+
+def truncate_settings(owner, node):
+    form = Form(
+        owner,
+        "Truncate Text",
+        "Keep a prefix of the connected text: whole words or an exact number of "
+        "characters. Text within the limit passes through unchanged; the marker is "
+        "added only when something is cut.",
+    )
+    by = QComboBox()
+    by.setAccessibleName("Limit unit")
+    by.addItem("Words")
+    by.addItem("Characters")
+    by.setCurrentIndex(1 if node.get("by", "words") == "characters" else 0)
+    form.fields.addRow("Limit by", by)
+    limit = QSpinBox()
+    limit.setAccessibleName("Limit")
+    limit.setRange(1, 1_000_000)
+    limit.setValue(node.get("limit", 240))
+    limit.setToolTip("Within the limit the text passes through unchanged.")
+    form.fields.addRow("Limit", limit)
+    marker = QLineEdit(node.get("marker", "…"))
+    marker.setAccessibleName("End marker")
+    marker.setMaxLength(20)
+    marker.setToolTip("Appended only when something was cut. Empty for no marker.")
+    form.fields.addRow("End marker", marker)
+    if form.exec():
+        return {
+            "by": "characters" if by.currentIndex() else "words",
+            "limit": limit.value(),
+            "marker": marker.text(),
+        }
+
+
 def _pick_separator(owner, combo, text, current):
     """Track the live separator choice while the form stays open."""
     if text != "Custom…":

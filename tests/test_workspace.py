@@ -85,7 +85,7 @@ class Workspace(unittest.TestCase):
         menu.pick(menu.current)
         self.assertEqual(menu.stack[-1][0], "Images")
         menu.back()
-        self.assertEqual(menu.current, 2)
+        self.assertEqual(menu.current, 3)
         menu.close()
 
     def test_shape_filter_and_size_commit(self):

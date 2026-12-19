@@ -1,6 +1,16 @@
+# NodeWay 1.10.0
+
+Changes since [1.9.0](https://github.com/LeiLeiMio393/NodeWay/tree/9b1998bb10260a95519b1abb1733034584a7e480):
+
+- Add **Sort Lines**: reorder whole lines of the connected text A → Z or Z → A, optionally keeping only the first copy of each line and comparing letters without case. The original spelling of every kept line is preserved, and a trailing newline survives the sort. All settings are inline on the card and in a Lite dialog.
+- Add **Truncate Text**: keep a prefix of the connected text — whole words or an exact number of characters, up to 1,000,000. Text within the limit passes through completely unchanged; a short end marker (default `…`) is appended only when something was actually cut, and may be emptied.
+- Regroup the radial **Nodes** menu: a new **Text tools** ring collects Replace Text, Extract Matches, Text Statistics, Sort Lines and Truncate Text, next to the base Text, Chat & models, Images, Stable Horde and ST cards branches.
+- Both new tools run completely offline, appear in the searchable palette with aliases, expose a single text output and validate their fields on load. No new runtime dependencies. Older releases cannot open the new node kinds; existing version 1 workflows and chats remain readable.
+- Extend help, the README and the offline suite (146 tests, up from 130 at 1.8.0), including engine, validation, card, Lite and chained-run coverage for the new nodes.
+
 # NodeWay 1.9.0
 
-Changes since [1.8.0](https://github.com/LeiLeiMio393/NodeWay/tree/8950fbbf38a1a49a2f20c3ce23348ee993ba2c82):
+Changes since [1.8.0](https://github.com/LeiLeiMio393/NodeWay/tree/8950fbba3894be3fdb342ed599b7dd9dce44bfb6):
 
 - Add **Replace Text**: swap every occurrence of a literal or regular-expression search with optional case folding. The replacement counts substitutions on the card and exposes them on a separate text port. Literal mode keeps backslashes and groups as data; regex mode supports group references such as `\1`. Invalid or missing patterns stop the run locally with a clear message before any network work.
 - Add **Extract Matches**: collect every match of a literal or regex search, joined by a chosen or custom separator, with an optional capture group 0–9. The Matches port carries the joined list; the Found port reports how many were collected. Zero-width regex matches are skipped and a 100,000-match bound protects memory.

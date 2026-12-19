@@ -34,7 +34,13 @@ from .prompts import expand
 from .remote import api_base, authorization, exchange
 from .sampling import COMMON, TEXT_OPTIONS
 from .storage import ROOT
-from .textops import extract_matches, replace_text, text_stats
+from .textops import (
+    extract_matches,
+    replace_text,
+    sort_lines,
+    text_stats,
+    truncate_text,
+)
 from .tavern import read_outputs, vision_pixels, write_card
 
 log = logging.getLogger(__name__)
@@ -320,6 +326,10 @@ def execute(
                 out = extract_matches(args.get("text", ""), node)
             elif kind == "stats":
                 out = {"text": text_stats(args.get("text", ""))}
+            elif kind == "sort":
+                out = sort_lines(args.get("text", ""), node)
+            elif kind == "truncate":
+                out = truncate_text(args.get("text", ""), node)
             elif kind in LLM_KINDS:
                 check_vision(node, args)
                 for port in VISION_PORTS:

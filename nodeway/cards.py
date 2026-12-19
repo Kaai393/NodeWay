@@ -9,6 +9,7 @@ from PyQt6.QtWidgets import (
     QComboBox,
     QFrame,
     QHBoxLayout,
+    QLineEdit,
     QPlainTextEdit,
     QScrollArea,
     QSizePolicy,
@@ -61,6 +62,8 @@ WIDTHS = {
     "replace": 306,
     "extract": 306,
     "stats": 288,
+    "sort": 288,
+    "truncate": 288,
     "display": 310,
     "lora": 316,
     "anima": 326,
@@ -190,6 +193,10 @@ class Card(QFrame):
             height = self.extract_card()
         elif self.kind == "stats":
             height = self.stats_card()
+        elif self.kind == "sort":
+            height = self.sort_card()
+        elif self.kind == "truncate":
+            height = self.truncate_card()
         elif self.kind == "read_metadata":
             height = self.metadata_card()
         elif self.kind == "size":
@@ -773,6 +780,85 @@ class Card(QFrame):
         )
         return 250
 
+    def sort_card(self):
+        """Reorder whole lines, optionally dropping duplicates."""
+        self.port(False, "text", 68, "Text")
+        self.port(True, "text", 68, "Text")
+        self.caption("Order", 96, muted=False, width=54, anchor="left")
+        order = QComboBox(self)
+        order.setAccessibleName("Sort order")
+        order.addItem("A → Z", "az")
+        order.addItem("Z → A", "za")
+        order.setCurrentIndex(0 if self.n.get("order", "az") == "az" else 1)
+        order.setGeometry(76, 83, 96, 32)
+        order.currentIndexChanged.connect(
+            lambda index: self.app.patch(
+                self.key, {"order": order.itemData(index)}, False, (self.key, "order")
+            )
+        )
+        unique = QCheckBox("Unique lines", self)
+        unique.setChecked(self.n.get("unique", False))
+        unique.setToolTip("Keep the first copy of each line before sorting.")
+        unique.setGeometry(17, 130, 118, 26)
+        unique.toggled.connect(lambda on: self.app.patch(self.key, {"unique": on}, False))
+        fold = QCheckBox("Ignore case", self)
+        fold.setChecked(self.n.get("ignoreCase", False))
+        fold.setToolTip("Compare letters case-insensitively; keep the original text of each line.")
+        fold.setGeometry(150, 130, 122, 26)
+        fold.toggled.connect(lambda on: self.app.patch(self.key, {"ignoreCase": on}, False))
+        result = self.app.results.get(self.key, {}).get("text")
+        count = len(result.splitlines()) if result else 0
+        note = (
+            f"Last run: {count:,} lines"
+            if result
+            else "Run sorts every line, keeping empty lines in place at the ends"
+        )
+        self.caption(note, 168, True).setToolTip(note)
+        return 192
+
+    def truncate_card(self):
+        """Keep a prefix of the connected text: whole words or exact characters."""
+        self.port(False, "text", 68, "Text")
+        self.port(True, "text", 68, "Text")
+        self.caption("Limit by", 96, muted=False, width=64, anchor="left")
+        by = QComboBox(self)
+        by.setAccessibleName("Limit unit")
+        by.addItem("Words", "words")
+        by.addItem("Characters", "characters")
+        by.setCurrentIndex(0 if self.n.get("by", "words") == "words" else 1)
+        by.setGeometry(86, 83, 122, 32)
+        by.currentIndexChanged.connect(
+            lambda index: self.app.patch(self.key, {"by": by.itemData(index)}, False)
+        )
+        self.caption("Limit", 137, muted=False, width=64, anchor="left")
+        limit = QSpinBox(self)
+        limit.setAccessibleName("Limit")
+        limit.setRange(1, 1_000_000)
+        limit.setValue(self.n.get("limit", 240))
+        limit.setGeometry(86, 124, 122, 32)
+        limit.setToolTip("Within the limit the text passes through unchanged.")
+        limit.valueChanged.connect(
+            lambda value: self.app.patch(self.key, {"limit": value}, False, (self.key, "limit"))
+        )
+        self.caption("End with", 178, muted=False, width=64, anchor="left")
+        marker = QLineEdit(self)
+        marker.setAccessibleName("End marker")
+        marker.setMaxLength(20)
+        marker.setText(self.n.get("marker", "…"))
+        marker.setGeometry(86, 165, 122, 30)
+        marker.setToolTip("Appended only when something was cut. Empty for no marker.")
+        marker.textChanged.connect(
+            lambda text: self.app.patch(self.key, {"marker": text}, False, (self.key, "mark"))
+        )
+        result = self.app.results.get(self.key, {}).get("text")
+        note = (
+            f"Last run: {len(result):,} characters"
+            if result is not None
+            else "Run keeps the prefix and adds the marker only on a cut"
+        )
+        self.caption(note, 213, True).setToolTip(note)
+        return 236
+
     def metadata_card(self):
         self.port(False, "image", 68, "Image")
         self.port(True, "prompt", 68, "Prompt")
@@ -1103,7 +1189,7 @@ class Lite(QScrollArea):
                     bar.addWidget(
                         button("Settings", "tune", lambda k=key: self.app.request_options(k))
                     )
-                if kind in ("replace", "extract"):
+                if kind in ("replace", "extract", "sort", "truncate"):
                     bar.addWidget(
                         button("Settings", "tune", lambda k=key: self.app.text_options(k))
                     )

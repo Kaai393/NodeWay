@@ -21,7 +21,13 @@ from nodeway.model import (
     ports,
     validate,
 )
-from nodeway.textops import extract_matches, replace_text, text_stats
+from nodeway.textops import (
+    extract_matches,
+    replace_text,
+    sort_lines,
+    text_stats,
+    truncate_text,
+)
 from nodeway.visuals import THEME
 from nodeway.window import Window
 from tests.helpers import append, isolated
@@ -97,6 +103,44 @@ class TextOperations(unittest.TestCase):
         )
         node.update(pattern="(?:)")
         self.assertEqual(extract_matches("abc", node), {"text": "", "count": "0"})
+
+    def test_sort_orders_unique_and_case(self):
+        node = make_node("sort", 0, 0)
+        node.update(order="az")
+        self.assertEqual(sort_lines("pear\nApple\nfig", node)["text"], "Apple\nfig\npear")
+        node.update(order="za")
+        self.assertEqual(sort_lines("pear\nApple\nfig", node)["text"], "pear\nfig\nApple")
+        node.update(order="az", ignoreCase=True)
+        self.assertEqual(sort_lines("pear\nApple\nfig", node)["text"], "Apple\nfig\npear")
+        node.update(unique=True)
+        self.assertEqual(
+            sort_lines("b\nA\nb\na\nA", node),
+            {"text": "A\nb"},  # first copy wins: a is a duplicate of A when case is ignored
+        )
+        node.update(ignoreCase=False)
+        self.assertEqual(sort_lines("b\nA\nb\na\nA", node)["text"], "A\na\nb")
+        node.update(unique=False)
+        self.assertEqual(sort_lines("b\nA\nb\na\nA", node)["text"], "A\nA\na\nb\nb")
+        # A trailing newline survives; empty lines are kept as lines.
+        self.assertEqual(sort_lines("b\na\n", node)["text"], "a\nb\n")
+        self.assertEqual(sort_lines("", node)["text"], "")
+
+    def test_truncate_words_characters_and_marker(self):
+        node = make_node("truncate", 0, 0)
+        node.update(limit=3)
+        self.assertEqual(
+            truncate_text("one two three four", node), {"text": "one two three…"}
+        )
+        self.assertEqual(
+            truncate_text("one two three", node),
+            {"text": "one two three"},  # within the limit: exact passthrough
+        )
+        node.update(by="characters", limit=4)
+        self.assertEqual(truncate_text("abcdef", node), {"text": "abcd…"})
+        node.update(marker="")
+        self.assertEqual(truncate_text("abcdef", node), {"text": "abcd"})
+        node.update(limit=10)
+        self.assertEqual(truncate_text("short", node), {"text": "short"})
 
     def test_stats_report(self):
         report = text_stats("One two three.\nFour five!\n\nSix seven eight?")
@@ -180,14 +224,31 @@ class ToolWorkflows(unittest.TestCase):
         self.assertEqual(values["swap"]["count"], "4")
         validate(graph)
 
+    def test_sort_and_truncate_chain(self):
+        doc = tool_inputs()
+        append(doc, "sort", "lines", 400, 0, order="az")
+        append(doc, "truncate", "trim", 400, 300, limit=3, by="words")
+        append(doc, "display", "out", 780, 150)
+        connect(doc, "source", "text", "lines", "text")
+        connect(doc, "lines", "text", "trim", "text")
+        connect(doc, "trim", "text", "out", "text")
+        _, values = self.run_doc(doc)
+        self.assertEqual(
+            values["lines"]["text"], "\nOne  two\nSix.\nThree, four five."
+        )
+        self.assertEqual(values["trim"]["text"], "One two Six.…")
+        self.assertEqual(values["out"]["text"], values["trim"]["text"])
+
     def test_field_validation(self):
         self.assertEqual(SEARCHERS, ("replace", "extract"))
-        self.assertEqual(TEXT_TOOLS, ("replace", "extract", "stats"))
+        self.assertEqual(TEXT_TOOLS, ("replace", "extract", "stats", "sort", "truncate"))
         for kind in TEXT_TOOLS:
             self.assertIn(kind, TITLES)
         doc = blank()
         append(doc, "replace", "swap", pattern="a", replacement="b", isRegex=True)
         append(doc, "extract", "pull", pattern="a", separator=", ", capture=2, ignoreCase=True)
+        append(doc, "sort", "lines", order="za", unique=True, ignoreCase=True)
+        append(doc, "truncate", "trim", limit=50, by="characters", marker="…")
         validate(doc)
         for kind, extra in (
             ("replace", {"pattern": "a" * 10001}),
@@ -196,6 +257,11 @@ class ToolWorkflows(unittest.TestCase):
             ("extract", {"capture": -1}),
             ("extract", {"replacement": "no"}),
             ("stats", {"pattern": "no"}),
+            ("sort", {"order": "up"}),
+            ("sort", {"unique": 1}),
+            ("truncate", {"by": "bytes"}),
+            ("truncate", {"limit": 0}),
+            ("truncate", {"marker": "x" * 21}),
         ):
             with self.subTest(kind=kind, extra=extra):
                 doc = blank()
@@ -206,6 +272,10 @@ class ToolWorkflows(unittest.TestCase):
         doc = blank()
         append(doc, "text", "source", text="hi", pattern="a", isRegex=True)
         with self.assertRaises(WorkflowError):  # fields may not leak onto Text Input
+            validate(doc)
+        doc = blank()
+        append(doc, "stats", "meter", ignoreCase=True)
+        with self.assertRaises(WorkflowError):  # ignore case stays on search and sort nodes
             validate(doc)
 
 
@@ -236,9 +306,8 @@ class ToolDesktop(unittest.TestCase):
     def test_cards_lite_and_inline_edits(self):
         w = self.window
         w.add_node("text")
-        w.add_node("replace")
-        w.add_node("extract")
-        w.add_node("stats")
+        for kind in TEXT_TOOLS:
+            w.add_node(kind)
         QTest.qWait(30)
         keys = {n["kind"]: n["id"] for n in w.doc["nodes"]}
         w.input_text(keys["text"], "draft")
@@ -271,8 +340,15 @@ class ToolDesktop(unittest.TestCase):
         self.assertEqual(w.results[keys["replace"]]["count"], "1")
         self.assertTrue(w.results[keys["extract"]]["count"].isdigit())
         self.assertIn("Words: 1", w.results[keys["stats"]]["text"])
+        self.assertEqual(w.results[keys["sort"]]["text"], "draft")
+        self.assertEqual(w.results[keys["truncate"]]["text"], "draft")
+        w.patch(keys["truncate"], {"limit": 1})  # "draft" has one word: no cut
+        QTest.qWait(20)
+        w.run()
+        self.wait_run()
+        self.assertEqual(w.results[keys["truncate"]]["text"], "draft")
         w.switch(1)
-        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 4)
+        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 6)
         w.switch(0)
 
     def test_extract_settings_dialog_separator_flow(self):

@@ -17,6 +17,8 @@ MIN_WIDTHS = {
     "replace": 278,
     "extract": 278,
     "stats": 252,
+    "sort": 250,
+    "truncate": 260,
     "llm": 280,
     "text_completion": 250,
     "chat_input": 230,
