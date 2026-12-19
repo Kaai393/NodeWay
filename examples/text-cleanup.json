@@ -1,0 +1,116 @@
+{
+  "version": 1,
+  "id": "text-cleanup",
+  "name": "Text cleanup",
+  "nodes": [
+    {
+      "id": "notes",
+      "kind": "text",
+      "label": "Field notes",
+      "x": 0,
+      "y": 40,
+      "lite": true,
+      "dynamicPrompts": false,
+      "text": "Planning notes for the Pine Ridge pocket guide\n\nContact:   hiking.editor@example.com   ,   map.room@example.org\n\nThe  TRAILHEAD  chapter  needs  a  second  pass  before  printing.\nSend  corrections  and  new  trail  data  before  Friday .\nQuestions  about  the  map  room  go  to  map.room@example.org ."
+    },
+    {
+      "id": "spaces",
+      "kind": "replace",
+      "label": "Collapse spacing",
+      "x": 406,
+      "y": 0,
+      "lite": true,
+      "pattern": " {2,}",
+      "replacement": " ",
+      "isRegex": true,
+      "ignoreCase": false
+    },
+    {
+      "id": "mask",
+      "kind": "replace",
+      "label": "Mask addresses",
+      "x": 742,
+      "y": 178,
+      "lite": true,
+      "pattern": "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}",
+      "replacement": "[address]",
+      "isRegex": true,
+      "ignoreCase": false
+    },
+    {
+      "id": "addresses",
+      "kind": "extract",
+      "label": "Collect addresses",
+      "x": 742,
+      "y": 442,
+      "lite": true,
+      "pattern": "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}",
+      "separator": ", ",
+      "capture": 0,
+      "isRegex": true,
+      "ignoreCase": false
+    },
+    {
+      "id": "measure",
+      "kind": "stats",
+      "label": "Measure the draft",
+      "x": 1092,
+      "y": 402,
+      "lite": true
+    },
+    {
+      "id": "clean",
+      "label": "Clean draft",
+      "kind": "display",
+      "x": 1092,
+      "y": 158,
+      "lite": true
+    },
+    {
+      "id": "list",
+      "kind": "display",
+      "label": "Address list",
+      "x": 1092,
+      "y": 654,
+      "lite": true
+    }
+  ],
+  "links": [
+    {
+      "from": "notes",
+      "port": "text",
+      "to": "spaces",
+      "input": "text"
+    },
+    {
+      "from": "spaces",
+      "port": "text",
+      "to": "mask",
+      "input": "text"
+    },
+    {
+      "from": "mask",
+      "port": "text",
+      "to": "clean",
+      "input": "text"
+    },
+    {
+      "from": "mask",
+      "port": "text",
+      "to": "measure",
+      "input": "text"
+    },
+    {
+      "from": "notes",
+      "port": "text",
+      "to": "addresses",
+      "input": "text"
+    },
+    {
+      "from": "addresses",
+      "port": "text",
+      "to": "list",
+      "input": "text"
+    }
+  ]
+}

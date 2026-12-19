@@ -69,7 +69,7 @@ log = logging.getLogger(__name__)
 
 HELP = f"""NodeWay {__version__}   ·   Desktop shortcuts
 
-Open Examples in the Workflow Library for seven editable starters.
+Open Examples in the Workflow Library for eight editable starters.
 Right-click one to open directly in Lite. Simple Chat opens in Chat.
 Text Input always saves your text. Use blank inputs for templates.
 Drag a lower-right grip to resize, or a right or bottom edge to change
@@ -91,6 +91,12 @@ Dynamic prompts samples choices such as {{red|blue}} once per input.
 Use __colors__ for a list in wildcards/colors.txt. Turn the option off
 for literal text. Use Combine to join several inputs; click a row to
 set its order, prefix and postfix. XML Parser can discover output tags.
+
+Replace Text swaps every occurrence of a search — literal or regex, with
+optional case folding — and counts the substitutions on its Replaced
+port. Extract Matches pulls each match out with a separator and optional
+capture group. Text Statistics measures words, characters, lines,
+sentences, paragraphs and reading time. All three run locally.
 
 Image Input can limit the long edge, short edge or total megapixels.
 Postprocessing → Adjust previews local edits. Run applies them to pixels.
@@ -405,6 +411,9 @@ class Window(QMainWindow, CanvasMenus):
         aliases = {
             "llm": "chat completion prefill vision",
             "text_completion": "llm prompt",
+            "replace": "find swap search regex substitute clean",
+            "extract": "collect pull filter regex matches grep",
+            "stats": "word count characters words lines sentences paragraphs reading time statistics",
             "lora": "stable horde adapter",
             "anima": "stable horde image request",
             "krea": "stable horde image request",
@@ -1144,6 +1153,18 @@ class Window(QMainWindow, CanvasMenus):
 
     def request_options(self, key):
         values = dialogs.request_settings(self, node_by_id(self.doc, key))
+        if values:
+            self.patch(key, values)
+
+    def text_options(self, key):
+        """Settings dialog for the offline text tools. The canvas fields stay inline."""
+        node = node_by_id(self.doc, key)
+        if not node:
+            return
+        if node["kind"] == "extract":
+            values = dialogs.extract_settings(self, node)
+        else:
+            values = dialogs.replace_settings(self, node)
         if values:
             self.patch(key, values)
 

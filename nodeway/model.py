@@ -17,6 +17,9 @@ TITLES = {
     "llm": "LLM Request",
     "text_completion": "Text Completion",
     "xml": "XML Parser",
+    "replace": "Replace Text",
+    "extract": "Extract Matches",
+    "stats": "Text Statistics",
     "read_st_card": "Read ST card",
     "write_st_card": "Write ST card",
     "size": "Size Pick",
@@ -34,6 +37,10 @@ TITLES = {
     "history": "Chat History",
     "return": "Return Chat Response",
 }
+# The local, offline text operations. They never reach a network service.
+TEXT_TOOLS = ("replace", "extract", "stats")
+# Replace Text and Extract Matches share the search fields.
+SEARCHERS = ("replace", "extract")
 LLM_KINDS = ("llm", "text_completion")
 HORDE_MODELS = {"anima": "Anima-Turbo-v1.1", "krea": "Krea2-Turbo_fp8", "moss": "MOSS-Image-SFT"}
 VISION_PORTS = ("image", "image2", "image3", "image4", "image5")
@@ -140,7 +147,7 @@ def make_node(kind: str, x: int, y: int) -> dict:
         "label": TITLES[kind],
         "x": x,
         "y": y,
-        "lite": kind in ("text", "display", "size", "lora", "read_metadata", *IMAGE_KINDS),
+        "lite": kind in ("text", "display", "size", "lora", "read_metadata", *TEXT_TOOLS, *IMAGE_KINDS),
     }
     if kind == "text":
         node["dynamicPrompts"] = False
@@ -148,6 +155,10 @@ def make_node(kind: str, x: int, y: int) -> dict:
         node.update(RESIZE_DEFAULTS)
     elif kind == "postprocessing":
         node["adjustments"] = {}
+    elif kind == "replace":
+        node.update(pattern="", replacement="")
+    elif kind == "extract":
+        node.update(pattern="", separator="\n", capture=0)
     elif kind in ST_KINDS:
         node.update(stFields={}, extraPorts=False)
     elif kind == "size":
@@ -214,6 +225,8 @@ def ports(node: dict, output: bool) -> list[str]:
             return ["image"]
         if k == "history":
             return ["history"]
+        if k in ("replace", "extract"):
+            return ["text", "count"]
         return [] if k in ("display", "return") else ["text"]
     if k == "write_st_card":
         return ["image", *ST_FIELDS]
@@ -407,6 +420,11 @@ def validate(doc: dict) -> dict:
                         "postRole",
                         "postMessage",
                         "historyLimit",
+                        "pattern",
+                        "replacement",
+                        "isRegex",
+                        "ignoreCase",
+                        "capture",
                         "completionTokens",
                         "prefill",
                         "imageCount",
@@ -511,6 +529,22 @@ def validate(doc: dict) -> dict:
                     string(row["postfix"], 10000)
             if n["kind"] == "xml":
                 check(isinstance(n["tags"], list) and n["tags"] == clean_tags(",".join(n["tags"])))
+            if n["kind"] in SEARCHERS:
+                # Shared search fields for Replace Text and Extract Matches.
+                string(n.get("pattern", ""), 10000)
+                for key in ("isRegex", "ignoreCase"):
+                    check(type(n.get(key, False)) is bool)
+            else:
+                check({"pattern", "isRegex", "ignoreCase"}.isdisjoint(n))
+            if n["kind"] == "replace":
+                string(n.get("replacement", ""), 10000)
+            else:
+                check("replacement" not in n)
+            if n["kind"] == "extract":
+                group = n.get("capture", 0)
+                check(type(group) is int and 0 <= group <= 9)
+            else:
+                check("capture" not in n)
             if n["kind"] == "history":
                 check(n.get("postRole", "user") in ("user", "system"))
                 string(n.get("postMessage", ""), 2_000_000)

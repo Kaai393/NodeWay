@@ -10,6 +10,11 @@ EXAMPLES = {
         "combine",
         "Edit four sections in Lite and run offline. Save to keep your text.",
     ),
+    "text-cleanup": (
+        "Text cleanup",
+        "replace",
+        "Collapse spacing, mask e-mail addresses and measure the draft. Runs fully offline.",
+    ),
     "simple-chat": (
         "Simple Chat",
         "chat",

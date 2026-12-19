@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import (
     QPlainTextEdit,
     QScrollArea,
     QSizePolicy,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -32,6 +33,7 @@ from .model import (
     SEPARATORS,
     ST_FIELDS,
     ST_KINDS,
+    TEXT_TOOLS,
     TITLES,
     VISION_PORTS,
     generation_defaults,
@@ -56,6 +58,9 @@ WIDTHS = {
     "llm": 306,
     "text_completion": 312,
     "xml": 288,
+    "replace": 306,
+    "extract": 306,
+    "stats": 288,
     "display": 310,
     "lora": 316,
     "anima": 326,
@@ -179,6 +184,12 @@ class Card(QFrame):
             height = control.height() + 74
         elif self.kind == "xml":
             height = self.xml_card()
+        elif self.kind == "replace":
+            height = self.replace_card()
+        elif self.kind == "extract":
+            height = self.extract_card()
+        elif self.kind == "stats":
+            height = self.stats_card()
         elif self.kind == "read_metadata":
             height = self.metadata_card()
         elif self.kind == "size":
@@ -281,12 +292,15 @@ class Card(QFrame):
 
             def change():
                 value = field.toPlainText()
-                count.setText(f"{len(value):,} chars")
+                words = len(value.split())
+                count.setText(f"{len(value):,} chars · {words:,} words")
                 self.app.input_text(self.key, value)
 
             field.textChanged.connect(change)
             return 241
-        self.caption(str(len(field.toPlainText().split())) + " words", 315)
+        words = len(field.toPlainText().split())
+        note = f"{words:,} words · {len(field.toPlainText()):,} chars"
+        self.caption(note, 315)
         self.action(
             self.w - 101,
             315,
@@ -613,6 +627,152 @@ class Card(QFrame):
             y += 29
         return y + 6
 
+    def replace_card(self):
+        """Find and swap text. Fields stay editable without rebuilding the card."""
+        self.port(False, "text", 68, "Text")
+        self.port(True, "text", 68, "Text")
+        self.port(True, "count", 98, "Replaced")
+        holder = QWidget(self)
+        box = QVBoxLayout(holder)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(6)
+        pattern = QPlainTextEdit()
+        pattern.setAccessibleName("Search for")
+        pattern.setPlaceholderText("Search for…")
+        pattern.setPlainText(self.n.get("pattern", ""))
+        box.addWidget(pattern, 2)
+        replacement = QPlainTextEdit()
+        replacement.setAccessibleName("Replace with")
+        replacement.setPlaceholderText("Replace with…")
+        replacement.setPlainText(self.n.get("replacement", ""))
+        box.addWidget(replacement, 2)
+        flags = QHBoxLayout()
+        regex = QCheckBox("Regex")
+        regex.setChecked(self.n.get("isRegex", False))
+        regex.setToolTip("Treat the search as a regular expression with groups like \\1")
+        icase = QCheckBox("Ignore case")
+        icase.setChecked(self.n.get("ignoreCase", False))
+        flags.addWidget(regex)
+        flags.addWidget(icase)
+        flags.addStretch()
+        box.addLayout(flags)
+        holder.setGeometry(16, 84, self.w - 32, 152)
+        self.flex, self.flex_min = holder, 100
+        pattern.textChanged.connect(
+            lambda: self.app.patch(
+                self.key, {"pattern": pattern.toPlainText()}, False, (self.key, "pattern")
+            )
+        )
+        replacement.textChanged.connect(
+            lambda: self.app.patch(
+                self.key, {"replacement": replacement.toPlainText()}, False, (self.key, "replace")
+            )
+        )
+        regex.toggled.connect(lambda on: self.app.patch(self.key, {"isRegex": on}, False))
+        icase.toggled.connect(lambda on: self.app.patch(self.key, {"ignoreCase": on}, False))
+        mode = ("Regex" if self.n.get("isRegex") else "Literal") + (
+            " · ignore case" if self.n.get("ignoreCase") else ""
+        )
+        self.caption(mode, 252, muted=False, width=166, anchor="left").setToolTip(
+            mode
+            + "\nLiteral mode finds exactly what you type. Regex uses group references in the replacement."
+        )
+        result = self.app.results.get(self.key, {}).get("count")
+        note = f"{result} replaced" if result else "Run replaces every match"
+        self.caption(note, 252, True, width=self.w - 209).setToolTip(note)
+        return 278
+
+    def extract_card(self):
+        """Pull matches out of the connected text, joined by a separator."""
+        self.port(False, "text", 68, "Text")
+        self.port(True, "text", 68, "Matches")
+        self.port(True, "count", 98, "Found")
+        holder = QWidget(self)
+        box = QVBoxLayout(holder)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(6)
+        pattern = QPlainTextEdit()
+        pattern.setAccessibleName("Search for")
+        pattern.setPlaceholderText("Search for…")
+        pattern.setPlainText(self.n.get("pattern", ""))
+        box.addWidget(pattern, 2)
+        flags = QHBoxLayout()
+        regex = QCheckBox("Regex")
+        regex.setChecked(self.n.get("isRegex", False))
+        regex.setToolTip("Regular expressions support capture groups and classes like \\d")
+        icase = QCheckBox("Ignore case")
+        icase.setChecked(self.n.get("ignoreCase", False))
+        flags.addWidget(regex)
+        flags.addWidget(icase)
+        flags.addStretch()
+        box.addLayout(flags)
+        holder.setGeometry(16, 84, self.w - 32, 118)
+        self.flex, self.flex_min = holder, 100
+        pattern.textChanged.connect(
+            lambda: self.app.patch(
+                self.key, {"pattern": pattern.toPlainText()}, False, (self.key, "pattern")
+            )
+        )
+        regex.toggled.connect(lambda on: self.app.patch(self.key, {"isRegex": on}, False))
+        icase.toggled.connect(lambda on: self.app.patch(self.key, {"ignoreCase": on}, False))
+        y = 218
+        self.caption("Separator", y, muted=False, width=83, anchor="left")
+        separator = QComboBox(self)
+        separator.setGeometry(105, y - 16, self.w - 121, 32)
+        value = self.n.get("separator", "\n")
+        selected = next((k for k, v in SEPARATORS.items() if v == value), "Custom…")
+        separator.addItems([*SEPARATORS, "Custom…"])
+        separator.setCurrentText(selected)
+        separator.textActivated.connect(
+            lambda text: self.app.separator(self.key, text, value)
+        )
+        y += 34
+        self.caption("Capture group", y, muted=False, width=118, anchor="left")
+        group = QSpinBox(self)
+        group.setAccessibleName("Capture group")
+        group.setGeometry(129, y - 16, 74, 32)
+        group.setRange(0, 9)
+        group.setValue(self.n.get("capture", 0))
+        group.setToolTip("0 keeps the whole match. Capture groups need a regex pattern.")
+        group.valueChanged.connect(
+            lambda value: self.app.patch(self.key, {"capture": value}, False)
+        )
+        y += 38
+        result = self.app.results.get(self.key, {}).get("count")
+        self.caption(
+            f"{result} matches" if result else "Run collects every match", y, True
+        ).setToolTip("The Matches port holds the joined result")
+        return y + 24
+
+    def stats_card(self):
+        """Measure the connected text and show the report on the card."""
+        self.port(False, "text", 68, "Text")
+        self.port(True, "text", 68, "Text")
+        report = QPlainTextEdit(self)
+        report.setReadOnly(True)
+        report.setAccessibleName("Text statistics")
+        value = self.app.results.get(self.key, {}).get("text")
+        report.setPlainText(value or "")
+        report.setPlaceholderText("Connect text and run to measure…")
+        report.setGeometry(16, 84, self.w - 32, 122)
+        self.flex, self.flex_min = report, 64
+        self.action(
+            16,
+            224,
+            86,
+            "Copy",
+            lambda: self.app.copy(report.toPlainText()),
+            "copy",
+            anchor="left",
+        ).setEnabled(bool(value))
+        self.caption(
+            "Words, characters, lines, sentences and reading time",
+            224,
+            True,
+            width=self.w - 130,
+        )
+        return 250
+
     def metadata_card(self):
         self.port(False, "image", 68, "Image")
         self.port(True, "prompt", 68, "Prompt")
@@ -931,6 +1091,9 @@ class Lite(QScrollArea):
                     value = latest_input(history(self.app.chat.turns))
                 elif kind == "history":
                     value = self.app.chat.transcript_text()
+                elif kind in TEXT_TOOLS:
+                    outputs = self.app.results.get(key, {})
+                    value = outputs.get("text", "")
                 elif kind not in ("text", "display"):
                     outputs = self.app.results.get(key, {})
                     value = "\n\n".join(f"{k}: {v}" for k, v in outputs.items())
@@ -939,6 +1102,10 @@ class Lite(QScrollArea):
                 if kind in LLM_KINDS:
                     bar.addWidget(
                         button("Settings", "tune", lambda k=key: self.app.request_options(k))
+                    )
+                if kind in ("replace", "extract"):
+                    bar.addWidget(
+                        button("Settings", "tune", lambda k=key: self.app.text_options(k))
                     )
                 field.setPlainText(value)
                 field.setReadOnly(kind != "text")

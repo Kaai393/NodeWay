@@ -1,3 +1,15 @@
+# NodeWay 1.9.0
+
+Changes since [1.8.0](https://github.com/LeiLeiMio393/NodeWay/tree/8950fbbf38a1a49a2f20c3ce23348ee993ba2c82):
+
+- Add **Replace Text**: swap every occurrence of a literal or regular-expression search with optional case folding. The replacement counts substitutions on the card and exposes them on a separate text port. Literal mode keeps backslashes and groups as data; regex mode supports group references such as `\1`. Invalid or missing patterns stop the run locally with a clear message before any network work.
+- Add **Extract Matches**: collect every match of a literal or regex search, joined by a chosen or custom separator, with an optional capture group 0–9. The Matches port carries the joined list; the Found port reports how many were collected. A 100,000-match bound protects memory.
+- Add **Text Statistics**: measure the connected text and output a plain report of characters, characters without spaces, words, lines, sentences, paragraphs and an estimated reading time. Empty input measures as zeros, so the node doubles as a guard.
+- All three tools run completely offline, appear under Nodes → Text, in the searchable palette and in Lite with a Settings dialog. Their fields validate on load: search fields stay on their own node kinds and are rejected elsewhere.
+- Add the **Text cleanup** example: an offline chain that collapses spacing, masks e-mail addresses, collects the original addresses and measures the cleaned draft. Existing examples are unchanged.
+- Show a live character and word count on Text Input, and thousands-separated words plus a character count on Text Display. Use `splitlines` for the statistics line count.
+- Extend help, the README and the node palette with the new tools. Keep the pinned desktop dependencies unchanged; no new runtime requirements. Existing version 1 workflows and chats remain readable. Older releases cannot open the new node kinds.
+
 # NodeWay 1.8.0
 
 Changes since [1.7.0](https://github.com/LeiLeiMio393/NodeWay/tree/c0061b33c0e12c4745848533c42a8d8d4c288b53):

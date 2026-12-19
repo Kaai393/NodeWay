@@ -49,6 +49,7 @@ from .model import (
     DEFAULT_SAMPLER,
     HORDE_MODELS,
     IMAGE_RULES,
+    SEPARATORS,
     TITLES,
     VISION_PORTS,
     WorkflowError,
@@ -606,6 +607,109 @@ def edit_message(owner, value):
     form.fields.addRow(text)
     if form.exec() and text.toPlainText().strip():
         return text.toPlainText().strip()
+
+
+def replace_settings(owner, node):
+    form = Form(
+        owner,
+        "Replace Text",
+        "Swap every occurrence in the connected text. Literal mode finds exactly what you type. "
+        "Regex supports classes and group references such as \\1 in the replacement.",
+    )
+    pattern = QPlainTextEdit(node.get("pattern", ""))
+    pattern.setAccessibleName("Search for")
+    pattern.setFixedHeight(72)
+    pattern.setPlaceholderText("Search for…")
+    form.fields.addRow("Search for", pattern)
+    replacement = QPlainTextEdit(node.get("replacement", ""))
+    replacement.setAccessibleName("Replace with")
+    replacement.setFixedHeight(72)
+    replacement.setPlaceholderText("Replace with…")
+    form.fields.addRow("Replace with", replacement)
+    regex = QCheckBox("Regular expression")
+    regex.setChecked(node.get("isRegex", False))
+    form.fields.addRow(regex)
+    icase = QCheckBox("Ignore case")
+    icase.setChecked(node.get("ignoreCase", False))
+    form.fields.addRow(icase)
+    if form.exec():
+        return {
+            "pattern": pattern.toPlainText(),
+            "replacement": replacement.toPlainText(),
+            "isRegex": regex.isChecked(),
+            "ignoreCase": icase.isChecked(),
+        }
+
+
+def extract_settings(owner, node):
+    form = Form(
+        owner,
+        "Extract Matches",
+        "Collect every match from the connected text and join it with a separator. "
+        "A capture group needs a regular expression pattern.",
+    )
+    pattern = QPlainTextEdit(node.get("pattern", ""))
+    pattern.setAccessibleName("Search for")
+    pattern.setFixedHeight(72)
+    pattern.setPlaceholderText("Search for…")
+    form.fields.addRow("Search for", pattern)
+    regex = QCheckBox("Regular expression")
+    regex.setChecked(node.get("isRegex", False))
+    form.fields.addRow(regex)
+    icase = QCheckBox("Ignore case")
+    icase.setChecked(node.get("ignoreCase", False))
+    form.fields.addRow(icase)
+    value = node.get("separator", "\n")
+    separator = QComboBox()
+    separator.setAccessibleName("Separator")
+    separator.addItems([*SEPARATORS, "Custom…"])
+    separator.setCurrentText(next((k for k, v in SEPARATORS.items() if v == value), "Custom…"))
+    separator.textActivated.connect(lambda text: _custom_separator(owner, separator, text, value))
+    form.fields.addRow("Separator", separator)
+    group = QSpinBox()
+    group.setAccessibleName("Capture group")
+    group.setRange(0, 9)
+    group.setValue(node.get("capture", 0))
+    group.setToolTip("0 keeps the whole match. Capture groups need a regular expression pattern.")
+    form.fields.addRow("Capture group", group)
+    if form.exec():
+        custom = separator.property("custom")
+        chosen = (
+            custom
+            if custom is not None
+            else SEPARATORS.get(separator.currentText(), node.get("separator", "\n"))
+        )
+        return {
+            "pattern": pattern.toPlainText(),
+            "isRegex": regex.isChecked(),
+            "ignoreCase": icase.isChecked(),
+            "separator": chosen,
+            "capture": group.value(),
+        }
+
+
+def _custom_separator(owner, combo, text, current):
+    """Offer a custom separator while the form is still open."""
+    if text == "Custom…":
+        value = ask(
+            owner,
+            "Custom separator",
+            current.replace("\n", "\\n"),
+            "Text",
+            10000,
+            "Use \\n for a line break.",
+            True,
+        )
+        if value is not None:
+            stored = value.replace("\\n", "\n")
+            name = next((k for k, v in SEPARATORS.items() if v == stored), None)
+            combo.blockSignals(True)
+            if name:
+                combo.setCurrentText(name)
+            else:
+                combo.setCurrentText(stored.replace("\n", "\\n")[:20])
+            combo.blockSignals(False)
+            combo.setProperty("custom", stored)
 
 
 def row_settings(owner, row, name, index, count):
