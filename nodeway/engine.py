@@ -38,11 +38,14 @@ from .textops import (
     change_case,
     extract_matches,
     normalize_text,
+    number_lines,
     replace_text,
     shuffle_lines,
     sort_lines,
     text_stats,
     truncate_text,
+    word_frequency,
+    wrap_text,
 )
 from .tavern import read_outputs, vision_pixels, write_card
 
@@ -339,6 +342,12 @@ def execute(
                 out = change_case(args.get("text", ""), node)
             elif kind == "shuffle":
                 out = shuffle_lines(args.get("text", ""), node)
+            elif kind == "wrap":
+                out = wrap_text(args.get("text", ""), node)
+            elif kind == "number":
+                out = number_lines(args.get("text", ""), node)
+            elif kind == "wordfreq":
+                out = word_frequency(args.get("text", ""), node)
             elif kind in LLM_KINDS:
                 check_vision(node, args)
                 for port in VISION_PORTS:

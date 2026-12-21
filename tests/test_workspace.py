@@ -52,7 +52,7 @@ class Workspace(unittest.TestCase):
     def test_library_search_copy_and_recovery_preserve_text(self):
         w = self.w
         self.assertFalse(w.store.library)
-        self.assertEqual(len(w.list.by_example), 9)
+        self.assertEqual(len(w.list.by_example), 10)
         w.search.setText("prompt builder")
         self.assertEqual(list(w.list.by_example), ["prompt-builder"])
         w.list.first_match()
@@ -85,7 +85,7 @@ class Workspace(unittest.TestCase):
         menu.pick(menu.current)
         self.assertEqual(menu.stack[-1][0], "Images")
         menu.back()
-        self.assertEqual(menu.current, 3)
+        self.assertEqual(menu.current, 4)
         menu.close()
 
     def test_shape_filter_and_size_commit(self):

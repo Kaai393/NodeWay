@@ -1,3 +1,17 @@
+# NodeWay 1.12.0
+
+Changes since [1.11.1](https://github.com/LeiLeiMio393/NodeWay/tree/4c4aa3610481bc298531b57fd431cf77be6a5dd4):
+
+- Add **Wrap Text**: fold longer lines to a width of 20–200 columns without changing or losing a word. Lines already within the width pass through completely unchanged, so their original spacing survives everywhere else. **Reflow paragraphs** joins consecutive nonblank lines before wrapping (blank lines stay as paragraph breaks) and **Break long words** splits an overlong word across rows; off, it stands whole on its own row. A trailing newline survives, as in the other line tools.
+- Add **Number Lines**: prefix every line with its running number. **Start** (0–1,000,000), an editable **Separator** (default `. `) and **Align numbers**, which pads labels with spaces so the digits line up — the padding width comes from the highest number actually printed. Blank lines keep their place and the original spelling of every line is untouched.
+- Add **Word Frequency**: count every word and rank the counts. **Ignore case** (on by default) folds The and the into one word, **Min letters** skips shorter filler, **Top** keeps the first rows (0 lists all) and **Order** ranks most frequent first — ties always fall back to A → Z — or alphabetically. A word is a run of letters and digits with optional inner apostrophes, so `don't` counts as one word and underscores never join one. The **Distinct** port carries the number of distinct counted words as text.
+- Add the **Word counts** example, a tenth editable starter: Wrap Text tidies margins, Number Lines adds aligned references and Word Frequency ranks the most common four-letter words; Text Statistics measures the source. The whole graph runs offline.
+- Regroup the radial **Nodes** menu: the eight-node **Text tools** ring becomes six editors — Replace Text, Extract Matches, Normalize Text, Truncate Text, Change Case, Wrap Text — and a new **Lines & stats** ring collects Sort Lines, Shuffle Lines, Number Lines, Text Statistics and Word Frequency.
+- Fix a 1.9 display glitch: the **Replaced** and **Found** port labels on Replace Text and Extract Matches were painted underneath the full-width search editor and were invisible. The editor block now starts below the label row, so every socket keeps its visible name.
+- Tighten load validation: **Ignore case** must be a boolean on the nodes that accept it (a non-boolean previously slipped through Sort Lines), and the search-only **Lines** flag is rejected on other node kinds.
+- All three new tools run completely offline, appear in the searchable palette with aliases, in both radial rings, in Lite with a Settings dialog, and their fields validate on load and stay on their own node kinds. No new runtime dependencies. Existing version 1 workflows and chats remain readable; older releases cannot open the new node kinds.
+- Extend help, the README and the offline suite (160 tests, up from 153), including operation, engine, validation, example, card, Lite and radial coverage for the new nodes.
+
 # NodeWay 1.11.1
 
 Changes since [1.11.0](https://github.com/LeiLeiMio393/NodeWay/tree/d38bdc5a644437f5f99523f4ff70e5a2fc83c91b):

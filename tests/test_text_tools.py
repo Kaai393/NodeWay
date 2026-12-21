@@ -1,4 +1,4 @@
-"""Offline coverage for the eight local text tools."""
+"""Offline coverage for the eleven local text tools."""
 
 import os
 import unittest
@@ -25,11 +25,14 @@ from nodeway.textops import (
     change_case,
     extract_matches,
     normalize_text,
+    number_lines,
     replace_text,
     shuffle_lines,
     sort_lines,
     text_stats,
     truncate_text,
+    word_frequency,
+    wrap_text,
 )
 from nodeway.visuals import THEME
 from nodeway.window import Window
@@ -293,6 +296,80 @@ class TextOperations(unittest.TestCase):
         self.assertIn("Words: 0", empty)
         self.assertIn("Lines: 0", empty)
 
+    def test_wrap_folds_long_lines_only(self):
+        node = make_node("wrap", 0, 0)
+        node.update(wrapWidth=10)
+        self.assertEqual(
+            wrap_text("The quick brown fox jumps", node),
+            {"text": "The quick\nbrown fox\njumps"},
+        )
+        # Lines within the width pass through with their original spacing.
+        self.assertEqual(wrap_text("tiny  one", node), {"text": "tiny  one"})
+        # A line longer than the width is re-wrapped with single spaces.
+        self.assertEqual(wrap_text("short  line", node), {"text": "short line"})
+        self.assertEqual(wrap_text("", node), {"text": ""})
+        self.assertEqual(wrap_text("x\n", node), {"text": "x\n"})
+        self.assertEqual(wrap_text("one\r\ntwo", node), {"text": "one\ntwo"})
+
+    def test_wrap_break_long_words_and_reflow(self):
+        node = make_node("wrap", 0, 0)
+        node.update(wrapWidth=10, breakWords=True)
+        self.assertEqual(
+            wrap_text("supercalifragilistic", node), {"text": "supercalif\nragilistic"}
+        )
+        # Without breaking, an overlong word stands on its own row.
+        node.update(breakWords=False)
+        self.assertEqual(
+            wrap_text("tiny supercalifragilistic end", node),
+            {"text": "tiny\nsupercalifragilistic\nend"},
+        )
+        node.update(reflow=True)
+        # Reflow joins consecutive nonblank lines; blank lines stay as breaks.
+        self.assertEqual(
+            wrap_text("a bb\ncc\ndd\n\neff gh", node), {"text": "a bb cc dd\n\neff gh"}
+        )
+        self.assertEqual(wrap_text("a\nb", node), {"text": "a b"})
+
+    def test_number_lines_aligns_and_starts(self):
+        node = make_node("number", 0, 0)
+        self.assertEqual(
+            number_lines("alpha\nbeta\ngamma", node),
+            {"text": "1. alpha\n2. beta\n3. gamma"},
+        )
+        node.update(pad=False)
+        self.assertEqual(number_lines("a\nb", node), {"text": "1. a\n2. b"})
+        node.update(start=9, pad=True, separator=") ")
+        self.assertEqual(number_lines("a\nb\nc", node), {"text": " 9) a\n10) b\n11) c"})
+        # Blank lines keep their place; empty input has nothing to number.
+        self.assertEqual(number_lines("", node), {"text": ""})
+        # Padding comes from the highest number actually printed.
+        self.assertEqual(number_lines("only\n", node), {"text": "9) only\n"})
+        self.assertEqual(number_lines("\n\n", node), {"text": " 9) \n10) \n"})
+
+    def test_word_frequency_counts_ranks_and_filters(self):
+        node = make_node("wordfreq", 0, 0)
+        node.update(top=0)
+        sample = "The cat and the dog. Don't the cat!"
+        # ignoreCase defaults on: The and the fold to one word.
+        self.assertEqual(
+            word_frequency(sample, node),
+            {"text": "the: 3\ncat: 2\nand: 1\ndog: 1\ndon't: 1", "count": "5"},
+        )
+        node.update(top=2)
+        self.assertEqual(word_frequency(sample, node)["text"], "the: 3\ncat: 2")
+        node.update(top=0, minLength=4)
+        self.assertEqual(word_frequency(sample, node), {"text": "don't: 1", "count": "1"})
+        node.update(minLength=1, ignoreCase=False)
+        # Case-sensitive: Cat/cat stay one word (same spelling), The splits off.
+        self.assertEqual(
+            word_frequency(sample, node)["text"],
+            "cat: 2\nthe: 2\nDon't: 1\nThe: 1\nand: 1\ndog: 1",
+        )
+        node.update(rank="az", ignoreCase=True)
+        self.assertEqual(word_frequency("b a b", node), {"text": "a: 1\nb: 2", "count": "2"})
+        self.assertEqual(word_frequency("", node), {"text": "", "count": "0"})
+        self.assertEqual(word_frequency("_ _", node)["text"], "")  # underscores are not words
+
 
 class ToolWorkflows(unittest.TestCase):
     def setUp(self):
@@ -387,11 +464,55 @@ class ToolWorkflows(unittest.TestCase):
         self.assertEqual(values["draw"]["text"], "Three, four five.\nOne  two\nSix.")
         self.assertEqual(values["out"]["text"], values["draw"]["text"])
 
+    def test_wrap_number_and_wordfreq_chain(self):
+        doc = tool_inputs()
+        append(doc, "wrap", "fold", 400, 0, wrapWidth=20)
+        append(doc, "number", "index", 400, 300, separator=", ", start=0)
+        append(doc, "wordfreq", "tally", 400, 600, top=2, minLength=4)
+        append(doc, "display", "out", 780, 150)
+        connect(doc, "source", "text", "fold", "text")
+        connect(doc, "fold", "text", "index", "text")
+        connect(doc, "index", "text", "tally", "text")
+        connect(doc, "tally", "text", "out", "text")
+        graph, values = self.run_doc(doc)
+        self.assertEqual(
+            values["fold"]["text"],
+            "One  two\nThree, four five.\n\nSix.",  # every line is already narrow
+        )
+        self.assertEqual(
+            values["index"]["text"],
+            "0, One  two\n1, Three, four five.\n2, \n3, Six.",
+        )
+        self.assertEqual(values["tally"]["count"], "3")
+        # Ties fall back to A → Z, so five and four make the top two.
+        self.assertEqual(values["tally"]["text"], "five: 1\nfour: 1")
+        self.assertEqual(values["out"]["text"], values["tally"]["text"])
+        tally = node_by_id(doc, "tally")
+        self.assertEqual(ports(tally, True), ["text", "count"])
+        validate(graph)
+        # The distinct-count port wires as plain text like the other counters.
+        append(doc, "display", "total", 780, 400)
+        connect(doc, "tally", "count", "total", "text")
+        _, values = self.run_doc(doc)
+        self.assertEqual(values["total"]["text"], "3")
+
     def test_field_validation(self):
         self.assertEqual(SEARCHERS, ("replace", "extract"))
         self.assertEqual(
             TEXT_TOOLS,
-            ("replace", "extract", "stats", "sort", "truncate", "normalize", "case", "shuffle"),
+            (
+                "replace",
+                "extract",
+                "stats",
+                "sort",
+                "truncate",
+                "normalize",
+                "case",
+                "shuffle",
+                "wrap",
+                "number",
+                "wordfreq",
+            ),
         )
         for kind in TEXT_TOOLS:
             self.assertIn(kind, TITLES)
@@ -422,6 +543,9 @@ class ToolWorkflows(unittest.TestCase):
         )
         append(doc, "case", "letters", letterCase="sentence")
         append(doc, "shuffle", "draw", seed="one", pick=3, unique=True, skipEmpty=True)
+        append(doc, "wrap", "fold", wrapWidth=80, reflow=False, breakWords=True)
+        append(doc, "number", "index", start=1, separator=". ", pad=True)
+        append(doc, "wordfreq", "tally", top=25, minLength=1, ignoreCase=False, rank="count")
         validate(doc)
         for kind, extra in (
             ("replace", {"pattern": "a" * 10001}),
@@ -449,6 +573,21 @@ class ToolWorkflows(unittest.TestCase):
             ("shuffle", {"skipEmpty": 1}),
             ("text", {"seed": "13"}),
             ("stats", {"endNewline": True}),
+            ("wrap", {"wrapWidth": 19}),
+            ("wrap", {"wrapWidth": 201}),
+            ("wrap", {"wrapWidth": 1.5}),
+            ("wrap", {"reflow": 1}),
+            ("wrap", {"breakWords": "yes"}),
+            ("number", {"start": -1}),
+            ("number", {"start": 1_000_001}),
+            ("number", {"pad": 1}),
+            ("wordfreq", {"top": -1}),
+            ("wordfreq", {"minLength": 0}),
+            ("wordfreq", {"minLength": 101}),
+            ("wordfreq", {"rank": "frequency"}),
+            ("wordfreq", {"ignoreCase": 1}),
+            ("sort", {"ignoreCase": 1}),
+            ("text", {"multiline": True}),
         ):
             with self.subTest(kind=kind, extra=extra):
                 doc = blank()
@@ -462,8 +601,24 @@ class ToolWorkflows(unittest.TestCase):
             validate(doc)
         doc = blank()
         append(doc, "stats", "meter", ignoreCase=True)
-        with self.assertRaises(WorkflowError):  # ignore case stays on search and sort nodes
+        with self.assertRaises(WorkflowError):  # ignore case stays on search, sort and word frequency
             validate(doc)
+        for kind, leak in (
+            ("sort", {"wrapWidth": 80}),
+            ("text", {"reflow": True}),
+            ("shuffle", {"breakWords": True}),
+            ("normalize", {"start": 1}),
+            ("case", {"pad": True}),
+            ("text", {"top": 5}),
+            ("sort", {"minLength": 2}),
+            ("shuffle", {"rank": "count"}),
+        ):
+            with self.subTest(kind=kind, leak=leak):
+                doc = blank()
+                node = {**make_node(kind, 0, 0), "id": "n", **leak}
+                doc["nodes"].append(node)
+                with self.assertRaises(WorkflowError):  # fields stay on their own kinds
+                    validate(doc)
 
 
 class ToolDesktop(unittest.TestCase):
@@ -522,7 +677,7 @@ class ToolDesktop(unittest.TestCase):
         w.patch(keys["extract"], {"isRegex": True})
         QTest.qWait(30)
         # The three new tools patch their inline controls immediately.
-        from PyQt6.QtWidgets import QCheckBox, QComboBox, QLineEdit
+        from PyQt6.QtWidgets import QCheckBox, QComboBox, QLineEdit, QSpinBox
 
         case_card = w.view.cards[keys["case"]].widget()
         combo = next(
@@ -542,6 +697,35 @@ class ToolDesktop(unittest.TestCase):
         )
         seed.setText("one")
         self.assertEqual(node_by_id(w.doc, keys["shuffle"])["seed"], "one")
+        # The three new tools patch their inline controls immediately.
+        wrap_card = w.view.cards[keys["wrap"]].widget()
+        spin = next(
+            b for b in wrap_card.findChildren(QSpinBox) if b.accessibleName() == "Wrap width"
+        )
+        spin.setValue(24)
+        self.assertEqual(node_by_id(w.doc, keys["wrap"])["wrapWidth"], 24)
+        toggle = next(
+            b for b in wrap_card.findChildren(QCheckBox) if b.text() == "Reflow paragraphs"
+        )
+        toggle.setChecked(True)
+        self.assertTrue(node_by_id(w.doc, keys["wrap"])["reflow"])
+        num_card = w.view.cards[keys["number"]].widget()
+        spin = next(
+            b for b in num_card.findChildren(QSpinBox) if b.accessibleName() == "Start number"
+        )
+        spin.setValue(0)
+        self.assertEqual(node_by_id(w.doc, keys["number"])["start"], 0)
+        field = next(
+            f for f in num_card.findChildren(QLineEdit) if f.accessibleName() == "Number separator"
+        )
+        field.setText(") ")
+        self.assertEqual(node_by_id(w.doc, keys["number"])["separator"], ") ")
+        freq_card = w.view.cards[keys["wordfreq"]].widget()
+        combo = next(
+            c for c in freq_card.findChildren(QComboBox) if c.accessibleName() == "Report order"
+        )
+        combo.setCurrentIndex(1)  # A → Z
+        self.assertEqual(node_by_id(w.doc, keys["wordfreq"])["rank"], "az")
         w.run()
         self.wait_run()
         self.assertEqual(w.results[keys["replace"]]["text"], "version")
@@ -553,13 +737,17 @@ class ToolDesktop(unittest.TestCase):
         self.assertEqual(w.results[keys["normalize"]]["text"], "draft")
         self.assertEqual(w.results[keys["case"]]["text"], "Draft")
         self.assertEqual(w.results[keys["shuffle"]]["text"], "draft")
+        self.assertEqual(w.results[keys["wrap"]]["text"], "draft")
+        self.assertEqual(w.results[keys["number"]]["text"], "0) draft")
+        self.assertEqual(w.results[keys["wordfreq"]]["text"], "draft: 1")
+        self.assertEqual(w.results[keys["wordfreq"]]["count"], "1")
         w.patch(keys["truncate"], {"limit": 1})  # "draft" has one word: no cut
         QTest.qWait(20)
         w.run()
         self.wait_run()
         self.assertEqual(w.results[keys["truncate"]]["text"], "draft")
         w.switch(1)
-        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 9)
+        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 12)
         w.switch(0)
 
     def test_extract_settings_dialog_separator_flow(self):
@@ -599,6 +787,32 @@ class ToolDesktop(unittest.TestCase):
                 "capture": 0,
             },
         )
+
+    def test_new_tool_settings_dialogs_return_patches(self):
+        from nodeway.dialogs import Form, number_settings, wrap_settings, wordfreq_settings
+
+        w = self.window
+        for kind, key in (("wrap", "fold"), ("number", "index"), ("wordfreq", "tally")):
+            w.add_node(kind)
+            QTest.qWait(10)
+        keys = {n["kind"]: n["id"] for n in w.doc["nodes"]}
+        with patch.object(Form, "exec", return_value=True):
+            self.assertEqual(
+                wrap_settings(w, node_by_id(w.doc, keys["wrap"])),
+                {"wrapWidth": 80, "reflow": False, "breakWords": False},
+            )
+            self.assertEqual(
+                number_settings(w, node_by_id(w.doc, keys["number"])),
+                {"start": 1, "separator": ". ", "pad": True},
+            )
+            self.assertEqual(
+                wordfreq_settings(w, node_by_id(w.doc, keys["wordfreq"])),
+                {"top": 25, "minLength": 1, "rank": "count", "ignoreCase": True},
+            )
+        # Each dialog patches its own node through the Lite Settings button.
+        with patch.object(Form, "exec", return_value=True):
+            w.text_options(keys["number"])
+        self.assertEqual(node_by_id(w.doc, keys["number"])["separator"], ". ")
 
     def test_example_opens_runs_and_reports(self):
         from nodeway.examples import open_example

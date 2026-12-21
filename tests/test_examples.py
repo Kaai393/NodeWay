@@ -28,7 +28,7 @@ def pixels(rgb):
 class Examples(unittest.TestCase):
     def test_read_only_graphs_are_never_installed_or_reused(self):
         store = isolated(self)
-        self.assertEqual(len(EXAMPLES), 9)
+        self.assertEqual(len(EXAMPLES), 10)
         self.assertEqual({p.stem for p in ROOT.joinpath("examples").glob("*.json")}, set(EXAMPLES))
         for key in EXAMPLES:
             a, b = open_example(key), open_example(key)
@@ -39,6 +39,21 @@ class Examples(unittest.TestCase):
         self.assertFalse(store.library)
         with self.assertRaises(WorkflowError):
             open_example("../config/settings")
+
+    def test_word_counts_wraps_numbers_and_ranks_offline(self):
+        store = isolated(self)
+        doc = open_example("word-counts")
+        _, results = execute(doc, root=store.root)
+        numbered = results["numbered"].get("text", "")
+        # Every wrapped line is numbered in order, aligned to two digits.
+        self.assertTrue(numbered.startswith(" 1. Pine Ridge pocket guide, fourth pass"))
+        self.assertIn("10. Carry the new map, the spare battery and a", numbered)
+        self.assertEqual([line.split(". ")[0].strip() for line in numbered.splitlines()][1], "2")
+        ranking = results["ranking"]["text"]
+        self.assertTrue(ranking.startswith("before: 3"))  # the most common four-letter word
+        self.assertEqual(results["tally"]["count"], "32")  # distinct words of four letters or more
+        for line in ("Words: 57", "Lines: 7", "Sentences: 4", "Paragraphs: 3"):
+            self.assertIn(line, results["report"]["text"])
 
     def test_random_prompt_parts_draws_and_measures_offline(self):
         store = isolated(self)

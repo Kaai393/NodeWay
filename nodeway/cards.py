@@ -67,6 +67,9 @@ WIDTHS = {
     "normalize": 326,
     "case": 252,
     "shuffle": 306,
+    "wrap": 288,
+    "number": 288,
+    "wordfreq": 326,
     "display": 310,
     "lora": 316,
     "anima": 326,
@@ -206,6 +209,12 @@ class Card(QFrame):
             height = self.case_card()
         elif self.kind == "shuffle":
             height = self.shuffle_card()
+        elif self.kind == "wrap":
+            height = self.wrap_card()
+        elif self.kind == "number":
+            height = self.number_card()
+        elif self.kind == "wordfreq":
+            height = self.wordfreq_card()
         elif self.kind == "read_metadata":
             height = self.metadata_card()
         elif self.kind == "size":
@@ -676,7 +685,8 @@ class Card(QFrame):
         flags.addWidget(lines)
         flags.addStretch()
         box.addLayout(flags)
-        holder.setGeometry(16, 84, self.w - 32, 152)
+        # Start below the Replaced label row so that port caption stays visible.
+        holder.setGeometry(16, 118, self.w - 32, 152)
         self.flex, self.flex_min = holder, 100
         pattern.textChanged.connect(
             lambda: self.app.patch(
@@ -694,14 +704,14 @@ class Card(QFrame):
         mode = ("Regex" if self.n.get("isRegex") else "Literal") + (
             " · ignore case" if self.n.get("ignoreCase") else ""
         ) + (" · lines" if self.n.get("multiline") else "")
-        self.caption(mode, 252, muted=False, width=166, anchor="left").setToolTip(
+        self.caption(mode, 286, muted=False, width=166, anchor="left").setToolTip(
             mode
             + "\nLiteral mode finds exactly what you type. Regex uses group references in the replacement."
         )
         result = self.app.results.get(self.key, {}).get("count")
         note = f"{result} replaced" if result else "Run replaces every match"
-        self.caption(note, 252, True, width=self.w - 209).setToolTip(note)
-        return 278
+        self.caption(note, 286, True, width=self.w - 209).setToolTip(note)
+        return 312
 
     def extract_card(self):
         """Pull matches out of the connected text, joined by a separator."""
@@ -731,7 +741,8 @@ class Card(QFrame):
         flags.addWidget(lines)
         flags.addStretch()
         box.addLayout(flags)
-        holder.setGeometry(16, 84, self.w - 32, 118)
+        # Start below the Found label row so that port caption stays visible.
+        holder.setGeometry(16, 118, self.w - 32, 118)
         self.flex, self.flex_min = holder, 100
         pattern.textChanged.connect(
             lambda: self.app.patch(
@@ -741,7 +752,7 @@ class Card(QFrame):
         regex.toggled.connect(lambda on: self.app.patch(self.key, {"isRegex": on}, False))
         icase.toggled.connect(lambda on: self.app.patch(self.key, {"ignoreCase": on}, False))
         lines.toggled.connect(lambda on: self.app.patch(self.key, {"multiline": on}, False))
-        y = 218
+        y = 252
         self.caption("Separator", y, muted=False, width=83, anchor="left")
         separator = QComboBox(self)
         separator.setGeometry(105, y - 16, self.w - 121, 32)
@@ -1054,6 +1065,130 @@ class Card(QFrame):
         )
         self.caption(note, 212, True).setToolTip(note)
         return 236
+
+    def wrap_card(self):
+        """Fold longer lines to a width; short lines pass through unchanged."""
+        self.port(False, "text", 68, "Text")
+        self.port(True, "text", 68, "Text")
+        self.caption("Width", 100, muted=False, width=64, anchor="left")
+        width = QSpinBox(self)
+        width.setAccessibleName("Wrap width")
+        width.setRange(20, 200)
+        width.setValue(self.n.get("wrapWidth", 80))
+        width.setGeometry(86, 84, 96, 32)
+        width.setToolTip("Columns per line. Lines already within it pass through unchanged.")
+        width.valueChanged.connect(
+            lambda value: self.app.patch(self.key, {"wrapWidth": value}, False, (self.key, "wrap"))
+        )
+        reflow = QCheckBox("Reflow paragraphs", self)
+        reflow.setChecked(self.n.get("reflow", False))
+        reflow.setToolTip("Join consecutive nonblank lines into paragraphs before wrapping.")
+        reflow.setGeometry(17, 130, self.w - 34, 26)
+        reflow.toggled.connect(lambda on: self.app.patch(self.key, {"reflow": on}, False))
+        breaking = QCheckBox("Break long words", self)
+        breaking.setChecked(self.n.get("breakWords", False))
+        breaking.setToolTip(
+            "Split a word longer than the width across lines. "
+            "Off keeps it whole on its own row."
+        )
+        breaking.setGeometry(17, 162, self.w - 34, 26)
+        breaking.toggled.connect(lambda on: self.app.patch(self.key, {"breakWords": on}, False))
+        result = self.app.results.get(self.key, {}).get("text")
+        note = (
+            f"Last run: {len(result.splitlines()):,} lines"
+            if result
+            else "Run wraps at the width; lines within it stay untouched"
+        )
+        self.caption(note, 200, True).setToolTip(note)
+        return 224
+
+    def number_card(self):
+        """Prefix every line with its running number."""
+        self.port(False, "text", 68, "Text")
+        self.port(True, "text", 68, "Text")
+        self.caption("Start", 100, muted=False, width=64, anchor="left")
+        start = QSpinBox(self)
+        start.setAccessibleName("Start number")
+        start.setRange(0, 1_000_000)
+        start.setValue(self.n.get("start", 1))
+        start.setGeometry(86, 84, 96, 32)
+        start.setToolTip("The first line gets this number.")
+        start.valueChanged.connect(
+            lambda value: self.app.patch(self.key, {"start": value}, False, (self.key, "start"))
+        )
+        self.caption("Separator", 140, muted=False, width=84, anchor="left")
+        separator = QLineEdit(self)
+        separator.setAccessibleName("Number separator")
+        separator.setMaxLength(20)
+        separator.setText(self.n.get("separator", ". "))
+        separator.setGeometry(110, 124, 96, 30)
+        separator.setToolTip("Printed after every number, for example “. ” or “) ”.")
+        separator.textChanged.connect(
+            lambda text: self.app.patch(self.key, {"separator": text}, False, (self.key, "num"))
+        )
+        pad = QCheckBox("Align numbers", self)
+        pad.setChecked(self.n.get("pad", True))
+        pad.setToolTip("Pad numbers with spaces so the digits line up in a column.")
+        pad.setGeometry(17, 172, 160, 26)
+        pad.toggled.connect(lambda on: self.app.patch(self.key, {"pad": on}, False))
+        result = self.app.results.get(self.key, {}).get("text")
+        note = (
+            f"Last run: {len(result.splitlines()):,} lines"
+            if result
+            else "Run numbers every line, keeping blank lines in place"
+        )
+        self.caption(note, 212, True).setToolTip(note)
+        return 236
+
+    def wordfreq_card(self):
+        """Count every word and rank the counts."""
+        self.port(False, "text", 68, "Text")
+        self.port(True, "text", 68, "Report")
+        self.port(True, "count", 98, "Distinct")
+        self.caption("Top", 100, muted=False, width=40, anchor="left")
+        top = QSpinBox(self)
+        top.setAccessibleName("Top words")
+        top.setRange(0, 1_000_000)
+        top.setValue(self.n.get("top", 25))
+        top.setGeometry(86, 84, 96, 32)
+        top.setToolTip("List this many words. 0 lists all of them.")
+        top.valueChanged.connect(
+            lambda value: self.app.patch(self.key, {"top": value}, False, (self.key, "top"))
+        )
+        self.caption("Min letters", 140, muted=False, width=84, anchor="left")
+        shortest = QSpinBox(self)
+        shortest.setAccessibleName("Minimum word length")
+        shortest.setRange(1, 100)
+        shortest.setValue(self.n.get("minLength", 1))
+        shortest.setGeometry(110, 124, 64, 32)
+        shortest.setToolTip("Skip words shorter than this, so 1-letter fillers drop out.")
+        shortest.valueChanged.connect(
+            lambda value: self.app.patch(self.key, {"minLength": value}, False)
+        )
+        fold = QCheckBox("Ignore case", self)
+        fold.setChecked(self.n.get("ignoreCase", True))
+        fold.setToolTip("Count The and the as one word.")
+        fold.setGeometry(196, 140, self.w - 213, 26)
+        fold.toggled.connect(lambda on: self.app.patch(self.key, {"ignoreCase": on}, False))
+        self.caption("Order", 182, muted=False, width=48, anchor="left")
+        rank = QComboBox(self)
+        rank.setAccessibleName("Report order")
+        for text, value in (("Most frequent", "count"), ("A → Z", "az")):
+            rank.addItem(text, value)
+        rank.setCurrentIndex(max(0, rank.findData(self.n.get("rank", "count"))))
+        rank.setGeometry(86, 166, 130, 32)
+        rank.setToolTip("Most frequent first, or alphabetically. Ties always fall back to A → Z.")
+        rank.currentIndexChanged.connect(
+            lambda index: self.app.patch(self.key, {"rank": rank.itemData(index)}, False)
+        )
+        result = self.app.results.get(self.key, {}).get("count")
+        note = (
+            f"Last run: {result} distinct words"
+            if result
+            else "Run counts every word and ranks the counts"
+        )
+        self.caption(note, 216, True).setToolTip(note)
+        return 240
 
     def metadata_card(self):
         self.port(False, "image", 68, "Image")

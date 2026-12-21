@@ -864,6 +864,108 @@ def shuffle_settings(owner, node):
         }
 
 
+def wrap_settings(owner, node):
+    form = Form(
+        owner,
+        "Wrap Text",
+        "Fold longer lines to a column width without changing or losing a word. "
+        "Lines already within the width pass through completely unchanged, so "
+        "ordinary spacing survives everywhere else.",
+    )
+    width = QSpinBox()
+    width.setAccessibleName("Wrap width")
+    width.setRange(20, 200)
+    width.setValue(node.get("wrapWidth", 80))
+    width.setToolTip("Columns per line. Lines already within it pass through unchanged.")
+    form.fields.addRow("Width", width)
+    reflow = QCheckBox("Reflow paragraphs")
+    reflow.setChecked(node.get("reflow", False))
+    reflow.setToolTip("Join consecutive nonblank lines into paragraphs before wrapping.")
+    form.fields.addRow(reflow)
+    breaking = QCheckBox("Break long words")
+    breaking.setChecked(node.get("breakWords", False))
+    breaking.setToolTip(
+        "Split a word longer than the width across lines. Off keeps it whole on its own row."
+    )
+    form.fields.addRow(breaking)
+    if form.exec():
+        return {
+            "wrapWidth": width.value(),
+            "reflow": reflow.isChecked(),
+            "breakWords": breaking.isChecked(),
+        }
+
+
+def number_settings(owner, node):
+    form = Form(
+        owner,
+        "Number Lines",
+        "Prefix every line with its running number. The original spelling of each "
+        "line is untouched, and blank lines keep their place.",
+    )
+    start = QSpinBox()
+    start.setAccessibleName("Start number")
+    start.setRange(0, 1_000_000)
+    start.setValue(node.get("start", 1))
+    start.setToolTip("The first line gets this number.")
+    form.fields.addRow("Start", start)
+    separator = QLineEdit(node.get("separator", ". "))
+    separator.setAccessibleName("Number separator")
+    separator.setMaxLength(20)
+    separator.setToolTip("Printed after every number, for example “. ” or “) ”.")
+    form.fields.addRow("Separator", separator)
+    pad = QCheckBox("Align numbers")
+    pad.setChecked(node.get("pad", True))
+    pad.setToolTip("Pad numbers with spaces so the digits line up in a column.")
+    form.fields.addRow(pad)
+    if form.exec():
+        return {
+            "start": start.value(),
+            "separator": separator.text(),
+            "pad": pad.isChecked(),
+        }
+
+
+def wordfreq_settings(owner, node):
+    form = Form(
+        owner,
+        "Word Frequency",
+        "Count every word in the connected text and rank the counts, most "
+        "frequent first. Ties always fall back to A → Z. Apostrophes stay part "
+        "of a word, so don't counts as one word.",
+    )
+    top = QSpinBox()
+    top.setAccessibleName("Top words")
+    top.setRange(0, 1_000_000)
+    top.setValue(node.get("top", 25))
+    top.setToolTip("List this many words. 0 lists all of them.")
+    form.fields.addRow("Top", top)
+    shortest = QSpinBox()
+    shortest.setAccessibleName("Minimum word length")
+    shortest.setRange(1, 100)
+    shortest.setValue(node.get("minLength", 1))
+    shortest.setToolTip("Skip words shorter than this, so 1-letter fillers drop out.")
+    form.fields.addRow("Min letters", shortest)
+    rank = QComboBox()
+    rank.setAccessibleName("Report order")
+    for text, value in (("Most frequent", "count"), ("A → Z", "az")):
+        rank.addItem(text, value)
+    rank.setCurrentIndex(max(0, rank.findData(node.get("rank", "count"))))
+    rank.setToolTip("Most frequent first, or alphabetically. Ties always fall back to A → Z.")
+    form.fields.addRow("Order", rank)
+    fold = QCheckBox("Ignore case")
+    fold.setChecked(node.get("ignoreCase", True))
+    fold.setToolTip("Count The and the as one word.")
+    form.fields.addRow(fold)
+    if form.exec():
+        return {
+            "top": top.value(),
+            "minLength": shortest.value(),
+            "rank": rank.itemData(rank.currentIndex()),
+            "ignoreCase": fold.isChecked(),
+        }
+
+
 def _pick_separator(owner, combo, text, current):
     """Track the live separator choice while the form stays open."""
     if text != "Custom…":

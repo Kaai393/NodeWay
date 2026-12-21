@@ -1,0 +1,127 @@
+{
+    "version": 1,
+    "id": "word-counts",
+    "name": "Word counts",
+    "nodes": [
+        {
+            "id": "notes",
+            "kind": "text",
+            "label": "Field notes",
+            "x": 0,
+            "y": 220,
+            "lite": true,
+            "dynamicPrompts": false,
+            "text": "Pine Ridge pocket guide, fourth pass\n\nThe trailhead chapter still needs a second pass before printing.\nSend corrections and new trail data before Friday; the map room closes at six.\n\nThe ridge route passes the old shelter, the spring and the fire road before the overlook.\nCarry the new map, the spare battery and a printed permit."
+        },
+        {
+            "id": "margins",
+            "kind": "wrap",
+            "label": "Tidy margins",
+            "x": 406,
+            "y": 40,
+            "lite": true,
+            "wrapWidth": 48,
+            "reflow": false,
+            "breakWords": false
+        },
+        {
+            "id": "refs",
+            "kind": "number",
+            "label": "Reference lines",
+            "x": 406,
+            "y": 400,
+            "lite": true,
+            "start": 1,
+            "separator": ". ",
+            "pad": true
+        },
+        {
+            "id": "numbered",
+            "label": "Numbered notes",
+            "kind": "display",
+            "x": 760,
+            "y": 400,
+            "lite": true
+        },
+        {
+            "id": "tally",
+            "kind": "wordfreq",
+            "label": "Common words",
+            "x": 406,
+            "y": 690,
+            "lite": true,
+            "top": 12,
+            "minLength": 4,
+            "ignoreCase": true,
+            "rank": "count"
+        },
+        {
+            "id": "ranking",
+            "label": "Word ranking",
+            "kind": "display",
+            "x": 760,
+            "y": 690,
+            "lite": true
+        },
+        {
+            "id": "measure",
+            "kind": "stats",
+            "label": "Measure the draft",
+            "x": 406,
+            "y": 980,
+            "lite": true
+        },
+        {
+            "id": "report",
+            "label": "Statistics",
+            "kind": "display",
+            "x": 760,
+            "y": 980,
+            "lite": true
+        }
+    ],
+    "links": [
+        {
+            "from": "notes",
+            "port": "text",
+            "to": "margins",
+            "input": "text"
+        },
+        {
+            "from": "margins",
+            "port": "text",
+            "to": "refs",
+            "input": "text"
+        },
+        {
+            "from": "refs",
+            "port": "text",
+            "to": "numbered",
+            "input": "text"
+        },
+        {
+            "from": "notes",
+            "port": "text",
+            "to": "tally",
+            "input": "text"
+        },
+        {
+            "from": "tally",
+            "port": "text",
+            "to": "ranking",
+            "input": "text"
+        },
+        {
+            "from": "notes",
+            "port": "text",
+            "to": "measure",
+            "input": "text"
+        },
+        {
+            "from": "measure",
+            "port": "text",
+            "to": "report",
+            "input": "text"
+        }
+    ]
+}

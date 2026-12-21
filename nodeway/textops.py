@@ -1,4 +1,4 @@
-"""Local text operations for Replace Text, Extract Matches and Text Statistics.
+"""Local text operations for the offline text tools.
 
 These run entirely on this desktop; no network access and no model deployment.
 """
@@ -18,6 +18,9 @@ SENTENCE_SPLIT = re.compile(r"(?<=[.!?。！？])\s+")
 PARAGRAPH_SPLIT = re.compile(r"\n[ \t]*\n")
 WORD_SPAN = re.compile(r"\S+")
 SPACE_SPAN = re.compile(r"[ \t]+")
+# A word for counting: letters and digits, never an underscore, with optional
+# inner apostrophes so don't and O'Brien stay one word.
+COUNTED_WORD = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
 # Sentence case resumes after these marks; spaces and quotes only delay it.
 SENTENCE_ENDS = ".!?\n。！？"
 QUOTE_MARKS = "\"'([{“”‘’"
@@ -251,3 +254,100 @@ def text_stats(text: str) -> str:
         f"Paragraphs: {paragraphs:,}\n"
         f"Reading time: {reading}"
     )
+
+
+def wrap_text(text: str, node: dict) -> dict[str, str]:
+    """Fold lines to a column width without changing or losing a word.
+
+    Lines already within the width pass through completely unchanged; only
+    longer lines are re-wrapped, so ordinary spacing survives everywhere else.
+    """
+    width = node.get("wrapWidth", 80)
+    break_words = node.get("breakWords", False)
+    lines = text.splitlines()
+    if node.get("reflow"):
+        # Join consecutive nonblank lines into paragraphs before wrapping;
+        # blank lines keep their place as paragraph breaks.
+        merged, current = [], []
+        for line in lines:
+            if line.strip():
+                current.append(line.strip())
+            else:
+                if current:
+                    merged.append(" ".join(current))
+                    current = []
+                merged.append("")
+        if current:
+            merged.append(" ".join(current))
+        lines = merged
+
+    def wrap_line(line: str) -> list[str]:
+        if len(line) <= width:
+            return [line]
+        rows, current = [], ""
+        for word in line.split():
+            # Without breaking, one overlong word simply stands on its own row.
+            pieces = (
+                [word[i : i + width] for i in range(0, len(word), width)]
+                if break_words and len(word) > width
+                else [word]
+            )
+            for piece in pieces:
+                candidate = piece if not current else current + " " + piece
+                if len(candidate) <= width or not current:
+                    current = candidate
+                else:
+                    rows.append(current)
+                    current = piece
+        if current:
+            rows.append(current)
+        return rows
+
+    out: list[str] = []
+    for line in lines:
+        out.extend(wrap_line(line))
+    tail = "\n" if text.endswith(("\n", "\r\n")) else ""
+    return {"text": "\n".join(out) + tail}
+
+
+def number_lines(text: str, node: dict) -> dict[str, str]:
+    """Prefix every line with its running number, original spelling intact."""
+    lines = text.splitlines()
+    if not lines:
+        return {"text": ""}
+    start = node.get("start", 1)
+    separator = node.get("separator", ". ")
+    # Right-aligned labels line the numbers up in a column; the width comes
+    # from the highest number actually printed, not a fixed guess.
+    width = len(str(start + len(lines) - 1)) if node.get("pad", True) else 0
+    rows = [
+        f"{(start + i):>{width}}{separator}{line}" if width else f"{start + i}{separator}{line}"
+        for i, line in enumerate(lines)
+    ]
+    tail = "\n" if text.endswith(("\n", "\r\n")) else ""
+    return {"text": "\n".join(rows) + tail}
+
+
+def word_frequency(text: str, node: dict) -> dict[str, str]:
+    """Count every word and rank the counts. The report is one word per line."""
+    fold = str.casefold if node.get("ignoreCase") else str
+    shortest = node.get("minLength", 1)
+    counts: dict[str, int] = {}
+    for match in COUNTED_WORD.finditer(text):
+        token = match.group()
+        if len(token) < shortest:
+            continue
+        token = fold(token)
+        counts[token] = counts.get(token, 0) + 1
+    if node.get("rank", "count") == "az":
+        ranked = sorted(counts.items())
+    else:
+        # Most frequent first; equally frequent words fall back to A → Z.
+        ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    top = node.get("top", 25)
+    if top:
+        ranked = ranked[:top]
+    return {
+        "text": "\n".join(f"{word}: {count:,}" for word, count in ranked),
+        "count": f"{len(counts):,}",
+    }

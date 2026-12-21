@@ -69,7 +69,7 @@ log = logging.getLogger(__name__)
 
 HELP = f"""NodeWay {__version__}   ·   Desktop shortcuts
 
-Open Examples in the Workflow Library for nine editable starters.
+Open Examples in the Workflow Library for ten editable starters.
 Right-click one to open directly in Lite. Simple Chat opens in Chat.
 Text Input always saves your text. Use blank inputs for templates.
 Drag a lower-right grip to resize, or a right or bottom edge to change
@@ -101,7 +101,10 @@ lines and can drop duplicates; Truncate Text keeps a prefix of whole words
 or exact characters and marks a cut. Normalize Text tidies spacing, line
 endings and blank lines. Change Case re-letters as upper, lower, title or
 sentence case. Shuffle Lines reorders lines at random, with a repeatable
-seed and an optional pick. All eight run locally.
+seed and an optional pick. Wrap Text folds longer lines to a width, with
+optional paragraph reflow and long-word breaking. Number Lines prefixes
+each line with a running, alignable number. Word Frequency counts every
+word and ranks the most common ones. All eleven run locally.
 
 Image Input can limit the long edge, short edge or total megapixels.
 Postprocessing → Adjust previews local edits. Run applies them to pixels.
@@ -424,6 +427,9 @@ class Window(QMainWindow, CanvasMenus):
             "normalize": "whitespace cleanup tidy spaces tabs blank lines crlf lf endings trim strip paragraphs",
             "case": "uppercase lowercase title sentence capitalization caps letters letter",
             "shuffle": "random randomize reorder lines pick sample seed dice draw lottery",
+            "wrap": "fold wrap width reflow paragraph columns hard lines break words narrow",
+            "number": "index line numbers prefix enumerate label pad align rows",
+            "wordfreq": "word frequency count ranking occurrences common top most histogram letters",
             "lora": "stable horde adapter",
             "anima": "stable horde image request",
             "krea": "stable horde image request",
@@ -1179,6 +1185,9 @@ class Window(QMainWindow, CanvasMenus):
             ("normalize", dialogs.normalize_settings),
             ("case", dialogs.case_settings),
             ("shuffle", dialogs.shuffle_settings),
+            ("wrap", dialogs.wrap_settings),
+            ("number", dialogs.number_settings),
+            ("wordfreq", dialogs.wordfreq_settings),
         ):
             if node["kind"] == kind:
                 values = editor(self, node)

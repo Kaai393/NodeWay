@@ -25,6 +25,9 @@ TITLES = {
     "normalize": "Normalize Text",
     "case": "Change Case",
     "shuffle": "Shuffle Lines",
+    "wrap": "Wrap Text",
+    "number": "Number Lines",
+    "wordfreq": "Word Frequency",
     "read_st_card": "Read ST card",
     "write_st_card": "Write ST card",
     "size": "Size Pick",
@@ -43,7 +46,19 @@ TITLES = {
     "return": "Return Chat Response",
 }
 # The local, offline text operations. They never reach a network service.
-TEXT_TOOLS = ("replace", "extract", "stats", "sort", "truncate", "normalize", "case", "shuffle")
+TEXT_TOOLS = (
+    "replace",
+    "extract",
+    "stats",
+    "sort",
+    "truncate",
+    "normalize",
+    "case",
+    "shuffle",
+    "wrap",
+    "number",
+    "wordfreq",
+)
 # Replace Text and Extract Matches share the search fields.
 SEARCHERS = ("replace", "extract")
 # Sort Lines, Truncate Text, Normalize Text, Change Case and Shuffle Lines have
@@ -52,6 +67,7 @@ ORDERS = ("az", "za")
 LIMITS = ("words", "characters")
 BLANK_MODES = ("keep", "collapse", "remove")
 CASE_MODES = ("upper", "lower", "title", "sentence")
+RANKS = ("count", "az")
 LLM_KINDS = ("llm", "text_completion")
 HORDE_MODELS = {"anima": "Anima-Turbo-v1.1", "krea": "Krea2-Turbo_fp8", "moss": "MOSS-Image-SFT"}
 VISION_PORTS = ("image", "image2", "image3", "image4", "image5")
@@ -189,6 +205,12 @@ def make_node(kind: str, x: int, y: int) -> dict:
         node.update(letterCase="upper")
     elif kind == "shuffle":
         node.update(seed="", pick=0, unique=False, skipEmpty=False)
+    elif kind == "wrap":
+        node.update(wrapWidth=80, reflow=False, breakWords=False)
+    elif kind == "number":
+        node.update(start=1, separator=". ", pad=True)
+    elif kind == "wordfreq":
+        node.update(top=25, minLength=1, ignoreCase=True, rank="count")
     elif kind in ST_KINDS:
         node.update(stFields={}, extraPorts=False)
     elif kind == "size":
@@ -256,6 +278,8 @@ def ports(node: dict, output: bool) -> list[str]:
         if k == "history":
             return ["history"]
         if k in ("replace", "extract"):
+            return ["text", "count"]
+        if k == "wordfreq":
             return ["text", "count"]
         return [] if k in ("display", "return") else ["text"]
     if k == "write_st_card":
@@ -473,6 +497,14 @@ def validate(doc: dict) -> dict:
                         "seed",
                         "pick",
                         "skipEmpty",
+                        "wrapWidth",
+                        "reflow",
+                        "breakWords",
+                        "start",
+                        "pad",
+                        "top",
+                        "minLength",
+                        "rank",
                         "completionTokens",
                         "prefill",
                         "imageCount",
@@ -583,9 +615,12 @@ def validate(doc: dict) -> dict:
                 for key in ("isRegex", "ignoreCase", "multiline"):
                     check(type(n.get(key, False)) is bool)
             else:
-                check("pattern" not in n and "isRegex" not in n)
-            if n["kind"] not in (*SEARCHERS, "sort"):
-                check("ignoreCase" not in n)
+                check(not {"pattern", "isRegex", "multiline"}.intersection(n))
+                if n["kind"] in ("sort", "wordfreq"):
+                    # Case folding also serves the line sorter and the counter.
+                    check(type(n.get("ignoreCase", False)) is bool)
+                else:
+                    check("ignoreCase" not in n)
             if n["kind"] == "replace":
                 string(n.get("replacement", ""), 10000)
             else:
@@ -649,6 +684,27 @@ def validate(doc: dict) -> dict:
                 check(n.get("letterCase", "upper") in CASE_MODES)
             else:
                 check("letterCase" not in n)
+            if n["kind"] == "wrap":
+                width = n.get("wrapWidth", 80)
+                check(type(width) is int and 20 <= width <= 200)
+                for key in ("reflow", "breakWords"):
+                    check(type(n.get(key, False)) is bool)
+            else:
+                check({"wrapWidth", "reflow", "breakWords"}.isdisjoint(n))
+            if n["kind"] == "number":
+                start = n.get("start", 1)
+                check(type(start) is int and 0 <= start <= 1_000_000)
+                check(type(n.get("pad", True)) is bool)
+            else:
+                check({"start", "pad"}.isdisjoint(n))
+            if n["kind"] == "wordfreq":
+                top = n.get("top", 25)
+                check(type(top) is int and 0 <= top <= 1_000_000)
+                shortest = n.get("minLength", 1)
+                check(type(shortest) is int and 1 <= shortest <= 100)
+                check(n.get("rank", "count") in RANKS)
+            else:
+                check({"top", "minLength", "rank"}.isdisjoint(n))
             if n["kind"] == "history":
                 check(n.get("postRole", "user") in ("user", "system"))
                 string(n.get("postMessage", ""), 2_000_000)

@@ -20,6 +20,11 @@ EXAMPLES = {
         "shuffle",
         "Tidy an artist list, draw three names at random and join them to a subject. Fully offline.",
     ),
+    "word-counts": (
+        "Word counts",
+        "wordfreq",
+        "Wrap the draft to tidy margins, number the lines and rank the most common words. Fully offline.",
+    ),
     "simple-chat": (
         "Simple Chat",
         "chat",
