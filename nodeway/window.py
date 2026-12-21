@@ -93,12 +93,15 @@ for literal text. Use Combine to join several inputs; click a row to
 set its order, prefix and postfix. XML Parser can discover output tags.
 
 Replace Text swaps every occurrence of a search — literal or regex, with
-optional case folding — and counts the substitutions on its Replaced
-port. Extract Matches pulls each match out with a separator and optional
-capture group. Text Statistics measures words, characters, lines,
-sentences, paragraphs and reading time. Sort Lines reorders whole
-lines and can drop duplicates; Truncate Text keeps a prefix of whole
-words or exact characters and marks a cut. All five run locally.
+optional case folding and per-line ^ and $ — and counts the substitutions
+on its Replaced port. Extract Matches pulls each match out with a separator
+and optional capture group. Text Statistics measures words, characters,
+lines, sentences, paragraphs and reading time. Sort Lines reorders whole
+lines and can drop duplicates; Truncate Text keeps a prefix of whole words
+or exact characters and marks a cut. Normalize Text tidies spacing, line
+endings and blank lines. Change Case re-letters as upper, lower, title or
+sentence case. Shuffle Lines reorders lines at random, with a repeatable
+seed and an optional pick. All eight run locally.
 
 Image Input can limit the long edge, short edge or total megapixels.
 Postprocessing → Adjust previews local edits. Run applies them to pixels.
@@ -418,6 +421,9 @@ class Window(QMainWindow, CanvasMenus):
             "stats": "word count characters words lines sentences paragraphs reading time statistics",
             "sort": "alphabetical order az za unique dedupe duplicate lines arrange",
             "truncate": "shorten cut limit words characters prefix ellipsis budget clamp",
+            "normalize": "whitespace cleanup tidy spaces tabs blank lines crlf lf endings trim strip paragraphs",
+            "case": "uppercase lowercase title sentence capitalization caps letters letter",
+            "shuffle": "random randomize reorder lines pick sample seed dice draw lottery",
             "lora": "stable horde adapter",
             "anima": "stable horde image request",
             "krea": "stable horde image request",
@@ -1170,6 +1176,9 @@ class Window(QMainWindow, CanvasMenus):
             ("extract", dialogs.extract_settings),
             ("sort", dialogs.sort_settings),
             ("truncate", dialogs.truncate_settings),
+            ("normalize", dialogs.normalize_settings),
+            ("case", dialogs.case_settings),
+            ("shuffle", dialogs.shuffle_settings),
         ):
             if node["kind"] == kind:
                 values = editor(self, node)

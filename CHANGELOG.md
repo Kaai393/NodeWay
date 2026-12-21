@@ -1,3 +1,13 @@
+# NodeWay 1.11.0
+
+Changes since [1.10.1](https://github.com/LeiLeiMio393/NodeWay/tree/4d43c35925a4dd3e3ddea550237f293819e178fc):
+
+- Add **Normalize Text**: tidy whitespace without touching a word. Fix line endings (CRLF and CR become plain newlines, on by default), trim spaces at line ends, and choose how blank lines behave — collapse runs to one, remove them all, or keep them. Tabs become 1–8 spaces, space runs inside a line collapse to one, the text's edges can be stripped and the result can end with exactly one newline. A final newline counts as a terminator, not an empty line, so cleaning never eats the last break.
+- Add **Change Case**: re-letter the text as UPPERCASE, lowercase, Title Case or Sentence case without adding or moving a character. Title Case keeps apostrophes lowercase (`don't` stays `Don't`, `O'BRIEN` becomes `O'brien`); Sentence case capitalizes after `.`, `!`, `?` and line starts while digits never open a new sentence, so `3.14` stays quiet.
+- Add **Shuffle Lines**: reorder whole lines at random. A text **seed** makes the draw reproducible across runs and restarts; an empty seed draws fresh every time. **Pick** keeps only the first lines of the shuffled result (0 keeps all) for quick sampling, and **Unique lines** keeps the first copy of each line before the draw. A trailing newline survives, exactly as in Sort Lines — useful for randomized artist or wildcard lists.
+- All three run completely offline, appear in the searchable palette with aliases, in the **Text tools** ring — now eight nodes — and in Lite with a Settings dialog. Their fields validate on load and stay on their own node kinds. No new runtime dependencies. Existing version 1 workflows and chats remain readable; older releases cannot open the new node kinds.
+- Extend help, the README and the offline suite (152 tests, up from 148 at 1.10.1), including operation, engine, validation, card, Lite and radial coverage for the new nodes.
+
 # NodeWay 1.10.1
 
 Changes since [1.10.0](https://github.com/LeiLeiMio393/NodeWay/tree/2bd3b92976028c2312b48834d106567b77d8a3a0):

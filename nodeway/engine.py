@@ -35,8 +35,11 @@ from .remote import api_base, authorization, exchange
 from .sampling import COMMON, TEXT_OPTIONS
 from .storage import ROOT
 from .textops import (
+    change_case,
     extract_matches,
+    normalize_text,
     replace_text,
+    shuffle_lines,
     sort_lines,
     text_stats,
     truncate_text,
@@ -330,6 +333,12 @@ def execute(
                 out = sort_lines(args.get("text", ""), node)
             elif kind == "truncate":
                 out = truncate_text(args.get("text", ""), node)
+            elif kind == "normalize":
+                out = normalize_text(args.get("text", ""), node)
+            elif kind == "case":
+                out = change_case(args.get("text", ""), node)
+            elif kind == "shuffle":
+                out = shuffle_lines(args.get("text", ""), node)
             elif kind in LLM_KINDS:
                 check_vision(node, args)
                 for port in VISION_PORTS:

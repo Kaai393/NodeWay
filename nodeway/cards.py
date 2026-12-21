@@ -64,6 +64,9 @@ WIDTHS = {
     "stats": 288,
     "sort": 288,
     "truncate": 288,
+    "normalize": 326,
+    "case": 252,
+    "shuffle": 288,
     "display": 310,
     "lora": 316,
     "anima": 326,
@@ -197,6 +200,12 @@ class Card(QFrame):
             height = self.sort_card()
         elif self.kind == "truncate":
             height = self.truncate_card()
+        elif self.kind == "normalize":
+            height = self.normalize_card()
+        elif self.kind == "case":
+            height = self.case_card()
+        elif self.kind == "shuffle":
+            height = self.shuffle_card()
         elif self.kind == "read_metadata":
             height = self.metadata_card()
         elif self.kind == "size":
@@ -869,6 +878,175 @@ class Card(QFrame):
         self.caption(note, 213, True).setToolTip(note)
         return 236
 
+    def normalize_card(self):
+        """Tidy whitespace: line endings, trailing spaces, tabs and blank lines."""
+        self.port(False, "text", 68, "Text")
+        self.port(True, "text", 68, "Text")
+        self.caption("Blank lines", 100, muted=False, width=94, anchor="left")
+        blanks = QComboBox(self)
+        blanks.setAccessibleName("Blank lines")
+        for text, value in (
+            ("Collapse to one", "collapse"),
+            ("Remove all", "remove"),
+            ("Keep", "keep"),
+        ):
+            blanks.addItem(text, value)
+        blanks.setCurrentIndex(max(0, blanks.findData(self.n.get("blanks", "collapse"))))
+        blanks.setGeometry(116, 84, self.w - 133, 32)
+        blanks.setToolTip("Runs of empty lines become one blank line, or vanish entirely.")
+        blanks.currentIndexChanged.connect(
+            lambda index: self.app.patch(
+                self.key, {"blanks": blanks.itemData(index)}, False, (self.key, "blanks")
+            )
+        )
+        for text, field, tip, default, x, y in (
+            (
+                "Trim line ends",
+                "trim",
+                "Remove spaces and tabs at the end of every line.",
+                True,
+                17,
+                124,
+            ),
+            (
+                "Tabs to spaces",
+                "tabs",
+                "Replace each tab with the chosen number of spaces.",
+                False,
+                161,
+                124,
+            ),
+            (
+                "Collapse spaces",
+                "spaces",
+                "Runs of spaces and tabs inside a line become a single space.",
+                False,
+                17,
+                158,
+            ),
+            (
+                "Strip edges",
+                "strip",
+                "Remove leading and trailing whitespace of the whole text.",
+                False,
+                161,
+                158,
+            ),
+            (
+                "Fix line endings",
+                "endings",
+                "Windows CRLF and classic Mac CR become plain LF newlines.",
+                True,
+                17,
+                192,
+            ),
+            (
+                "End with newline",
+                "endNewline",
+                "Finish the text with exactly one newline.",
+                False,
+                161,
+                192,
+            ),
+        ):
+            box = QCheckBox(text, self)
+            box.setChecked(self.n.get(field, default))
+            box.setToolTip(tip)
+            box.setGeometry(x, y, 148 if x > 17 else 140, 26)
+            box.toggled.connect(
+                lambda on, name=field: self.app.patch(self.key, {name: on}, False)
+            )
+        self.caption("Tab size", 250, muted=False, width=64, anchor="left")
+        size = QSpinBox(self)
+        size.setAccessibleName("Tab size")
+        size.setRange(1, 8)
+        size.setValue(self.n.get("tabSize", 4))
+        size.setGeometry(86, 237, 64, 32)
+        size.setToolTip("Spaces per tab when Tabs to spaces is checked.")
+        size.valueChanged.connect(
+            lambda value: self.app.patch(self.key, {"tabSize": value}, False)
+        )
+        result = self.app.results.get(self.key, {}).get("text")
+        note = (
+            f"Last run: {len(result):,} characters"
+            if result is not None
+            else "Run tidies spacing, line endings and blank lines"
+        )
+        self.caption(note, 292, True).setToolTip(note)
+        return 318
+
+    def case_card(self):
+        """Re-letter the text: UPPER, lower, Title or Sentence case."""
+        self.port(False, "text", 68, "Text")
+        self.port(True, "text", 68, "Text")
+        self.caption("Case", 100, muted=False, width=44, anchor="left")
+        picker = QComboBox(self)
+        picker.setAccessibleName("Letter case")
+        for text, value in (
+            ("UPPERCASE", "upper"),
+            ("lowercase", "lower"),
+            ("Title Case", "title"),
+            ("Sentence case", "sentence"),
+        ):
+            picker.addItem(text, value)
+        picker.setCurrentIndex(max(0, picker.findData(self.n.get("letterCase", "upper"))))
+        picker.setGeometry(66, 84, self.w - 83, 32)
+        picker.setToolTip(
+            "Sentence case lowercases everything, then capitalizes after ., !, ? and line starts."
+        )
+        picker.currentIndexChanged.connect(
+            lambda index: self.app.patch(
+                self.key, {"letterCase": picker.itemData(index)}, False, (self.key, "case")
+            )
+        )
+        result = self.app.results.get(self.key, {}).get("text")
+        note = (
+            f"Last run: {len(result):,} characters"
+            if result is not None
+            else "Run re-letters every character; nothing is added or moved"
+        )
+        self.caption(note, 138, True).setToolTip(note)
+        return 164
+
+    def shuffle_card(self):
+        """Reorder lines at random, with an optional reproducible seed."""
+        self.port(False, "text", 68, "Text")
+        self.port(True, "text", 68, "Text")
+        self.caption("Seed", 100, muted=False, width=40, anchor="left")
+        seed = QLineEdit(self)
+        seed.setAccessibleName("Shuffle seed")
+        seed.setMaxLength(128)
+        seed.setText(self.n.get("seed", ""))
+        seed.setGeometry(66, 84, self.w - 83, 30)
+        seed.setPlaceholderText("Random each run")
+        seed.setToolTip("The same seed draws the same order. Empty draws a new order every run.")
+        seed.textChanged.connect(
+            lambda text: self.app.patch(self.key, {"seed": text}, False, (self.key, "seed"))
+        )
+        self.caption("Pick", 144, muted=False, width=40, anchor="left")
+        pick = QSpinBox(self)
+        pick.setAccessibleName("Pick lines")
+        pick.setRange(0, 1_000_000)
+        pick.setValue(self.n.get("pick", 0))
+        pick.setGeometry(66, 128, 122, 32)
+        pick.setToolTip("Keep this many lines after the shuffle. 0 keeps all of them.")
+        pick.valueChanged.connect(
+            lambda value: self.app.patch(self.key, {"pick": value}, False, (self.key, "pick"))
+        )
+        unique = QCheckBox("Unique lines", self)
+        unique.setChecked(self.n.get("unique", False))
+        unique.setToolTip("Keep the first copy of each line before shuffling.")
+        unique.setGeometry(17, 172, 140, 26)
+        unique.toggled.connect(lambda on: self.app.patch(self.key, {"unique": on}, False))
+        result = self.app.results.get(self.key, {}).get("text")
+        note = (
+            f"Last run: {len(result.splitlines()):,} lines"
+            if result
+            else "Run shuffles every line, keeping a trailing newline"
+        )
+        self.caption(note, 212, True).setToolTip(note)
+        return 236
+
     def metadata_card(self):
         self.port(False, "image", 68, "Image")
         self.port(True, "prompt", 68, "Prompt")
@@ -1199,7 +1377,7 @@ class Lite(QScrollArea):
                     bar.addWidget(
                         button("Settings", "tune", lambda k=key: self.app.request_options(k))
                     )
-                if kind in ("replace", "extract", "sort", "truncate"):
+                if kind in TEXT_TOOLS and kind != "stats":
                     bar.addWidget(
                         button("Settings", "tune", lambda k=key: self.app.text_options(k))
                     )

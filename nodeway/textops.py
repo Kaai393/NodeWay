@@ -5,6 +5,8 @@ These run entirely on this desktop; no network access and no model deployment.
 
 from __future__ import annotations
 
+import hashlib
+import random
 import re
 
 from .model import WorkflowError
@@ -15,6 +17,10 @@ WORDS_PER_MINUTE = 200
 SENTENCE_SPLIT = re.compile(r"(?<=[.!?。！？])\s+")
 PARAGRAPH_SPLIT = re.compile(r"\n[ \t]*\n")
 WORD_SPAN = re.compile(r"\S+")
+SPACE_SPAN = re.compile(r"[ \t]+")
+# Sentence case resumes after these marks; spaces and quotes only delay it.
+SENTENCE_ENDS = ".!?\n。！？"
+QUOTE_MARKS = "\"'([{“”‘’"
 
 
 def search_pattern(node: dict):
@@ -118,6 +124,110 @@ def truncate_text(text: str, node: dict) -> dict[str, str]:
             return {"text": text}
         head = text[:limit]
     return {"text": head + marker}
+
+
+def normalize_text(text: str, node: dict) -> dict[str, str]:
+    """Tidy whitespace and line endings without touching the words."""
+    if node.get("endings", True):
+        # Every classic line ending becomes a plain newline.
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+    if node.get("tabs"):
+        text = text.replace("\t", " " * node.get("tabSize", 4))
+    if node.get("spaces"):
+        text = SPACE_SPAN.sub(" ", text)
+    lines = text.split("\n")
+    # A final newline is a terminator, not an empty line, so blank-line
+    # passes never eat the last break of "a\nb\n".
+    tail = ""
+    if len(lines) > 1 and not lines[-1]:
+        lines, tail = lines[:-1], "\n"
+    if node.get("trim", True):
+        lines = [line.rstrip(" \t") for line in lines]
+    mode = node.get("blanks", "collapse")
+    if mode != "keep":
+        kept = []
+        for line in lines:
+            if not line.strip():
+                # Remove drops every blank line; collapse keeps at most one, and
+                # never keeps blanks at the very start of the text.
+                if mode == "remove" or not kept:
+                    continue
+                if kept[-1].strip():
+                    kept.append("")
+            else:
+                kept.append(line)
+        lines = kept
+    text = "\n".join(lines) + tail
+    if node.get("strip"):
+        text = text.strip()
+    if node.get("endNewline"):
+        text = text.rstrip() + "\n" if text.rstrip() else ""
+    return {"text": text}
+
+
+def change_case(text: str, node: dict) -> dict[str, str]:
+    """Re-letter the whole text without moving or losing a character."""
+    mode = node.get("letterCase", "upper")
+    if mode == "lower":
+        return {"text": text.lower()}
+    if mode == "upper":
+        return {"text": text.upper()}
+    if mode == "title":
+        out = []
+        previous = " "
+        for ch in text:
+            if ch.isalpha():
+                # A word starts after anything but a letter, digit or apostrophe,
+                # so "don't" keeps its s and "well-known" capitalizes both parts.
+                head = not (previous.isalnum() or previous == "'")
+                out.append(ch.upper() if head else ch.lower())
+            else:
+                out.append(ch)
+            previous = ch
+        return {"text": "".join(out)}
+    # Sentence case: lowercase everything, then start a capital after a sentence
+    # mark. Numbers do not open a new sentence, so 3.14 stays quiet.
+    out = []
+    head = True
+    for ch in text.lower():
+        if head and ch.isalpha():
+            out.append(ch.upper())
+            head = False
+        elif ch in SENTENCE_ENDS:
+            out.append(ch)
+            head = True
+        elif not ch.isspace() and ch not in QUOTE_MARKS:
+            out.append(ch)
+            head = False
+        else:
+            out.append(ch)
+    return {"text": "".join(out)}
+
+
+def shuffle_lines(text: str, node: dict) -> dict[str, str]:
+    """Reorder lines at random. The same seed draws the same order."""
+    lines = text.splitlines()
+    if node.get("unique"):
+        seen = set()
+        distinct = []
+        for line in lines:
+            if line not in seen:
+                seen.add(line)
+                distinct.append(line)
+        lines = distinct
+    seed = node.get("seed", "")
+    # A stable digest turns any short text seed into a reproducible draw.
+    source = (
+        int.from_bytes(hashlib.sha256(seed.encode("utf-8")).digest()[:8], "big")
+        if seed
+        else None
+    )
+    random.Random(source).shuffle(lines)
+    pick = node.get("pick", 0)
+    if pick:
+        lines = lines[:pick]
+    tail = "\n" if text.endswith(("\n", "\r\n")) else ""
+    return {"text": "\n".join(lines) + tail}
 
 
 def text_stats(text: str) -> str:

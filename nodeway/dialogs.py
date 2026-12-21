@@ -759,6 +759,102 @@ def truncate_settings(owner, node):
         }
 
 
+def normalize_settings(owner, node):
+    form = Form(
+        owner,
+        "Normalize Text",
+        "Tidy whitespace and line endings without changing any word. Runs of blank "
+        "lines can collapse to one or disappear; leading and trailing whitespace of "
+        "the whole text can be stripped.",
+    )
+    blanks = QComboBox()
+    blanks.setAccessibleName("Blank lines")
+    for text, value in (
+        ("Collapse to one", "collapse"),
+        ("Remove all", "remove"),
+        ("Keep", "keep"),
+    ):
+        blanks.addItem(text, value)
+    blanks.setCurrentIndex(max(0, blanks.findData(node.get("blanks", "collapse"))))
+    form.fields.addRow("Blank lines", blanks)
+    size = QSpinBox()
+    size.setAccessibleName("Tab size")
+    size.setRange(1, 8)
+    size.setValue(node.get("tabSize", 4))
+    size.setToolTip("Spaces per tab when Tabs to spaces is checked.")
+    form.fields.addRow("Tab size", size)
+    switches = {}
+    for text, field, default in (
+        ("Fix line endings (CR, CRLF)", "endings", True),
+        ("Trim spaces at line ends", "trim", True),
+        ("Tabs to spaces", "tabs", False),
+        ("Collapse space runs", "spaces", False),
+        ("Strip text edges", "strip", False),
+        ("End with a newline", "endNewline", False),
+    ):
+        box = QCheckBox(text)
+        box.setChecked(node.get(field, default))
+        form.fields.addRow(box)
+        switches[field] = box
+    if form.exec():
+        return {
+            "blanks": blanks.itemData(blanks.currentIndex()),
+            "tabSize": size.value(),
+            **{field: box.isChecked() for field, box in switches.items()},
+        }
+
+
+def case_settings(owner, node):
+    form = Form(
+        owner,
+        "Change Case",
+        "Re-letter every character without moving or losing one. Title Case keeps "
+        "apostrophes lowercase, so don't stays don't after the change. Sentence case "
+        "capitalizes after periods, question marks, exclamation marks and line starts.",
+    )
+    picker = QComboBox()
+    picker.setAccessibleName("Letter case")
+    for text, value in (
+        ("UPPERCASE", "upper"),
+        ("lowercase", "lower"),
+        ("Title Case", "title"),
+        ("Sentence case", "sentence"),
+    ):
+        picker.addItem(text, value)
+    picker.setCurrentIndex(max(0, picker.findData(node.get("letterCase", "upper"))))
+    form.fields.addRow("Case", picker)
+    if form.exec():
+        return {"letterCase": picker.itemData(picker.currentIndex())}
+
+
+def shuffle_settings(owner, node):
+    form = Form(
+        owner,
+        "Shuffle Lines",
+        "Reorder whole lines at random. The same seed draws the same order again; an "
+        "empty seed draws a fresh order on every run. Pick keeps only the first lines "
+        "of the shuffled result, so a list can be sampled without sorting it first.",
+    )
+    seed = QLineEdit(node.get("seed", ""))
+    seed.setAccessibleName("Shuffle seed")
+    seed.setMaxLength(128)
+    seed.setPlaceholderText("Random each run")
+    seed.setToolTip("The same seed draws the same order. Empty draws a new order every run.")
+    form.fields.addRow("Seed", seed)
+    pick = QSpinBox()
+    pick.setAccessibleName("Pick lines")
+    pick.setRange(0, 1_000_000)
+    pick.setValue(node.get("pick", 0))
+    pick.setToolTip("Keep this many lines after the shuffle. 0 keeps all of them.")
+    form.fields.addRow("Pick", pick)
+    unique = QCheckBox("Unique lines")
+    unique.setChecked(node.get("unique", False))
+    unique.setToolTip("Keep the first copy of each line before shuffling.")
+    form.fields.addRow(unique)
+    if form.exec():
+        return {"seed": seed.text(), "pick": pick.value(), "unique": unique.isChecked()}
+
+
 def _pick_separator(owner, combo, text, current):
     """Track the live separator choice while the form stays open."""
     if text != "Custom…":

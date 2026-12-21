@@ -1,4 +1,4 @@
-"""Offline coverage for Replace Text, Extract Matches and Text Statistics."""
+"""Offline coverage for the eight local text tools."""
 
 import os
 import unittest
@@ -22,8 +22,11 @@ from nodeway.model import (
     validate,
 )
 from nodeway.textops import (
+    change_case,
     extract_matches,
+    normalize_text,
     replace_text,
+    shuffle_lines,
     sort_lines,
     text_stats,
     truncate_text,
@@ -182,6 +185,87 @@ class TextOperations(unittest.TestCase):
         node.update(limit=10)
         self.assertEqual(truncate_text("short", node), {"text": "short"})
 
+    def test_normalize_each_option(self):
+        node = make_node("normalize", 0, 0)
+        messy = "  Keep  my words. \r\n\r\n\r\n  But tidy the edges.  \n"
+        self.assertEqual(
+            normalize_text(messy, node),
+            {"text": "  Keep  my words.\n\n  But tidy the edges.\n"},
+        )
+        node.update(blanks="remove")
+        self.assertEqual(
+            normalize_text(messy, node),
+            {"text": "  Keep  my words.\n  But tidy the edges.\n"},
+        )
+        node.update(blanks="keep")
+        self.assertEqual(
+            normalize_text(messy, node),
+            {"text": "  Keep  my words.\n\n\n  But tidy the edges.\n"},
+        )
+        node.update(endings=False)
+        self.assertIn("\r", normalize_text("old mac\rfile", node)["text"])
+        node.update(
+            endings=True,
+            blanks="remove",
+            tabs=True,
+            tabSize=2,
+            spaces=True,
+            strip=True,
+            endNewline=True,
+        )
+        self.assertEqual(
+            normalize_text(" a\t b  \n\n\n c \n\n", node), {"text": "a b\n c\n"}
+        )
+        self.assertEqual(normalize_text("fine", node), {"text": "fine\n"})
+        self.assertEqual(normalize_text("", node), {"text": ""})
+
+    def test_change_case_modes(self):
+        node = make_node("case", 0, 0)
+        self.assertEqual(change_case("Shh", node), {"text": "SHH"})
+        node.update(letterCase="lower")
+        self.assertEqual(change_case("ShH", node), {"text": "shh"})
+        node.update(letterCase="title")
+        self.assertEqual(
+            change_case("don't well-known O'BRIEN", node),
+            {"text": "Don't Well-Known O'brien"},
+        )
+        node.update(letterCase="sentence")
+        self.assertEqual(
+            change_case("hELLO wORLD. don't stop. ok", node),
+            {"text": "Hello world. Don't stop. Ok"},
+        )
+        self.assertEqual(
+            change_case("mp3s and jpegs: fine", node), {"text": "Mp3s and jpegs: fine"}
+        )
+        self.assertEqual(change_case("“yes!” he said", node), {"text": "“Yes!” He said"})
+        self.assertEqual(change_case("", node), {"text": ""})
+
+    def test_shuffle_seed_pick_and_unique(self):
+        node = make_node("shuffle", 0, 0)
+        node.update(seed="one")
+        self.assertEqual(
+            shuffle_lines("One  two\nThree, four five.\nSix.", node),
+            {"text": "Three, four five.\nOne  two\nSix."},
+        )
+        self.assertEqual(  # the same seed draws the same order again
+            shuffle_lines("One  two\nThree, four five.\nSix.", node),
+            {"text": "Three, four five.\nOne  two\nSix."},
+        )
+        node.update(pick=2)
+        drawn = shuffle_lines("a\nb\nc\nd\ne\n", node)["text"]
+        self.assertEqual(len(drawn.splitlines()), 2)
+        self.assertTrue(set(drawn.splitlines()) <= set("abcde"))
+        self.assertTrue(drawn.endswith("\n"))  # a trailing newline survives
+        node.update(pick=0, unique=True)
+        self.assertEqual(
+            sorted(shuffle_lines("x\nx\ny\nx\n", node)["text"].splitlines()),
+            ["x", "y"],
+        )
+        node.update(unique=False, seed="")
+        drawn = shuffle_lines("a\nb\nc\nd\ne\nf\ng\nh", node)["text"]
+        self.assertEqual(sorted(drawn.splitlines()), list("abcdefgh"))
+        self.assertEqual(shuffle_lines("", node), {"text": ""})
+
     def test_stats_report(self):
         report = text_stats("One two three.\nFour five!\n\nSix seven eight?")
         for line in (
@@ -279,16 +363,57 @@ class ToolWorkflows(unittest.TestCase):
         self.assertEqual(values["trim"]["text"], "\nOne  two\nSix.…")
         self.assertEqual(values["out"]["text"], values["trim"]["text"])
 
+    def test_normalize_case_and_shuffle_chain(self):
+        doc = tool_inputs()
+        append(doc, "normalize", "tidy", 400, 0, blanks="remove")
+        append(doc, "case", "letters", 400, 300, letterCase="sentence")
+        append(doc, "shuffle", "draw", 400, 600, seed="one")
+        append(doc, "display", "out", 780, 150)
+        connect(doc, "source", "text", "tidy", "text")
+        connect(doc, "tidy", "text", "letters", "text")
+        connect(doc, "letters", "text", "draw", "text")
+        connect(doc, "draw", "text", "out", "text")
+        _, values = self.run_doc(doc)
+        self.assertEqual(values["tidy"]["text"], "One  two\nThree, four five.\nSix.")
+        self.assertEqual(values["letters"]["text"], "One  two\nThree, four five.\nSix.")
+        self.assertEqual(values["draw"]["text"], "Three, four five.\nOne  two\nSix.")
+        self.assertEqual(values["out"]["text"], values["draw"]["text"])
+
     def test_field_validation(self):
         self.assertEqual(SEARCHERS, ("replace", "extract"))
-        self.assertEqual(TEXT_TOOLS, ("replace", "extract", "stats", "sort", "truncate"))
+        self.assertEqual(
+            TEXT_TOOLS,
+            ("replace", "extract", "stats", "sort", "truncate", "normalize", "case", "shuffle"),
+        )
         for kind in TEXT_TOOLS:
             self.assertIn(kind, TITLES)
         doc = blank()
         append(doc, "replace", "swap", pattern="a", replacement="b", isRegex=True)
-        append(doc, "extract", "pull", pattern="a", separator=", ", capture=2, ignoreCase=True, multiline=True)
+        append(
+            doc,
+            "extract",
+            "pull",
+            pattern="a",
+            separator=", ",
+            capture=2,
+            ignoreCase=True,
+            multiline=True,
+        )
         append(doc, "sort", "lines", order="za", unique=True, ignoreCase=True)
         append(doc, "truncate", "trim", limit=50, by="characters", marker="…")
+        append(
+            doc,
+            "normalize",
+            "tidy",
+            blanks="remove",
+            tabs=True,
+            tabSize=2,
+            spaces=True,
+            strip=True,
+            endNewline=True,
+        )
+        append(doc, "case", "letters", letterCase="sentence")
+        append(doc, "shuffle", "draw", seed="one", pick=3, unique=True)
         validate(doc)
         for kind, extra in (
             ("replace", {"pattern": "a" * 10001}),
@@ -303,6 +428,18 @@ class ToolWorkflows(unittest.TestCase):
             ("truncate", {"by": "bytes"}),
             ("truncate", {"limit": 0}),
             ("truncate", {"marker": "x" * 21}),
+            ("normalize", {"blanks": "squash"}),
+            ("normalize", {"tabSize": 9}),
+            ("normalize", {"tabSize": 0}),
+            ("normalize", {"trim": 1}),
+            ("case", {"letterCase": "camel"}),
+            ("case", {"letterCase": None}),
+            ("shuffle", {"pick": -1}),
+            ("shuffle", {"pick": 1.5}),
+            ("shuffle", {"seed": "x" * 129}),
+            ("shuffle", {"order": "az"}),
+            ("text", {"seed": "13"}),
+            ("stats", {"endNewline": True}),
         ):
             with self.subTest(kind=kind, extra=extra):
                 doc = blank()
@@ -375,6 +512,27 @@ class ToolDesktop(unittest.TestCase):
         field.setPlainText(r"\w+")
         w.patch(keys["extract"], {"isRegex": True})
         QTest.qWait(30)
+        # The three new tools patch their inline controls immediately.
+        from PyQt6.QtWidgets import QCheckBox, QComboBox, QLineEdit
+
+        case_card = w.view.cards[keys["case"]].widget()
+        combo = next(
+            c for c in case_card.findChildren(QComboBox) if c.accessibleName() == "Letter case"
+        )
+        combo.setCurrentIndex(2)  # Title Case
+        self.assertEqual(node_by_id(w.doc, keys["case"])["letterCase"], "title")
+        norm_card = w.view.cards[keys["normalize"]].widget()
+        toggle = next(
+            b for b in norm_card.findChildren(QCheckBox) if b.text() == "Tabs to spaces"
+        )
+        toggle.setChecked(True)
+        self.assertTrue(node_by_id(w.doc, keys["normalize"])["tabs"])
+        shuf_card = w.view.cards[keys["shuffle"]].widget()
+        seed = next(
+            f for f in shuf_card.findChildren(QLineEdit) if f.accessibleName() == "Shuffle seed"
+        )
+        seed.setText("one")
+        self.assertEqual(node_by_id(w.doc, keys["shuffle"])["seed"], "one")
         w.run()
         self.wait_run()
         self.assertEqual(w.results[keys["replace"]]["text"], "version")
@@ -383,13 +541,16 @@ class ToolDesktop(unittest.TestCase):
         self.assertIn("Words: 1", w.results[keys["stats"]]["text"])
         self.assertEqual(w.results[keys["sort"]]["text"], "draft")
         self.assertEqual(w.results[keys["truncate"]]["text"], "draft")
+        self.assertEqual(w.results[keys["normalize"]]["text"], "draft")
+        self.assertEqual(w.results[keys["case"]]["text"], "Draft")
+        self.assertEqual(w.results[keys["shuffle"]]["text"], "draft")
         w.patch(keys["truncate"], {"limit": 1})  # "draft" has one word: no cut
         QTest.qWait(20)
         w.run()
         self.wait_run()
         self.assertEqual(w.results[keys["truncate"]]["text"], "draft")
         w.switch(1)
-        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 6)
+        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 9)
         w.switch(0)
 
     def test_extract_settings_dialog_separator_flow(self):

@@ -22,6 +22,9 @@ TITLES = {
     "stats": "Text Statistics",
     "sort": "Sort Lines",
     "truncate": "Truncate Text",
+    "normalize": "Normalize Text",
+    "case": "Change Case",
+    "shuffle": "Shuffle Lines",
     "read_st_card": "Read ST card",
     "write_st_card": "Write ST card",
     "size": "Size Pick",
@@ -40,12 +43,15 @@ TITLES = {
     "return": "Return Chat Response",
 }
 # The local, offline text operations. They never reach a network service.
-TEXT_TOOLS = ("replace", "extract", "stats", "sort", "truncate")
+TEXT_TOOLS = ("replace", "extract", "stats", "sort", "truncate", "normalize", "case", "shuffle")
 # Replace Text and Extract Matches share the search fields.
 SEARCHERS = ("replace", "extract")
-# Sort Lines and Truncate Text have their own small settings.
+# Sort Lines, Truncate Text, Normalize Text, Change Case and Shuffle Lines have
+# their own small settings.
 ORDERS = ("az", "za")
 LIMITS = ("words", "characters")
+BLANK_MODES = ("keep", "collapse", "remove")
+CASE_MODES = ("upper", "lower", "title", "sentence")
 LLM_KINDS = ("llm", "text_completion")
 HORDE_MODELS = {"anima": "Anima-Turbo-v1.1", "krea": "Krea2-Turbo_fp8", "moss": "MOSS-Image-SFT"}
 VISION_PORTS = ("image", "image2", "image3", "image4", "image5")
@@ -168,6 +174,21 @@ def make_node(kind: str, x: int, y: int) -> dict:
         node.update(order="az")
     elif kind == "truncate":
         node.update(limit=240, by="words", marker="…")
+    elif kind == "normalize":
+        node.update(
+            endings=True,
+            trim=True,
+            tabs=False,
+            tabSize=4,
+            blanks="collapse",
+            spaces=False,
+            strip=False,
+            endNewline=False,
+        )
+    elif kind == "case":
+        node.update(letterCase="upper")
+    elif kind == "shuffle":
+        node.update(seed="", pick=0, unique=False)
     elif kind in ST_KINDS:
         node.update(stFields={}, extraPorts=False)
     elif kind == "size":
@@ -440,6 +461,17 @@ def validate(doc: dict) -> dict:
                         "by",
                         "limit",
                         "marker",
+                        "endings",
+                        "trim",
+                        "tabs",
+                        "tabSize",
+                        "blanks",
+                        "spaces",
+                        "strip",
+                        "endNewline",
+                        "letterCase",
+                        "seed",
+                        "pick",
                         "completionTokens",
                         "prefill",
                         "imageCount",
@@ -562,11 +594,22 @@ def validate(doc: dict) -> dict:
                 check(type(group) is int and 0 <= group <= 9)
             else:
                 check("capture" not in n)
-            if n["kind"] == "sort":
-                check(n.get("order", "az") in ORDERS)
+            if n["kind"] in ("sort", "shuffle"):
+                # Shared unique-lines switch: the first copy of each line wins.
+                if n["kind"] == "sort":
+                    check(n.get("order", "az") in ORDERS)
+                else:
+                    check("order" not in n)
                 check(type(n.get("unique", False)) is bool)
             else:
                 check({"order", "unique"}.isdisjoint(n))
+            if n["kind"] == "shuffle":
+                string(n.get("seed", ""), 128)
+                pick = n.get("pick", 0)
+                check(type(pick) is int and 0 <= pick <= 1_000_000)
+            elif n["kind"] not in HORDE_MODELS:
+                # Horde generations keep their own numeric-text seed field.
+                check({"seed", "pick"}.isdisjoint(n))
             if n["kind"] == "truncate":
                 check(n.get("by", "words") in LIMITS)
                 limit = n.get("limit", 240)
@@ -574,6 +617,36 @@ def validate(doc: dict) -> dict:
                 string(n.get("marker", "…"), 20)
             else:
                 check({"by", "limit", "marker"}.isdisjoint(n))
+            if n["kind"] == "normalize":
+                check(n.get("blanks", "collapse") in BLANK_MODES)
+                size = n.get("tabSize", 4)
+                check(type(size) is int and 1 <= size <= 8)
+                for key, default in (
+                    ("endings", True),
+                    ("trim", True),
+                    ("tabs", False),
+                    ("spaces", False),
+                    ("strip", False),
+                    ("endNewline", False),
+                ):
+                    check(type(n.get(key, default)) is bool)
+            else:
+                check(
+                    {
+                        "endings",
+                        "trim",
+                        "tabs",
+                        "tabSize",
+                        "blanks",
+                        "spaces",
+                        "strip",
+                        "endNewline",
+                    }.isdisjoint(n)
+                )
+            if n["kind"] == "case":
+                check(n.get("letterCase", "upper") in CASE_MODES)
+            else:
+                check("letterCase" not in n)
             if n["kind"] == "history":
                 check(n.get("postRole", "user") in ("user", "system"))
                 string(n.get("postMessage", ""), 2_000_000)
