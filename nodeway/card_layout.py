@@ -25,6 +25,7 @@ MIN_WIDTHS = {
     "wrap": 250,
     "number": 250,
     "wordfreq": 280,
+    "diff": 250,
     "llm": 280,
     "text_completion": 250,
     "chat_input": 230,

@@ -97,14 +97,16 @@ optional case folding and per-line ^ and $ — and counts the substitutions
 on its Replaced port. Extract Matches pulls each match out with a separator
 and optional capture group. Text Statistics measures words, characters,
 lines, sentences, paragraphs and reading time. Sort Lines reorders whole
-lines and can drop duplicates; Truncate Text keeps a prefix of whole words
-or exact characters and marks a cut. Normalize Text tidies spacing, line
-endings and blank lines. Change Case re-letters as upper, lower, title or
-sentence case. Shuffle Lines reorders lines at random, with a repeatable
-seed and an optional pick. Wrap Text folds longer lines to a width, with
-optional paragraph reflow and long-word breaking. Number Lines prefixes
-each line with a running, alignable number. Word Frequency counts every
-word and ranks the most common ones. All eleven run locally.
+lines, can drop duplicates and can compare digit runs as numbers; Truncate
+Text keeps a prefix of whole words or exact characters and marks a cut.
+Normalize Text tidies spacing, line endings and blank lines. Change Case
+re-letters as upper, lower, title or sentence case. Shuffle Lines reorders
+lines at random, with a repeatable seed and an optional pick. Wrap Text
+folds longer lines to a width, with optional paragraph reflow and
+long-word breaking. Number Lines prefixes each line with a running,
+alignable number. Word Frequency counts every word and ranks the most
+common ones. Compare Texts reports what changed from A to B as a unified
+diff. Combine can skip rows that stayed blank. All twelve run locally.
 
 Image Input can limit the long edge, short edge or total megapixels.
 Postprocessing → Adjust previews local edits. Run applies them to pixels.
@@ -422,7 +424,7 @@ class Window(QMainWindow, CanvasMenus):
             "replace": "find swap search regex substitute clean",
             "extract": "collect pull filter regex matches grep",
             "stats": "word count characters words lines sentences paragraphs reading time statistics",
-            "sort": "alphabetical order az za unique dedupe duplicate lines arrange",
+            "sort": "alphabetical order az za unique dedupe duplicate lines arrange natural numbers",
             "truncate": "shorten cut limit words characters prefix ellipsis budget clamp",
             "normalize": "whitespace cleanup tidy spaces tabs blank lines crlf lf endings trim strip paragraphs",
             "case": "uppercase lowercase title sentence capitalization caps letters letter",
@@ -430,6 +432,7 @@ class Window(QMainWindow, CanvasMenus):
             "wrap": "fold wrap width reflow paragraph columns hard lines break words narrow",
             "number": "index line numbers prefix enumerate label pad align rows",
             "wordfreq": "word frequency count ranking occurrences common top most histogram letters",
+            "diff": "compare texts changes unified differences versions draft contrast diff",
             "lora": "stable horde adapter",
             "anima": "stable horde image request",
             "krea": "stable horde image request",
@@ -1188,6 +1191,7 @@ class Window(QMainWindow, CanvasMenus):
             ("wrap", dialogs.wrap_settings),
             ("number", dialogs.number_settings),
             ("wordfreq", dialogs.wordfreq_settings),
+            ("diff", dialogs.diff_settings),
         ):
             if node["kind"] == kind:
                 values = editor(self, node)

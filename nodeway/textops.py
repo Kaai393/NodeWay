@@ -5,6 +5,7 @@ These run entirely on this desktop; no network access and no model deployment.
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import random
 import re
@@ -21,6 +22,8 @@ SPACE_SPAN = re.compile(r"[ \t]+")
 # A word for counting: letters and digits, never an underscore, with optional
 # inner apostrophes so don't and O'Brien stay one word.
 COUNTED_WORD = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
+# Natural ordering compares digit runs as numbers: page2 sorts before page10.
+DIGIT_SPAN = re.compile(r"(\d+)")
 # Sentence case resumes after these marks; spaces and quotes only delay it.
 SENTENCE_ENDS = ".!?\n。！？"
 QUOTE_MARKS = "\"'([{“”‘’"
@@ -85,20 +88,32 @@ def extract_matches(text: str, node: dict) -> dict[str, str]:
 def sort_lines(text: str, node: dict) -> dict[str, str]:
     """Sort whole lines. Unique keeps the first copy of each line before sorting."""
     lines = text.splitlines()
+    fold = node.get("ignoreCase")
     if node.get("unique"):
         seen = set()
         distinct = []
-        key = str.casefold if node.get("ignoreCase") else str
+        key = str.casefold if fold else str
         for line in lines:
             token = key(line)
             if token not in seen:
                 seen.add(token)
                 distinct.append(line)
         lines = distinct
-    lines.sort(
-        key=str.casefold if node.get("ignoreCase") else None,
-        reverse=node.get("order", "az") == "za",
-    )
+    if node.get("natural"):
+
+        def natural(line: str):
+            # Tagged pairs keep digits and letters comparable: (1, int) vs (0, str).
+            return tuple(
+                (1, int(part)) if part.isdigit() else (0, part.casefold() if fold else part)
+                for part in DIGIT_SPAN.split(line)
+            )
+
+        lines.sort(key=natural, reverse=node.get("order", "az") == "za")
+    else:
+        lines.sort(
+            key=str.casefold if fold else None,
+            reverse=node.get("order", "az") == "za",
+        )
     tail = "\n" if text.endswith(("\n", "\r\n")) else ""
     return {"text": "\n".join(lines) + tail}
 
@@ -351,3 +366,20 @@ def word_frequency(text: str, node: dict) -> dict[str, str]:
         "text": "\n".join(f"{word}: {count:,}" for word, count in ranked),
         "count": f"{len(counts):,}",
     }
+
+
+def compare_texts(a: str, b: str, node: dict) -> dict[str, str]:
+    """A unified diff of two texts: what moved from A to B, line by line."""
+    lines = list(
+        difflib.unified_diff(
+            a.splitlines(),
+            b.splitlines(),
+            fromfile="A",
+            tofile="B",
+            lineterm="",
+            n=node.get("context", 1),
+        )
+    )
+    # Header lines (--- A, +++ B) are labels; count only real additions and cuts.
+    changes = sum(1 for line in lines if line[:1] in "+-" and not line.startswith(("+++", "---")))
+    return {"text": "\n".join(lines), "count": f"{changes:,}"}

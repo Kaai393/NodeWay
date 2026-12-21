@@ -1,3 +1,13 @@
+# NodeWay 1.13.0
+
+Changes since [1.12.0](https://github.com/LeiLeiMio393/NodeWay/tree/5e788b4a0227ec4d7ccdb255dcee020e410bfb22):
+
+- Add **Compare Texts**: connect two texts to **A** and **B** and get a unified, line-by-line diff — `-` lines were cut, `+` lines were added, `@@` marks the position. **Context** (0–9, default 1) keeps that many unchanged lines around each change; 0 lists only the changes. Identical texts produce an empty report, the **Changed** port carries the number of added and cut lines as text, and the whole comparison runs offline. The first text tool with two inputs.
+- Add **Natural numbers** to **Sort Lines**: digit runs compare as numbers, so `page 2` sorts before `page 10`. Works with both orders, with **Ignore case** and with **Unique lines**; leave it off for plain spelling order.
+- Add **Skip empty rows** to **Combine**: rows whose connected value is blank or only spaces are left out entirely — prefix, postfix and separator included — so optional parts never leave dangling separators. The checkbox sits under the separator on the card; disconnected rows remain ignored as before.
+- Compare Texts appears in the searchable palette with aliases, in the **Lines & stats** ring (now six nodes) and in Lite with a Settings dialog. No new runtime dependencies. Existing version 1 workflows and chats remain readable; older releases cannot open the new node kind or the new optional flags.
+- Extend help, the README and the offline suite (164 tests, up from 160), including operation, engine, wiring, validation, card and Lite coverage for the new node and flags.
+
 # NodeWay 1.12.0
 
 Changes since [1.11.1](https://github.com/LeiLeiMio393/NodeWay/tree/4c4aa3610481bc298531b57fd431cf77be6a5dd4):

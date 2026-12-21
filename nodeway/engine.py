@@ -36,6 +36,7 @@ from .sampling import COMMON, TEXT_OPTIONS
 from .storage import ROOT
 from .textops import (
     change_case,
+    compare_texts,
     extract_matches,
     normalize_text,
     number_lines,
@@ -310,8 +311,12 @@ def execute(
             elif kind == "combine":
                 pieces = []
                 size = 0
+                skip = node.get("skipEmpty", False)
                 for row in node["entries"]:
                     if row["id"] in args:
+                        if skip and not args[row["id"]].strip():
+                            # An optional part stayed blank: leave it out entirely.
+                            continue
                         part = row["prefix"] + args[row["id"]] + row["postfix"]
                         size += len(part)
                         if size > LIMIT:
@@ -348,6 +353,8 @@ def execute(
                 out = number_lines(args.get("text", ""), node)
             elif kind == "wordfreq":
                 out = word_frequency(args.get("text", ""), node)
+            elif kind == "diff":
+                out = compare_texts(args.get("a", ""), args.get("b", ""), node)
             elif kind in LLM_KINDS:
                 check_vision(node, args)
                 for port in VISION_PORTS:

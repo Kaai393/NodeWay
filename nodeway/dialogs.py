@@ -703,7 +703,8 @@ def sort_settings(owner, node):
         owner,
         "Sort Lines",
         "Reorder whole lines of the connected text. Unique keeps the first copy of "
-        "each line before sorting. Ignore case compares letters without changing them.",
+        "each line before sorting. Ignore case compares letters without changing them. "
+        "Natural numbers compares digit runs as numbers, so page 2 sorts before page 10.",
     )
     order = QComboBox()
     order.setAccessibleName("Sort order")
@@ -718,11 +719,16 @@ def sort_settings(owner, node):
     fold = QCheckBox("Ignore case")
     fold.setChecked(node.get("ignoreCase", False))
     form.fields.addRow(fold)
+    natural = QCheckBox("Natural numbers")
+    natural.setChecked(node.get("natural", False))
+    natural.setToolTip("Compare digit runs as numbers, so page 2 sorts before page 10.")
+    form.fields.addRow(natural)
     if form.exec():
         return {
             "order": "za" if order.currentIndex() else "az",
             "unique": unique.isChecked(),
             "ignoreCase": fold.isChecked(),
+            "natural": natural.isChecked(),
         }
 
 
@@ -964,6 +970,24 @@ def wordfreq_settings(owner, node):
             "rank": rank.itemData(rank.currentIndex()),
             "ignoreCase": fold.isChecked(),
         }
+
+
+def diff_settings(owner, node):
+    form = Form(
+        owner,
+        "Compare Texts",
+        "Show what changed from text A to text B as a unified, line-by-line "
+        "report: a minus line was cut, a plus line was added, and @@ marks "
+        "the position. Identical texts produce an empty report.",
+    )
+    context = QSpinBox()
+    context.setAccessibleName("Context lines")
+    context.setRange(0, 9)
+    context.setValue(node.get("context", 1))
+    context.setToolTip("Unchanged lines kept around each change. 0 lists only the changes.")
+    form.fields.addRow("Context", context)
+    if form.exec():
+        return {"context": context.value()}
 
 
 def _pick_separator(owner, combo, text, current):

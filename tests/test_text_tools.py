@@ -1,4 +1,4 @@
-"""Offline coverage for the eleven local text tools."""
+"""Offline coverage for the twelve local text tools."""
 
 import os
 import unittest
@@ -23,6 +23,7 @@ from nodeway.model import (
 )
 from nodeway.textops import (
     change_case,
+    compare_texts,
     extract_matches,
     normalize_text,
     number_lines,
@@ -163,6 +164,35 @@ class TextOperations(unittest.TestCase):
         # A trailing newline survives; empty lines are kept as lines.
         self.assertEqual(sort_lines("b\na\n", node)["text"], "a\nb\n")
         self.assertEqual(sort_lines("", node)["text"], "")
+
+    def test_sort_natural_numbers(self):
+        node = make_node("sort", 0, 0)
+        node.update(natural=True)
+        self.assertEqual(
+            sort_lines("page10\npage2\npage1\npage20", node)["text"],
+            "page1\npage2\npage10\npage20",
+        )
+        node.update(order="za")
+        self.assertEqual(
+            sort_lines("page10\npage2\npage1", node)["text"], "page10\npage2\npage1"
+        )
+        # Digit runs compare as numbers inside a line, not only at its start.
+        node.update(order="az")
+        self.assertEqual(
+            sort_lines("item 9x\nitem 10x\nitem 2x", node)["text"],
+            "item 2x\nitem 9x\nitem 10x",
+        )
+        # Case folding still works with natural numbers, keeping first copies.
+        node.update(ignoreCase=True, unique=True)
+        self.assertEqual(
+            sort_lines("ITEM 2\nitem 2\nItem 10", node)["text"], "ITEM 2\nItem 10"
+        )
+        node.update(ignoreCase=False, unique=False)
+        # Without the flag, spelling order puts 10 before 2.
+        node.update(natural=False)
+        self.assertEqual(
+            sort_lines("page10\npage2", node)["text"], "page10\npage2"
+        )
 
     def test_truncate_words_characters_and_marker(self):
         node = make_node("truncate", 0, 0)
@@ -370,6 +400,27 @@ class TextOperations(unittest.TestCase):
         self.assertEqual(word_frequency("", node), {"text": "", "count": "0"})
         self.assertEqual(word_frequency("_ _", node)["text"], "")  # underscores are not words
 
+    def test_compare_texts_reports_unified_changes(self):
+        node = make_node("diff", 0, 0)
+        a, b = "alpha\nbeta\ngamma\ndelta", "alpha\nBETA\ngamma\nepsilon"
+        result = compare_texts(a, b, node)
+        self.assertEqual(
+            result["text"],
+            "--- A\n+++ B\n@@ -1,4 +1,4 @@\n alpha\n-beta\n+BETA\n gamma\n-delta\n+epsilon",
+        )
+        self.assertEqual(result["count"], "4")  # two cuts and two additions
+        node.update(context=0)
+        self.assertEqual(
+            compare_texts(a, b, node)["text"],
+            "--- A\n+++ B\n@@ -2 +2 @@\n-beta\n+BETA\n@@ -4 +4 @@\n-delta\n+epsilon",
+        )
+        # Identical texts produce an empty report with zero changes.
+        self.assertEqual(compare_texts("same", "same", node), {"text": "", "count": "0"})
+        self.assertEqual(
+            compare_texts("", "one line", node),
+            {"text": "--- A\n+++ B\n@@ -0,0 +1 @@\n+one line", "count": "1"},
+        )
+
 
 class ToolWorkflows(unittest.TestCase):
     def setUp(self):
@@ -496,6 +547,25 @@ class ToolWorkflows(unittest.TestCase):
         _, values = self.run_doc(doc)
         self.assertEqual(values["total"]["text"], "3")
 
+    def test_compare_texts_two_inputs_and_count_port(self):
+        doc = blank()
+        append(doc, "text", "draft", text="alpha\nbeta\ngamma")
+        append(doc, "text", "revised", 0, 300, text="alpha\nBETA\ngamma")
+        append(doc, "diff", "compare", 400, 150)
+        append(doc, "display", "report", 780, 150)
+        connect(doc, "draft", "text", "compare", "a")
+        connect(doc, "revised", "text", "compare", "b")
+        connect(doc, "compare", "text", "report", "text")
+        graph, values = self.run_doc(doc)
+        self.assertIn("-beta", values["compare"]["text"])
+        self.assertIn("+BETA", values["compare"]["text"])
+        self.assertEqual(values["compare"]["count"], "2")
+        self.assertEqual(values["report"]["text"], values["compare"]["text"])
+        node = node_by_id(doc, "compare")
+        self.assertEqual(ports(node, True), ["text", "count"])
+        self.assertEqual(ports(node, False), ["a", "b"])
+        validate(graph)
+
     def test_field_validation(self):
         self.assertEqual(SEARCHERS, ("replace", "extract"))
         self.assertEqual(
@@ -512,6 +582,7 @@ class ToolWorkflows(unittest.TestCase):
                 "wrap",
                 "number",
                 "wordfreq",
+                "diff",
             ),
         )
         for kind in TEXT_TOOLS:
@@ -546,6 +617,9 @@ class ToolWorkflows(unittest.TestCase):
         append(doc, "wrap", "fold", wrapWidth=80, reflow=False, breakWords=True)
         append(doc, "number", "index", start=1, separator=". ", pad=True)
         append(doc, "wordfreq", "tally", top=25, minLength=1, ignoreCase=False, rank="count")
+        append(doc, "diff", "compare", context=2)
+        append(doc, "sort", "natural", order="az", natural=True)
+        append(doc, "combine", "join", skipEmpty=True)
         validate(doc)
         for kind, extra in (
             ("replace", {"pattern": "a" * 10001}),
@@ -587,7 +661,12 @@ class ToolWorkflows(unittest.TestCase):
             ("wordfreq", {"rank": "frequency"}),
             ("wordfreq", {"ignoreCase": 1}),
             ("sort", {"ignoreCase": 1}),
+            ("sort", {"natural": 1}),
             ("text", {"multiline": True}),
+            ("diff", {"context": -1}),
+            ("diff", {"context": 10}),
+            ("diff", {"context": 1.5}),
+            ("combine", {"skipEmpty": 1}),
         ):
             with self.subTest(kind=kind, extra=extra):
                 doc = blank()
@@ -612,6 +691,8 @@ class ToolWorkflows(unittest.TestCase):
             ("text", {"top": 5}),
             ("sort", {"minLength": 2}),
             ("shuffle", {"rank": "count"}),
+            ("shuffle", {"natural": True}),
+            ("sort", {"context": 2}),
         ):
             with self.subTest(kind=kind, leak=leak):
                 doc = blank()
@@ -726,6 +807,15 @@ class ToolDesktop(unittest.TestCase):
         )
         combo.setCurrentIndex(1)  # A → Z
         self.assertEqual(node_by_id(w.doc, keys["wordfreq"])["rank"], "az")
+        diff_card = w.view.cards[keys["diff"]].widget()
+        spin = next(
+            b for b in diff_card.findChildren(QSpinBox) if b.accessibleName() == "Context lines"
+        )
+        spin.setValue(0)
+        self.assertEqual(node_by_id(w.doc, keys["diff"])["context"], 0)
+        # Compare needs both inputs; wire the same source into A and B.
+        w.wire(keys["text"], "text", keys["diff"], "a")
+        w.wire(keys["text"], "text", keys["diff"], "b")
         w.run()
         self.wait_run()
         self.assertEqual(w.results[keys["replace"]]["text"], "version")
@@ -741,13 +831,16 @@ class ToolDesktop(unittest.TestCase):
         self.assertEqual(w.results[keys["number"]]["text"], "0) draft")
         self.assertEqual(w.results[keys["wordfreq"]]["text"], "draft: 1")
         self.assertEqual(w.results[keys["wordfreq"]]["count"], "1")
+        # A wired against itself: identical texts produce an empty diff.
+        self.assertEqual(w.results[keys["diff"]]["text"], "")
+        self.assertEqual(w.results[keys["diff"]]["count"], "0")
         w.patch(keys["truncate"], {"limit": 1})  # "draft" has one word: no cut
         QTest.qWait(20)
         w.run()
         self.wait_run()
         self.assertEqual(w.results[keys["truncate"]]["text"], "draft")
         w.switch(1)
-        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 12)
+        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 13)
         w.switch(0)
 
     def test_extract_settings_dialog_separator_flow(self):
@@ -789,10 +882,21 @@ class ToolDesktop(unittest.TestCase):
         )
 
     def test_new_tool_settings_dialogs_return_patches(self):
-        from nodeway.dialogs import Form, number_settings, wrap_settings, wordfreq_settings
+        from nodeway.dialogs import (
+            Form,
+            diff_settings,
+            number_settings,
+            wrap_settings,
+            wordfreq_settings,
+        )
 
         w = self.window
-        for kind, key in (("wrap", "fold"), ("number", "index"), ("wordfreq", "tally")):
+        for kind, key in (
+            ("wrap", "fold"),
+            ("number", "index"),
+            ("wordfreq", "tally"),
+            ("diff", "compare"),
+        ):
             w.add_node(kind)
             QTest.qWait(10)
         keys = {n["kind"]: n["id"] for n in w.doc["nodes"]}
@@ -808,6 +912,9 @@ class ToolDesktop(unittest.TestCase):
             self.assertEqual(
                 wordfreq_settings(w, node_by_id(w.doc, keys["wordfreq"])),
                 {"top": 25, "minLength": 1, "rank": "count", "ignoreCase": True},
+            )
+            self.assertEqual(
+                diff_settings(w, node_by_id(w.doc, keys["diff"])), {"context": 1}
             )
         # Each dialog patches its own node through the Lite Settings button.
         with patch.object(Form, "exec", return_value=True):

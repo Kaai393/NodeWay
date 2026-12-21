@@ -28,6 +28,7 @@ TITLES = {
     "wrap": "Wrap Text",
     "number": "Number Lines",
     "wordfreq": "Word Frequency",
+    "diff": "Compare Texts",
     "read_st_card": "Read ST card",
     "write_st_card": "Write ST card",
     "size": "Size Pick",
@@ -58,6 +59,7 @@ TEXT_TOOLS = (
     "wrap",
     "number",
     "wordfreq",
+    "diff",
 )
 # Replace Text and Extract Matches share the search fields.
 SEARCHERS = ("replace", "extract")
@@ -211,6 +213,10 @@ def make_node(kind: str, x: int, y: int) -> dict:
         node.update(start=1, separator=". ", pad=True)
     elif kind == "wordfreq":
         node.update(top=25, minLength=1, ignoreCase=True, rank="count")
+    elif kind == "diff":
+        node.update(context=1)
+    elif kind == "combine":
+        node.update(entries=[entry(), entry()], separator="\n\n", skipEmpty=False)
     elif kind in ST_KINDS:
         node.update(stFields={}, extraPorts=False)
     elif kind == "size":
@@ -279,9 +285,11 @@ def ports(node: dict, output: bool) -> list[str]:
             return ["history"]
         if k in ("replace", "extract"):
             return ["text", "count"]
-        if k == "wordfreq":
+        if k in ("wordfreq", "diff"):
             return ["text", "count"]
         return [] if k in ("display", "return") else ["text"]
+    if k == "diff":
+        return ["a", "b"]
     if k == "write_st_card":
         return ["image", *ST_FIELDS]
     if k in ("read_st_card", "read_metadata"):
@@ -505,6 +513,8 @@ def validate(doc: dict) -> dict:
                         "top",
                         "minLength",
                         "rank",
+                        "natural",
+                        "context",
                         "completionTokens",
                         "prefill",
                         "imageCount",
@@ -644,6 +654,9 @@ def validate(doc: dict) -> dict:
                 pick = n.get("pick", 0)
                 check(type(pick) is int and 0 <= pick <= 1_000_000)
                 check(type(n.get("skipEmpty", False)) is bool)
+            elif n["kind"] == "combine":
+                # Combine omits blank rows instead of blank lines.
+                check(type(n.get("skipEmpty", False)) is bool)
             elif n["kind"] not in HORDE_MODELS:
                 # Horde generations keep their own numeric-text seed field.
                 check({"seed", "pick", "skipEmpty"}.isdisjoint(n))
@@ -705,6 +718,15 @@ def validate(doc: dict) -> dict:
                 check(n.get("rank", "count") in RANKS)
             else:
                 check({"top", "minLength", "rank"}.isdisjoint(n))
+            if n["kind"] == "diff":
+                context = n.get("context", 1)
+                check(type(context) is int and 0 <= context <= 9)
+            else:
+                check("context" not in n)
+            if n["kind"] == "sort":
+                check(type(n.get("natural", False)) is bool)
+            else:
+                check("natural" not in n)
             if n["kind"] == "history":
                 check(n.get("postRole", "user") in ("user", "system"))
                 string(n.get("postMessage", ""), 2_000_000)

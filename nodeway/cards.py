@@ -70,6 +70,7 @@ WIDTHS = {
     "wrap": 288,
     "number": 288,
     "wordfreq": 326,
+    "diff": 306,
     "display": 310,
     "lora": 316,
     "anima": 326,
@@ -215,6 +216,8 @@ class Card(QFrame):
             height = self.number_card()
         elif self.kind == "wordfreq":
             height = self.wordfreq_card()
+        elif self.kind == "diff":
+            height = self.diff_card()
         elif self.kind == "read_metadata":
             height = self.metadata_card()
         elif self.kind == "size":
@@ -386,7 +389,13 @@ class Card(QFrame):
         separator.addItems([*SEPARATORS, "Custom…"])
         separator.setCurrentText(selected)
         separator.textActivated.connect(lambda text: self.app.separator(self.key, text, value))
-        y += 44
+        y += 36
+        skip = QCheckBox("Skip empty rows", self)
+        skip.setChecked(self.n.get("skipEmpty", False))
+        skip.setToolTip("Leave out rows whose connected value is blank or only spaces.")
+        skip.setGeometry(17, y - 13, self.w - 34, 26)
+        skip.toggled.connect(lambda on: self.app.patch(self.key, {"skipEmpty": on}, False))
+        y += 34
         rule = QFrame(self)
         rule.setObjectName("divider")
         rule.setGeometry(1, y - 23, self.w - 2, 2)
@@ -836,6 +845,11 @@ class Card(QFrame):
         fold.setToolTip("Compare letters case-insensitively; keep the original text of each line.")
         fold.setGeometry(150, 130, 122, 26)
         fold.toggled.connect(lambda on: self.app.patch(self.key, {"ignoreCase": on}, False))
+        natural = QCheckBox("Natural numbers", self)
+        natural.setChecked(self.n.get("natural", False))
+        natural.setToolTip("Compare digit runs as numbers, so page 2 sorts before page 10.")
+        natural.setGeometry(17, 164, 170, 26)
+        natural.toggled.connect(lambda on: self.app.patch(self.key, {"natural": on}, False))
         result = self.app.results.get(self.key, {}).get("text")
         count = len(result.splitlines()) if result else 0
         note = (
@@ -843,8 +857,8 @@ class Card(QFrame):
             if result
             else "Run sorts every line, keeping empty lines in place at the ends"
         )
-        self.caption(note, 168, True).setToolTip(note)
-        return 192
+        self.caption(note, 202, True).setToolTip(note)
+        return 226
 
     def truncate_card(self):
         """Keep a prefix of the connected text: whole words or exact characters."""
@@ -1189,6 +1203,33 @@ class Card(QFrame):
         )
         self.caption(note, 216, True).setToolTip(note)
         return 240
+
+    def diff_card(self):
+        """Compare two texts line by line and show the unified changes."""
+        self.port(False, "a", 68, "A")
+        self.port(False, "b", 98, "B")
+        self.port(True, "text", 68, "Diff")
+        self.port(True, "count", 98, "Changed")
+        self.caption("Context", 100, muted=False, width=64, anchor="left")
+        context = QSpinBox(self)
+        context.setAccessibleName("Context lines")
+        context.setRange(0, 9)
+        context.setValue(self.n.get("context", 1))
+        context.setGeometry(86, 84, 64, 32)
+        context.setToolTip("Unchanged lines kept around each change. 0 lists only the changes.")
+        context.valueChanged.connect(
+            lambda value: self.app.patch(self.key, {"context": value}, False)
+        )
+        result = self.app.results.get(self.key, {})
+        changed = result.get("count")
+        if changed is None:
+            note = "Run reports what changed from A to B, line by line"
+        elif changed == "0":
+            note = "Last run: identical texts"
+        else:
+            note = f"Last run: {changed} changed lines"
+        self.caption(note, 146, True).setToolTip(note)
+        return 170
 
     def metadata_card(self):
         self.port(False, "image", 68, "Image")

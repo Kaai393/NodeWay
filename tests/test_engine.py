@@ -35,6 +35,23 @@ class Workflows(unittest.TestCase):
         self.assertEqual(text, outputs[extra["id"]]["text"])
         self.assertNotIn("text", node_by_id(doc, "out"))
 
+    def test_combine_skips_empty_rows(self):
+        doc = join_test_inputs()
+        join = node_by_id(doc, "join")
+        node_by_id(doc, "right")["text"] = "  "
+        join["entries"][1].update(prefix="[", postfix="]")
+        join["separator"] = " | "
+        _, outputs = execute(doc)
+        # By default a blank part keeps its row, prefix, spacing and separator.
+        self.assertEqual(outputs["out"]["text"], "A | [  ]")
+        join["skipEmpty"] = True
+        _, outputs = execute(doc)
+        self.assertEqual(outputs["out"]["text"], "A")
+        # Blank means empty or whitespace-only; a real value still joins.
+        node_by_id(doc, "right")["text"] = "B"
+        _, outputs = execute(doc)
+        self.assertEqual(outputs["out"]["text"], "A | [B]")
+
     def test_image_caption_is_text_not_vision_data(self):
         doc = join_test_inputs()
         pic = make_node("image", 0, 300)
