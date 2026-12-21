@@ -1,0 +1,130 @@
+{
+  "version": 1,
+  "id": "random-prompt",
+  "name": "Random prompt parts",
+  "nodes": [
+    {
+      "id": "artists",
+      "kind": "text",
+      "label": "Artists",
+      "x": 0,
+      "y": 40,
+      "lite": true,
+      "dynamicPrompts": false,
+      "text": "Ivan  Aivazovsky\n\n  Zdislav Beksinski   \nGustave Doré\n\n\nKay Nielsen\nTheodor Kittelsen  \n\nArthur Rackham"
+    },
+    {
+      "id": "tidy",
+      "kind": "normalize",
+      "label": "Tidy the list",
+      "x": 406,
+      "y": 0,
+      "lite": true,
+      "endings": true,
+      "trim": true,
+      "tabs": false,
+      "tabSize": 4,
+      "blanks": "remove",
+      "spaces": true,
+      "strip": false,
+      "endNewline": false
+    },
+    {
+      "id": "draw",
+      "kind": "shuffle",
+      "label": "Draw three artists",
+      "x": 742,
+      "y": 40,
+      "lite": true,
+      "seed": "",
+      "pick": 3,
+      "unique": false,
+      "skipEmpty": false
+    },
+    {
+      "id": "subject",
+      "kind": "text",
+      "label": "Subject",
+      "x": 0,
+      "y": 420,
+      "lite": true,
+      "dynamicPrompts": false,
+      "text": "a lone lighthouse on a storm-lit cliff"
+    },
+    {
+      "id": "draft",
+      "kind": "combine",
+      "label": "Prompt draft",
+      "x": 1092,
+      "y": 60,
+      "lite": true,
+      "separator": "",
+      "entries": [
+        {
+          "id": "a",
+          "prefix": "Artists:\n",
+          "postfix": ""
+        },
+        {
+          "id": "b",
+          "prefix": "\nSubject: ",
+          "postfix": ""
+        }
+      ]
+    },
+    {
+      "id": "preview",
+      "label": "Prompt preview",
+      "kind": "display",
+      "x": 1440,
+      "y": 40,
+      "lite": true
+    },
+    {
+      "id": "measure",
+      "kind": "stats",
+      "label": "Measure the prompt",
+      "x": 1440,
+      "y": 460,
+      "lite": true
+    }
+  ],
+  "links": [
+    {
+      "from": "artists",
+      "port": "text",
+      "to": "tidy",
+      "input": "text"
+    },
+    {
+      "from": "tidy",
+      "port": "text",
+      "to": "draw",
+      "input": "text"
+    },
+    {
+      "from": "draw",
+      "port": "text",
+      "to": "draft",
+      "input": "a"
+    },
+    {
+      "from": "subject",
+      "port": "text",
+      "to": "draft",
+      "input": "b"
+    },
+    {
+      "from": "draft",
+      "port": "text",
+      "to": "preview",
+      "input": "text"
+    },
+    {
+      "from": "draft",
+      "port": "text",
+      "to": "measure",
+      "input": "text"
+    }
+  ]
+}

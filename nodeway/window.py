@@ -69,7 +69,7 @@ log = logging.getLogger(__name__)
 
 HELP = f"""NodeWay {__version__}   ·   Desktop shortcuts
 
-Open Examples in the Workflow Library for eight editable starters.
+Open Examples in the Workflow Library for nine editable starters.
 Right-click one to open directly in Lite. Simple Chat opens in Chat.
 Text Input always saves your text. Use blank inputs for templates.
 Drag a lower-right grip to resize, or a right or bottom edge to change

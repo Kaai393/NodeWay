@@ -1,3 +1,12 @@
+# NodeWay 1.11.1
+
+Changes since [1.11.0](https://github.com/LeiLeiMio393/NodeWay/tree/d38bdc5a644437f5f99523f4ff70e5a2fc83c91b):
+
+- Add **Skip empty** to **Shuffle Lines**: blank lines are spacing, not choices, so they can be left out of the draw. Pasted lists with gaps no longer waste picks on empty lines. The checkbox sits next to Unique lines on the card and in the Lite dialog, and validates on load.
+- Add the **Random prompt parts** example, a ninth editable starter: Normalize Text tidies a messy artist list, Shuffle Lines draws three names (seeded for a repeatable draw, empty for a fresh one each run) and Combine joins them to a subject before Text Statistics measures the assembled prompt. The whole chain runs offline.
+- **Collapse spaces** in Normalize Text now removes leading indentation as well: a collapsed run no longer leaves a half-indented line. Leave the option off to keep indentation untouched.
+- No new runtime dependencies. Existing version 1 workflows and chats remain readable; older releases cannot open the new optional field. The offline suite grows to 153 tests.
+
 # NodeWay 1.11.0
 
 Changes since [1.10.1](https://github.com/LeiLeiMio393/NodeWay/tree/4d43c35925a4dd3e3ddea550237f293819e178fc):

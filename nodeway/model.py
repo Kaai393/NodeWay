@@ -188,7 +188,7 @@ def make_node(kind: str, x: int, y: int) -> dict:
     elif kind == "case":
         node.update(letterCase="upper")
     elif kind == "shuffle":
-        node.update(seed="", pick=0, unique=False)
+        node.update(seed="", pick=0, unique=False, skipEmpty=False)
     elif kind in ST_KINDS:
         node.update(stFields={}, extraPorts=False)
     elif kind == "size":
@@ -472,6 +472,7 @@ def validate(doc: dict) -> dict:
                         "letterCase",
                         "seed",
                         "pick",
+                        "skipEmpty",
                         "completionTokens",
                         "prefill",
                         "imageCount",
@@ -607,9 +608,10 @@ def validate(doc: dict) -> dict:
                 string(n.get("seed", ""), 128)
                 pick = n.get("pick", 0)
                 check(type(pick) is int and 0 <= pick <= 1_000_000)
+                check(type(n.get("skipEmpty", False)) is bool)
             elif n["kind"] not in HORDE_MODELS:
                 # Horde generations keep their own numeric-text seed field.
-                check({"seed", "pick"}.isdisjoint(n))
+                check({"seed", "pick", "skipEmpty"}.isdisjoint(n))
             if n["kind"] == "truncate":
                 check(n.get("by", "words") in LIMITS)
                 limit = n.get("limit", 240)

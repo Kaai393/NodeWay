@@ -851,8 +851,17 @@ def shuffle_settings(owner, node):
     unique.setChecked(node.get("unique", False))
     unique.setToolTip("Keep the first copy of each line before shuffling.")
     form.fields.addRow(unique)
+    blanks = QCheckBox("Skip empty lines")
+    blanks.setChecked(node.get("skipEmpty", False))
+    blanks.setToolTip("Leave blank lines out of the draw; they are spacing, not choices.")
+    form.fields.addRow(blanks)
     if form.exec():
-        return {"seed": seed.text(), "pick": pick.value(), "unique": unique.isChecked()}
+        return {
+            "seed": seed.text(),
+            "pick": pick.value(),
+            "unique": unique.isChecked(),
+            "skipEmpty": blanks.isChecked(),
+        }
 
 
 def _pick_separator(owner, combo, text, current):

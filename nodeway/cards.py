@@ -66,7 +66,7 @@ WIDTHS = {
     "truncate": 288,
     "normalize": 326,
     "case": 252,
-    "shuffle": 288,
+    "shuffle": 306,
     "display": 310,
     "lora": 316,
     "anima": 326,
@@ -919,7 +919,8 @@ class Card(QFrame):
             (
                 "Collapse spaces",
                 "spaces",
-                "Runs of spaces and tabs inside a line become a single space.",
+                "Runs of spaces and tabs inside a line become a single space; "
+                "leading indentation is removed.",
                 False,
                 17,
                 158,
@@ -1038,6 +1039,13 @@ class Card(QFrame):
         unique.setToolTip("Keep the first copy of each line before shuffling.")
         unique.setGeometry(17, 172, 140, 26)
         unique.toggled.connect(lambda on: self.app.patch(self.key, {"unique": on}, False))
+        blanks = QCheckBox("Skip empty", self)
+        blanks.setChecked(self.n.get("skipEmpty", False))
+        blanks.setToolTip("Leave blank lines out of the draw; they are spacing, not choices.")
+        blanks.setGeometry(161, 172, 128, 26)
+        blanks.toggled.connect(
+            lambda on: self.app.patch(self.key, {"skipEmpty": on}, False)
+        )
         result = self.app.results.get(self.key, {}).get("text")
         note = (
             f"Last run: {len(result.splitlines()):,} lines"

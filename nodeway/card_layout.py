@@ -21,7 +21,7 @@ MIN_WIDTHS = {
     "truncate": 260,
     "normalize": 306,
     "case": 230,
-    "shuffle": 260,
+    "shuffle": 280,
     "llm": 280,
     "text_completion": 250,
     "chat_input": 230,

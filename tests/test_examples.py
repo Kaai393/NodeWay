@@ -28,7 +28,7 @@ def pixels(rgb):
 class Examples(unittest.TestCase):
     def test_read_only_graphs_are_never_installed_or_reused(self):
         store = isolated(self)
-        self.assertEqual(len(EXAMPLES), 8)
+        self.assertEqual(len(EXAMPLES), 9)
         self.assertEqual({p.stem for p in ROOT.joinpath("examples").glob("*.json")}, set(EXAMPLES))
         for key in EXAMPLES:
             a, b = open_example(key), open_example(key)
@@ -39,6 +39,37 @@ class Examples(unittest.TestCase):
         self.assertFalse(store.library)
         with self.assertRaises(WorkflowError):
             open_example("../config/settings")
+
+    def test_random_prompt_parts_draws_and_measures_offline(self):
+        store = isolated(self)
+        doc = open_example("random-prompt")
+        # A fixed seed makes the draw reproducible inside the offline suite.
+        node_by_id(doc, "draw")["seed"] = "seed-one"
+        _, results = execute(doc, root=store.root)
+        artists = {
+            "Ivan Aivazovsky",
+            "Zdislav Beksinski",
+            "Gustave Doré",
+            "Kay Nielsen",
+            "Theodor Kittelsen",
+            "Arthur Rackham",
+        }
+        drawn = results["draw"]["text"].splitlines()
+        self.assertEqual(len(drawn), 3)  # Pick keeps three of the six tidy lines
+        self.assertTrue(set(drawn) <= artists)
+        preview = results["preview"]["text"]
+        self.assertTrue(preview.startswith("Artists:\n"))
+        self.assertTrue(preview.endswith("\nSubject: a lone lighthouse on a storm-lit cliff"))
+        self.assertEqual(preview.splitlines()[1:4], drawn)
+        report = results["measure"]["text"]
+        for line in (
+            "Words: 15",  # Artists: + three two-word names + Subject: + seven words
+            "Lines: 5",
+            "Sentences: 1",
+            "Paragraphs: 1",
+            "Reading time: under a minute",
+        ):
+            self.assertIn(line, report)
 
     def test_prompt_order_and_persistent_task(self):
         store = isolated(self)

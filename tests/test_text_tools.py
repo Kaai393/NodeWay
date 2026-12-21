@@ -214,7 +214,12 @@ class TextOperations(unittest.TestCase):
             endNewline=True,
         )
         self.assertEqual(
-            normalize_text(" a\t b  \n\n\n c \n\n", node), {"text": "a b\n c\n"}
+            normalize_text(" a\t b  \n\n\n c \n\n", node), {"text": "a b\nc\n"}
+        )
+        # Without Collapse spaces, leading indentation is left alone.
+        node.update(spaces=False, strip=False)
+        self.assertEqual(
+            normalize_text("    keep  indent\n", node), {"text": "    keep  indent\n"}
         )
         self.assertEqual(normalize_text("fine", node), {"text": "fine\n"})
         self.assertEqual(normalize_text("", node), {"text": ""})
@@ -261,7 +266,10 @@ class TextOperations(unittest.TestCase):
             sorted(shuffle_lines("x\nx\ny\nx\n", node)["text"].splitlines()),
             ["x", "y"],
         )
-        node.update(unique=False, seed="")
+        node.update(unique=False, seed="", skipEmpty=True)
+        drawn = shuffle_lines("a\n\n\nb\n\n  \nc\nd\n", node)["text"]
+        self.assertEqual(sorted(drawn.splitlines()), ["a", "b", "c", "d"])
+        node.update(skipEmpty=False)
         drawn = shuffle_lines("a\nb\nc\nd\ne\nf\ng\nh", node)["text"]
         self.assertEqual(sorted(drawn.splitlines()), list("abcdefgh"))
         self.assertEqual(shuffle_lines("", node), {"text": ""})
@@ -413,7 +421,7 @@ class ToolWorkflows(unittest.TestCase):
             endNewline=True,
         )
         append(doc, "case", "letters", letterCase="sentence")
-        append(doc, "shuffle", "draw", seed="one", pick=3, unique=True)
+        append(doc, "shuffle", "draw", seed="one", pick=3, unique=True, skipEmpty=True)
         validate(doc)
         for kind, extra in (
             ("replace", {"pattern": "a" * 10001}),
@@ -438,6 +446,7 @@ class ToolWorkflows(unittest.TestCase):
             ("shuffle", {"pick": 1.5}),
             ("shuffle", {"seed": "x" * 129}),
             ("shuffle", {"order": "az"}),
+            ("shuffle", {"skipEmpty": 1}),
             ("text", {"seed": "13"}),
             ("stats", {"endNewline": True}),
         ):

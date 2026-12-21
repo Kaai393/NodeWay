@@ -133,14 +133,16 @@ def normalize_text(text: str, node: dict) -> dict[str, str]:
         text = text.replace("\r\n", "\n").replace("\r", "\n")
     if node.get("tabs"):
         text = text.replace("\t", " " * node.get("tabSize", 4))
-    if node.get("spaces"):
-        text = SPACE_SPAN.sub(" ", text)
     lines = text.split("\n")
     # A final newline is a terminator, not an empty line, so blank-line
     # passes never eat the last break of "a\nb\n".
     tail = ""
     if len(lines) > 1 and not lines[-1]:
         lines, tail = lines[:-1], "\n"
+    if node.get("spaces"):
+        # Repeated spaces and tabs become a single space; leading indentation
+        # is removed so a cleaned list has no leftover half-indented lines.
+        lines = [SPACE_SPAN.sub(" ", line.lstrip(" \t")) for line in lines]
     if node.get("trim", True):
         lines = [line.rstrip(" \t") for line in lines]
     mode = node.get("blanks", "collapse")
@@ -207,6 +209,9 @@ def change_case(text: str, node: dict) -> dict[str, str]:
 def shuffle_lines(text: str, node: dict) -> dict[str, str]:
     """Reorder lines at random. The same seed draws the same order."""
     lines = text.splitlines()
+    if node.get("skipEmpty"):
+        # Blank lines are spacing, not choices: leave them out of the draw.
+        lines = [line for line in lines if line.strip()]
     if node.get("unique"):
         seen = set()
         distinct = []

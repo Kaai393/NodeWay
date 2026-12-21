@@ -15,6 +15,11 @@ EXAMPLES = {
         "replace",
         "Collapse spacing, mask e-mail addresses and measure the draft. Runs fully offline.",
     ),
+    "random-prompt": (
+        "Random prompt parts",
+        "shuffle",
+        "Tidy an artist list, draw three names at random and join them to a subject. Fully offline.",
+    ),
     "simple-chat": (
         "Simple Chat",
         "chat",
