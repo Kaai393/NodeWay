@@ -1,3 +1,12 @@
+# NodeWay 1.14.0
+
+Changes since [1.13.0](https://github.com/LeiLeiMio393/NodeWay/tree/9bbea192341bf3a1922380c810d78b6e6753fa5a):
+
+- Add **Read Text**: load a UTF-8 text file into the workflow with **Choose file…** on the card or in Lite. Plain text, Markdown, CSV, JSON, XML and YAML filters are offered, and any file can be opened. The contents are **copied, not linked** — embedded exactly like a typed Text Input, up to two million characters — so the workflow stays portable and the original file is never changed. Non-UTF-8 and oversized files stop with a clear message.
+- Add **Save Text**: write the connected text to a new `exports/Text-…txt` file after a successful run, mirroring **Save Image**. The file is written only when the whole workflow succeeds, a new file is created per run, existing files are never overwritten, and the node passes the text through for further nodes. Missing or whitespace-only input stops the run locally before any network work.
+- The **Text** radial ring grows to six nodes: Text Input, Read Text, Combine, XML Parser, Save Text, Text Display. Both new nodes also appear in the searchable palette with aliases and in Lite — Read Text with a Choose file button, Save Text with its exports/ location. No new runtime dependencies. Existing version 1 workflows and chats remain readable; older releases cannot open the new node kinds.
+- Extend help, the README and the offline suite (166 tests, up from 164), including engine writes of real exported files, passthrough wiring, failure paths and desktop card coverage.
+
 # NodeWay 1.13.0
 
 Changes since [1.12.0](https://github.com/LeiLeiMio393/NodeWay/tree/5e788b4a0227ec4d7ccdb255dcee020e410bfb22):

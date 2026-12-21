@@ -32,7 +32,11 @@ from .visuals import ACCENT, COLORS, pixmap
 
 # Clockwise, starting at twelve o'clock. Groups are the same at every zoom.
 GROUPS = (
-    ("Text", "text", ("text", "combine", "xml", "display")),
+    (
+        "Text",
+        "text",
+        ("text", "read_text", "combine", "xml", "save_text", "display"),
+    ),
     ("Text tools", "replace", ("replace", "extract", "normalize", "truncate", "case", "wrap")),
     ("Lines & stats", "sort", ("sort", "shuffle", "number", "diff", "stats", "wordfreq")),
     ("Chat & models", "llm", ("llm", "text_completion", "chat_input", "history", "return")),

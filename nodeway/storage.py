@@ -7,6 +7,7 @@ import logging
 import os
 import tempfile
 from copy import deepcopy
+from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path, PureWindowsPath
 
@@ -75,6 +76,26 @@ def read_json(path: Path, limit=WORKFLOW_BYTES):
     if len(data) > limit:
         raise WorkflowError(f"File exceeds {limit // 1048576} MiB.")
     return json.loads(data.decode("utf-8-sig"))
+
+
+def save_texts(root: Path, outputs: dict[str, str]) -> dict[str, str]:
+    """Publish text reports as a final step. Names never come from a node label."""
+    saved = {}
+    folder = directory(root, "exports")
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    try:
+        for key, value in outputs.items():
+            path = folder / f"Text-{stamp}-{uid()[:10]}.txt"
+            with path.open("x", encoding="utf-8") as stream:
+                stream.write(value)
+            saved[key] = path.name
+        return saved
+    except OSError:
+        for filename in saved.values():
+            (folder / filename).unlink(missing_ok=True)
+        raise WorkflowError(
+            "Could not save the text file. Check exports/ permissions and free space."
+        ) from None
 
 
 class Store:

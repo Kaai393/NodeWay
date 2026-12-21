@@ -11,6 +11,8 @@ from .model import MAX_NODE_HEIGHT, MAX_NODE_WIDTH
 # Minimum widths leave room for native controls, regardless of the current zoom.
 MIN_WIDTHS = {
     "text": 290,
+    "read_text": 290,
+    "save_text": 250,
     "display": 222,
     "combine": 242,
     "xml": 246,

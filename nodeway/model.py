@@ -12,6 +12,8 @@ from .sizes import SIZES
 
 TITLES = {
     "text": "Text Input",
+    "read_text": "Read Text",
+    "save_text": "Save Text",
     "image": "Image Input",
     "combine": "Combine",
     "llm": "LLM Request",
@@ -176,7 +178,18 @@ def make_node(kind: str, x: int, y: int) -> dict:
         "label": TITLES[kind],
         "x": x,
         "y": y,
-        "lite": kind in ("text", "display", "size", "lora", "read_metadata", *TEXT_TOOLS, *IMAGE_KINDS),
+        "lite": kind
+        in (
+            "text",
+            "read_text",
+            "save_text",
+            "display",
+            "size",
+            "lora",
+            "read_metadata",
+            *TEXT_TOOLS,
+            *IMAGE_KINDS,
+        ),
     }
     if kind == "text":
         node["dynamicPrompts"] = False
@@ -307,7 +320,11 @@ def ports(node: dict, output: bool) -> list[str]:
         return ["text", "negative", "width", "height", *LORA_PORTS]
     if k in IMAGE_VIEWS:
         return ["image"]
-    return [] if k in ("text", "image", "size", "lora", "chat_input") else ["text"]
+    return (
+        []
+        if k in ("text", "read_text", "image", "size", "lora", "chat_input")
+        else ["text"]
+    )
 
 
 def port_type(node: dict, port: str, output: bool) -> str:

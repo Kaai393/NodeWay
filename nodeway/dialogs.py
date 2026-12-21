@@ -1127,6 +1127,47 @@ def image_pixmap(data):
     return QPixmap()
 
 
+# The same character limit Text Input and the engine enforce on every text.
+MAX_TEXT_CHARS = 2_000_000
+
+
+def text_data(owner):
+    """Choose a UTF-8 text file and return its contents, embedded in the workflow."""
+    path, _ = QFileDialog.getOpenFileName(
+        owner,
+        "Choose a text file",
+        str(owner.store.root) if hasattr(owner, "store") else "",
+        "Text documents (*.txt *.md *.markdown *.csv *.log *.json *.xml *.yaml *.yml);;All files (*)",
+        options=QFileDialog.Option.ReadOnly,
+    )
+    if not path:
+        return None
+    try:
+        source = Path(path)
+        if source.stat().st_size > MAX_TEXT_CHARS * 4:
+            raise WorkflowError(
+                "The file is larger than the two-million character limit of a text node."
+            )
+        with source.open("rb") as stream:
+            raw = stream.read(MAX_TEXT_CHARS * 4 + 1)
+        if len(raw) > MAX_TEXT_CHARS * 4:
+            raise WorkflowError(
+                "The file is larger than the two-million character limit of a text node."
+            )
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise WorkflowError(
+            "Only UTF-8 text files are supported. Save the document as UTF-8 first."
+        ) from None
+    except OSError:
+        raise WorkflowError("Could not read that file. Check that it is still available.") from None
+    if len(text) > MAX_TEXT_CHARS:
+        raise WorkflowError(
+            "The file is larger than the two-million character limit of a text node."
+        )
+    return text
+
+
 def fullscreen(owner, value):
     pix = QPixmap.fromImage(decode(value))
     view = QDialog(owner)

@@ -91,6 +91,9 @@ Dynamic prompts samples choices such as {{red|blue}} once per input.
 Use __colors__ for a list in wildcards/colors.txt. Turn the option off
 for literal text. Use Combine to join several inputs; click a row to
 set its order, prefix and postfix. XML Parser can discover output tags.
+Read Text loads a UTF-8 file into the workflow; the file is copied, not
+linked. Save Text writes the wired text to a new exports/ file after a
+successful run.
 
 Replace Text swaps every occurrence of a search — literal or regex, with
 optional case folding and per-line ^ and $ — and counts the substitutions
@@ -419,6 +422,9 @@ class Window(QMainWindow, CanvasMenus):
     def filter_nodes(self, text):
         term = text.strip().casefold()
         aliases = {
+            "text": "input write literal template",
+            "read_text": "load file open import utf txt md csv source document",
+            "save_text": "export write file txt output report disk",
             "llm": "chat completion prefill vision",
             "text_completion": "llm prompt",
             "replace": "find swap search regex substitute clean",
@@ -1216,6 +1222,15 @@ class Window(QMainWindow, CanvasMenus):
             data = dialogs.image_data(self, pasted, node_by_id(self.doc, key))
             if data:
                 self.patch(key, {"image": data})
+        except WorkflowError as exc:
+            self.notify(str(exc), True)
+
+    def load_text(self, key):
+        """Embed a UTF-8 text file into a Read Text node."""
+        try:
+            text = dialogs.text_data(self)
+            if text:
+                self.patch(key, {"text": text})
         except WorkflowError as exc:
             self.notify(str(exc), True)
 

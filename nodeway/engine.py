@@ -33,7 +33,7 @@ from .postprocessing import process_image
 from .prompts import expand
 from .remote import api_base, authorization, exchange
 from .sampling import COMMON, TEXT_OPTIONS
-from .storage import ROOT
+from .storage import ROOT, save_texts
 from .textops import (
     change_case,
     compare_texts,
@@ -256,6 +256,7 @@ def execute(
     check_inputs(n for n in graph["nodes"] if needed is None or n["id"] in needed)
     results = {}
     pending_images = {}
+    pending_texts = {}
     posted = set()
     links = {}
     for link in graph["links"]:
@@ -292,6 +293,14 @@ def execute(
                 image = write_card(node, args)
                 pending_images[key] = image
                 out = {"image": image}
+            elif kind == "read_text":
+                # The file was embedded in the workflow when it was chosen.
+                out = {"text": node.get("text", "")}
+            elif kind == "save_text":
+                if not args.get("text", "").strip():
+                    raise WorkflowError("Connect nonempty text to save.")
+                pending_texts[key] = args["text"]
+                out = {"text": args["text"]}
             elif kind in (*IMAGE_VIEWS, "read_metadata"):
                 value = args.get("image")
                 if not value:
@@ -418,4 +427,14 @@ def execute(
         for key, name in saved.items():
             results[key]["filename"] = name
         log.info("Saved %d image(s) to images/", len(saved))
+    if pending_texts:
+        try:
+            saved = save_texts(root, pending_texts)
+        except OSError:
+            raise WorkflowError(
+                "Cannot write to exports/. Check permissions and free space."
+            ) from None
+        for key, name in saved.items():
+            results[key]["filename"] = name
+        log.info("Saved %d text file(s) to exports/", len(saved))
     return graph, results

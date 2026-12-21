@@ -70,6 +70,48 @@ class Desktop(unittest.TestCase):
         text = w.view.cards["left"].widget().findChild(QPlainTextEdit)
         self.assertEqual(text.toPlainText(), "Edited in Lite")
 
+    def test_read_and_save_text_nodes(self):
+        from PyQt6.QtWidgets import QPushButton
+
+        w = self.window
+        w.add_node("read_text")
+        w.add_node("save_text")
+        QTest.qWait(20)
+        keys = {n["kind"]: n["id"] for n in w.doc["nodes"]}
+        # Both cards offer a usable surface without any file chosen yet.
+        read_card = w.view.cards[keys["read_text"]].widget()
+        choose = next(
+            b for b in read_card.findChildren(QPushButton) if b.text().strip() == "Choose file…"
+        )
+        self.assertTrue(choose.isEnabled())
+        self.assertNotIn("text", w.results)
+        # Loading through the dialog embeds the file's contents in the node.
+        with patch("nodeway.dialogs.text_data", return_value="Loaded draft."):
+            w.load_text(keys["read_text"])
+        QTest.qWait(20)
+        self.assertEqual(node_by_id(w.doc, keys["read_text"])["text"], "Loaded draft.")
+        # The card rebuilt with the patch; its preview shows the file.
+        preview = w.view.cards[keys["read_text"]].widget().findChild(QPlainTextEdit)
+        self.assertEqual(preview.toPlainText(), "Loaded draft.")
+        # The saved node writes through the run queue like Save Image.
+        w.wire(keys["read_text"], "text", keys["save_text"], "text")
+        w.run()
+        for _ in range(100):
+            QTest.qWait(10)
+            if not w.running:
+                break
+        self.assertFalse(w.running)
+        self.assertEqual(w.results[keys["save_text"]]["text"], "Loaded draft.")
+        filename = w.results[keys["save_text"]]["filename"]
+        self.assertTrue((w.store.root / "exports" / filename).exists())
+        w.switch(1)
+        lite = w.lite.widget()
+        buttons = [b.text().strip() for b in lite.findChildren(QPushButton)]
+        self.assertIn("Choose file", buttons)
+        # Both new nodes appear in Lite with their own panels.
+        self.assertEqual(len(lite.findChildren(QPlainTextEdit)), 2)
+        w.switch(0)
+
     def test_paste_image(self):
         from PyQt6.QtGui import QColor, QImage
 

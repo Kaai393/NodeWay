@@ -5,7 +5,7 @@ from unittest.mock import patch
 from nodeway.engine import completion, execute, parse_xml, payload
 from nodeway.model import WorkflowError, blank, connect, make_node, node_by_id, validate
 from nodeway.storage import save_json
-from tests.helpers import isolated, join_test_inputs
+from tests.helpers import append, isolated, join_test_inputs
 
 
 class Workflows(unittest.TestCase):
@@ -51,6 +51,35 @@ class Workflows(unittest.TestCase):
         node_by_id(doc, "right")["text"] = "B"
         _, outputs = execute(doc)
         self.assertEqual(outputs["out"]["text"], "A | [B]")
+
+    def test_read_and_save_text_files(self):
+        doc = blank()
+        append(doc, "read_text", "source", text="line one\nline two")
+        append(doc, "save_text", "out", 400, 0)
+        append(doc, "display", "view", 780, 0)
+        connect(doc, "source", "text", "out", "text")
+        connect(doc, "out", "text", "view", "text")
+        graph, results = execute(doc, root=self.store.root)
+        # The embedded text passes through, and a real file was written.
+        self.assertEqual(results["view"]["text"], "line one\nline two")
+        self.assertEqual(results["source"]["text"], "line one\nline two")
+        filename = results["out"]["filename"]
+        self.assertTrue(filename.startswith("Text-"))
+        self.assertTrue(filename.endswith(".txt"))
+        written = (self.store.root / "exports" / filename).read_text(encoding="utf-8")
+        self.assertEqual(written, "line one\nline two")
+        # A second run writes another file instead of overwriting the first.
+        _, results = execute(doc, root=self.store.root)
+        self.assertNotEqual(results["out"]["filename"], filename)
+        # Without a wired, nonempty value the run stops with a clear message.
+        doc = blank()
+        append(doc, "save_text", "out", 0, 0)
+        with self.assertRaises(WorkflowError):
+            execute(doc, root=self.store.root)
+        append(doc, "text", "blank", text="   ")
+        connect(doc, "blank", "text", "out", "text")
+        with self.assertRaises(WorkflowError):  # whitespace-only is not saved
+            execute(doc, root=self.store.root)
 
     def test_image_caption_is_text_not_vision_data(self):
         doc = join_test_inputs()

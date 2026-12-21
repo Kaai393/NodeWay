@@ -49,6 +49,8 @@ from .visuals import COLORS, button, gradient, label, pixmap
 
 WIDTHS = {
     "text": 306,
+    "read_text": 306,
+    "save_text": 306,
     "image": 326,
     "size": 346,
     "display_image": 326,
@@ -180,8 +182,12 @@ class Card(QFrame):
                 for i, name in enumerate(names):
                     self.sockets[output, name] = (i + 1) * 44 / (len(names) + 1)
             height = 45
-        elif self.kind in ("text", "display"):
+        elif self.kind == "text":
             height = self.text_card()
+        elif self.kind == "read_text":
+            height = self.read_text_card()
+        elif self.kind == "save_text":
+            height = self.save_text_card()
         elif self.kind == "combine":
             height = self.combine_card()
         elif self.kind in LLM_KINDS:
@@ -339,6 +345,50 @@ class Card(QFrame):
             anchor="right",
         )
         return 342
+
+    def read_text_card(self):
+        """Load a UTF-8 file; its contents are embedded in the workflow."""
+        self.port(True, "text", 68, "Text")
+        self.action(
+            16,
+            100,
+            self.w - 32,
+            "Choose file…",
+            lambda: self.app.load_text(self.key),
+            "folder",
+            tip="Load a UTF-8 text file into this workflow",
+        )
+        field = QPlainTextEdit(self)
+        self.flex, self.flex_min = field, 64
+        field.setReadOnly(True)
+        field.setAccessibleName("Loaded text")
+        field.setPlainText(self.n.get("text", ""))
+        field.setPlaceholderText("Choose a UTF-8 text file to load it here…")
+        field.setGeometry(14, 122, self.w - 28, 130)
+        count = len(self.n.get("text", ""))
+        note = (
+            f"{count:,} characters · embedded in the workflow"
+            if count
+            else "Nothing loaded yet; the file is copied, not linked"
+        )
+        self.caption(note, 270, True).setToolTip(note)
+        return 294
+
+    def save_text_card(self):
+        """Write the wired text to a new exports/ file after a successful run."""
+        self.port(False, "text", 68, "Text")
+        self.port(True, "text", 68, "Text")
+        result = self.app.results.get(self.key, {})
+        name = result.get("filename")
+        note = (
+            f"exports/{name} · {len(result.get('text', '')):,} characters"
+            if name
+            else "Run saves the wired text to exports/"
+        )
+        self.caption(note, 108, True).setToolTip(note)
+        hint = "A new file per successful run · next to nw.py · never overwrites"
+        self.caption(hint, 148, True).setToolTip(hint)
+        return 172
 
     def combine_card(self):
         y = 79
@@ -1552,6 +1602,10 @@ class Lite(QScrollArea):
                 elif kind in TEXT_TOOLS:
                     outputs = self.app.results.get(key, {})
                     value = outputs.get("text", "")
+                elif kind == "read_text":
+                    value = node.get("text", "")
+                elif kind == "save_text":
+                    value = self.app.results.get(key, {}).get("text", "")
                 elif kind not in ("text", "display"):
                     outputs = self.app.results.get(key, {})
                     value = "\n\n".join(f"{k}: {v}" for k, v in outputs.items())
@@ -1565,9 +1619,17 @@ class Lite(QScrollArea):
                     bar.addWidget(
                         button("Settings", "tune", lambda k=key: self.app.text_options(k))
                     )
+                if kind == "read_text":
+                    bar.addWidget(button("Choose file", "folder", lambda k=key: self.app.load_text(k)))
                 field.setPlainText(value)
                 field.setReadOnly(kind != "text")
-                field.setPlaceholderText("Enter text…" if kind == "text" else "Run to see output…")
+                field.setPlaceholderText(
+                    "Enter text…"
+                    if kind == "text"
+                    else "Choose a text file…"
+                    if kind == "read_text"
+                    else "Run to see output…"
+                )
                 field.setMinimumHeight(104 if kind == "text" else 146)
                 field.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
                 wrap.addWidget(field)
@@ -1582,6 +1644,14 @@ class Lite(QScrollArea):
                 else:
                     bar.addWidget(
                         button("Copy", "copy", lambda f=field: self.app.copy(f.toPlainText()))
+                    )
+                if kind == "save_text":
+                    name = self.app.results.get(key, {}).get("filename", "")
+                    wrap.addWidget(
+                        label(
+                            "exports/" + name if name else "Run saves the wired text to exports/",
+                            name="hint",
+                        )
                     )
             layout.addWidget(panel)
         layout.addStretch(1)
