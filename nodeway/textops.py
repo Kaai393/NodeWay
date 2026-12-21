@@ -14,6 +14,7 @@ MAX_MATCHES = 100_000
 WORDS_PER_MINUTE = 200
 SENTENCE_SPLIT = re.compile(r"(?<=[.!?。！？])\s+")
 PARAGRAPH_SPLIT = re.compile(r"\n[ \t]*\n")
+WORD_SPAN = re.compile(r"\S+")
 
 
 def search_pattern(node: dict):
@@ -22,6 +23,9 @@ def search_pattern(node: dict):
     if not pattern.strip("\0") or "\0" in pattern:
         raise WorkflowError("Enter a search pattern in the node settings.")
     flags = re.IGNORECASE if node.get("ignoreCase") else 0
+    if node.get("multiline"):
+        # Let ^ and $ match at every line start and end, not only the whole text.
+        flags |= re.MULTILINE
     if not node.get("isRegex"):
         pattern = re.escape(pattern)
     try:
@@ -91,14 +95,24 @@ def sort_lines(text: str, node: dict) -> dict[str, str]:
 
 
 def truncate_text(text: str, node: dict) -> dict[str, str]:
-    """Keep a prefix of the text: whole words or exact characters, plus a marker."""
+    """Keep a prefix of the text: whole words or exact characters, plus a marker.
+
+    Word mode keeps the original spacing of the surviving prefix, so paragraph
+    breaks and indentation survive the cut instead of being collapsed.
+    """
     limit = node.get("limit", 240)
     marker = node.get("marker", "…")
     if node.get("by", "words") == "words":
-        parts = text.split()
-        if len(parts) <= limit:
+        kept = 0
+        end = 0
+        for match in WORD_SPAN.finditer(text):
+            kept += 1
+            if kept > limit:
+                break
+            end = match.end()
+        if kept <= limit:
             return {"text": text}
-        head = " ".join(parts[:limit])
+        head = text[:end]
     else:
         if len(text) <= limit:
             return {"text": text}

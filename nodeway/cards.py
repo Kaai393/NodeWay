@@ -659,8 +659,12 @@ class Card(QFrame):
         regex.setToolTip("Treat the search as a regular expression with groups like \\1")
         icase = QCheckBox("Ignore case")
         icase.setChecked(self.n.get("ignoreCase", False))
+        lines = QCheckBox("Lines")
+        lines.setChecked(self.n.get("multiline", False))
+        lines.setToolTip("Match ^ and $ at every line start and end")
         flags.addWidget(regex)
         flags.addWidget(icase)
+        flags.addWidget(lines)
         flags.addStretch()
         box.addLayout(flags)
         holder.setGeometry(16, 84, self.w - 32, 152)
@@ -677,9 +681,10 @@ class Card(QFrame):
         )
         regex.toggled.connect(lambda on: self.app.patch(self.key, {"isRegex": on}, False))
         icase.toggled.connect(lambda on: self.app.patch(self.key, {"ignoreCase": on}, False))
+        lines.toggled.connect(lambda on: self.app.patch(self.key, {"multiline": on}, False))
         mode = ("Regex" if self.n.get("isRegex") else "Literal") + (
             " · ignore case" if self.n.get("ignoreCase") else ""
-        )
+        ) + (" · lines" if self.n.get("multiline") else "")
         self.caption(mode, 252, muted=False, width=166, anchor="left").setToolTip(
             mode
             + "\nLiteral mode finds exactly what you type. Regex uses group references in the replacement."
@@ -709,8 +714,12 @@ class Card(QFrame):
         regex.setToolTip("Regular expressions support capture groups and classes like \\d")
         icase = QCheckBox("Ignore case")
         icase.setChecked(self.n.get("ignoreCase", False))
+        lines = QCheckBox("Lines")
+        lines.setChecked(self.n.get("multiline", False))
+        lines.setToolTip("Match ^ and $ at every line start and end")
         flags.addWidget(regex)
         flags.addWidget(icase)
+        flags.addWidget(lines)
         flags.addStretch()
         box.addLayout(flags)
         holder.setGeometry(16, 84, self.w - 32, 118)
@@ -722,6 +731,7 @@ class Card(QFrame):
         )
         regex.toggled.connect(lambda on: self.app.patch(self.key, {"isRegex": on}, False))
         icase.toggled.connect(lambda on: self.app.patch(self.key, {"ignoreCase": on}, False))
+        lines.toggled.connect(lambda on: self.app.patch(self.key, {"multiline": on}, False))
         y = 218
         self.caption("Separator", y, muted=False, width=83, anchor="left")
         separator = QComboBox(self)

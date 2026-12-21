@@ -57,6 +57,26 @@ class TextOperations(unittest.TestCase):
         node.update(isRegex=False, pattern="a", replacement=r"\1b")
         self.assertEqual(replace_text("a", node)["text"], r"\1b")
 
+    def test_replace_multiline_line_boundaries(self):
+        node = make_node("replace", 0, 0)
+        node.update(pattern="^", replacement="- ", isRegex=True)
+        self.assertEqual(replace_text("alpha\nbeta", node)["text"], "- alpha\nbeta")
+        node.update(multiline=True)
+        self.assertEqual(
+            replace_text("alpha\nbeta", node),
+            {"text": "- alpha\n- beta", "count": "2"},
+        )
+        node.update(pattern="$", replacement=".")
+        # With line boundaries $ also matches the end of the text after the
+        # final newline, so the trailing newline survives and gains a period.
+        self.assertEqual(
+            replace_text("alpha\nbeta\n", node),
+            {"text": "alpha.\nbeta.\n.", "count": "3"},
+        )
+        # Without the flag, whole-text anchors only; a lone $ hits the final end.
+        node.update(multiline=False, pattern="^", replacement="- ")
+        self.assertEqual(replace_text("alpha\nbeta", node)["text"], "- alpha\nbeta")
+
     def test_replace_requires_a_pattern_and_safe_errors(self):
         node = make_node("replace", 0, 0)
         with self.assertRaises(WorkflowError):
@@ -104,6 +124,19 @@ class TextOperations(unittest.TestCase):
         node.update(pattern="(?:)")
         self.assertEqual(extract_matches("abc", node), {"text": "", "count": "0"})
 
+    def test_extract_multiline_line_boundaries(self):
+        node = make_node("extract", 0, 0)
+        node.update(pattern=r"^\w+", isRegex=True, separator=", ")
+        self.assertEqual(extract_matches("alpha\nbeta", node), {"text": "alpha", "count": "1"})
+        node.update(multiline=True)
+        self.assertEqual(
+            extract_matches("alpha\nbeta", node), {"text": "alpha, beta", "count": "2"}
+        )
+        node.update(pattern=r"\w+$")
+        self.assertEqual(
+            extract_matches("one and two\nthree", node), {"text": "two, three", "count": "2"}
+        )
+
     def test_sort_orders_unique_and_case(self):
         node = make_node("sort", 0, 0)
         node.update(order="az")
@@ -135,6 +168,13 @@ class TextOperations(unittest.TestCase):
             truncate_text("one two three", node),
             {"text": "one two three"},  # within the limit: exact passthrough
         )
+        # Word mode keeps the original spacing of the surviving prefix.
+        self.assertEqual(
+            truncate_text("one,  two\n\nthree - four", node),
+            {"text": "one,  two\n\nthree…"},
+        )
+        self.assertEqual(truncate_text("  \n  ", node), {"text": "  \n  "})  # no words at all
+        self.assertEqual(truncate_text("one two  ", node), {"text": "one two  "})
         node.update(by="characters", limit=4)
         self.assertEqual(truncate_text("abcdef", node), {"text": "abcd…"})
         node.update(marker="")
@@ -236,7 +276,7 @@ class ToolWorkflows(unittest.TestCase):
         self.assertEqual(
             values["lines"]["text"], "\nOne  two\nSix.\nThree, four five."
         )
-        self.assertEqual(values["trim"]["text"], "One two Six.…")
+        self.assertEqual(values["trim"]["text"], "\nOne  two\nSix.…")
         self.assertEqual(values["out"]["text"], values["trim"]["text"])
 
     def test_field_validation(self):
@@ -246,7 +286,7 @@ class ToolWorkflows(unittest.TestCase):
             self.assertIn(kind, TITLES)
         doc = blank()
         append(doc, "replace", "swap", pattern="a", replacement="b", isRegex=True)
-        append(doc, "extract", "pull", pattern="a", separator=", ", capture=2, ignoreCase=True)
+        append(doc, "extract", "pull", pattern="a", separator=", ", capture=2, ignoreCase=True, multiline=True)
         append(doc, "sort", "lines", order="za", unique=True, ignoreCase=True)
         append(doc, "truncate", "trim", limit=50, by="characters", marker="…")
         validate(doc)
@@ -256,6 +296,7 @@ class ToolWorkflows(unittest.TestCase):
             ("extract", {"capture": 10}),
             ("extract", {"capture": -1}),
             ("extract", {"replacement": "no"}),
+            ("extract", {"multiline": 1}),
             ("stats", {"pattern": "no"}),
             ("sort", {"order": "up"}),
             ("sort", {"unique": 1}),
@@ -383,6 +424,7 @@ class ToolDesktop(unittest.TestCase):
                 "pattern": "x",
                 "isRegex": False,
                 "ignoreCase": False,
+                "multiline": False,
                 "separator": "~",
                 "capture": 0,
             },

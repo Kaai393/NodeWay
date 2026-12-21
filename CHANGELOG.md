@@ -1,3 +1,11 @@
+# NodeWay 1.10.1
+
+Changes since [1.10.0](https://github.com/LeiLeiMio393/NodeWay/tree/2bd3b92976028c2312b48834d106567b77d8a3a0):
+
+- Add a **Lines** flag to **Replace Text** and **Extract Matches**: regular-expression anchors `^` and `$` can now match at every line start and end instead of only the whole text. One node can prefix or suffix every line, or collect the first or last word of each line. The flag sits next to Regex and Ignore case on the card and in the Lite settings dialog.
+- Word-limited **Truncate Text** keeps the original spacing of the surviving prefix. Paragraph breaks, line breaks and repeated spaces survive the cut instead of collapsing to single spaces; text within the limit still passes through completely unchanged.
+- The optional flag validates on load and stays on the two search nodes. No new runtime dependencies. Existing version 1 workflows and chats remain readable; older releases simply ignore the new flag. The offline suite grows to 148 tests.
+
 # NodeWay 1.10.0
 
 Changes since [1.9.0](https://github.com/LeiLeiMio393/NodeWay/tree/9b1998bb10260a95519b1abb1733034584a7e480):

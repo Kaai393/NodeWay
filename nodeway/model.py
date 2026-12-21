@@ -433,6 +433,7 @@ def validate(doc: dict) -> dict:
                         "replacement",
                         "isRegex",
                         "ignoreCase",
+                        "multiline",
                         "capture",
                         "order",
                         "unique",
@@ -546,7 +547,7 @@ def validate(doc: dict) -> dict:
             if n["kind"] in SEARCHERS:
                 # Shared search fields for Replace Text and Extract Matches.
                 string(n.get("pattern", ""), 10000)
-                for key in ("isRegex", "ignoreCase"):
+                for key in ("isRegex", "ignoreCase", "multiline"):
                     check(type(n.get(key, False)) is bool)
             else:
                 check("pattern" not in n and "isRegex" not in n)

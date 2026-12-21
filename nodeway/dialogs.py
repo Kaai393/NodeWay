@@ -632,12 +632,17 @@ def replace_settings(owner, node):
     icase = QCheckBox("Ignore case")
     icase.setChecked(node.get("ignoreCase", False))
     form.fields.addRow(icase)
+    lines = QCheckBox("Line boundaries (^ and $)")
+    lines.setChecked(node.get("multiline", False))
+    lines.setToolTip("Match ^ and $ at every line start and end, not only the whole text.")
+    form.fields.addRow(lines)
     if form.exec():
         return {
             "pattern": pattern.toPlainText(),
             "replacement": replacement.toPlainText(),
             "isRegex": regex.isChecked(),
             "ignoreCase": icase.isChecked(),
+            "multiline": lines.isChecked(),
         }
 
 
@@ -659,6 +664,10 @@ def extract_settings(owner, node):
     icase = QCheckBox("Ignore case")
     icase.setChecked(node.get("ignoreCase", False))
     form.fields.addRow(icase)
+    lines = QCheckBox("Line boundaries (^ and $)")
+    lines.setChecked(node.get("multiline", False))
+    lines.setToolTip("Match ^ and $ at every line start and end, not only the whole text.")
+    form.fields.addRow(lines)
     value = node.get("separator", "\n")
     separator = QComboBox()
     separator.setAccessibleName("Separator")
@@ -683,6 +692,7 @@ def extract_settings(owner, node):
             "pattern": pattern.toPlainText(),
             "isRegex": regex.isChecked(),
             "ignoreCase": icase.isChecked(),
+            "multiline": lines.isChecked(),
             "separator": chosen,
             "capture": group.value(),
         }
