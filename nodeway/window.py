@@ -114,7 +114,11 @@ diff. Fill Template assembles text from a pattern: write {{a}}, {{b}}, {{c}} and
 the input with the same letter; unwired placeholders become empty, or stay
 written when Keep is on. Slice Lines keeps a head, a tail, the rest after
 a skip, or every Nth line, and counts the lines it kept on its Kept port.
-Combine can skip rows that stayed blank. All fourteen run locally.
+Indent Lines adds or removes leading spaces on every line; blank lines keep
+their place and a line with less indentation loses only what it has. Escape
+Text rewrites the characters that break XML or JSON in one pass, so nothing
+is escaped twice, and counts them on its Characters port.
+Combine can skip rows that stayed blank. All sixteen run locally.
 
 Image Input can limit the long edge, short edge or total megapixels.
 Postprocessing → Adjust previews local edits. Run applies them to pixels.
@@ -446,6 +450,8 @@ class Window(QMainWindow, CanvasMenus):
             "diff": "compare texts changes unified differences versions draft contrast diff",
             "template": "fill template pattern placeholder slots merge assemble form fill prompt builder",
             "slice": "head tail first last top bottom skip stride every nth take sample subset lines",
+            "indent": "indentation spaces inset margin nesting block quote code shift outdent dedent lines",
+            "escape": "xml entities json encode markup sanitize characters amp lt gt quotes string",
             "lora": "stable horde adapter",
             "anima": "stable horde image request",
             "krea": "stable horde image request",
@@ -1219,6 +1225,8 @@ class Window(QMainWindow, CanvasMenus):
             ("diff", dialogs.diff_settings),
             ("template", dialogs.template_settings),
             ("slice", dialogs.slice_settings),
+            ("indent", dialogs.indent_settings),
+            ("escape", dialogs.escape_settings),
         ):
             if node["kind"] == kind:
                 values = editor(self, node)

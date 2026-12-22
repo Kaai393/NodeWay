@@ -83,7 +83,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(wheel.stack[-1][0], "Chat & models")
         QTest.mouseClick(wheel.hub, Qt.MouseButton.LeftButton)
         QTest.keyClick(wheel, Qt.Key.Key_1)
-        QTest.keyClick(wheel, Qt.Key.Key_3)  # Combine is third in the seven-node Text ring
+        QTest.keyClick(wheel, Qt.Key.Key_3)  # Combine is third in the eight-petal Text ring
         QTest.qWait(30)
         node = w.doc["nodes"][0]
         self.assertEqual(

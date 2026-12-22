@@ -30,6 +30,8 @@ MIN_WIDTHS = {
     "diff": 250,
     "template": 280,
     "slice": 250,
+    "indent": 250,
+    "escape": 280,
     "llm": 280,
     "text_completion": 250,
     "chat_input": 230,

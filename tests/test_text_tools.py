@@ -1,4 +1,4 @@
-"""Offline coverage for the fourteen local text tools."""
+"""Offline coverage for the sixteen local text tools."""
 
 import os
 import unittest
@@ -24,8 +24,10 @@ from nodeway.model import (
 from nodeway.textops import (
     change_case,
     compare_texts,
+    escape_text,
     extract_matches,
     fill_template,
+    indent_lines,
     normalize_text,
     number_lines,
     replace_text,
@@ -313,7 +315,7 @@ class TextOperations(unittest.TestCase):
         report = text_stats("One two three.\nFour five!\n\nSix seven eight?")
         for line in (
             "Characters: 43",
-            "Without spaces: 35",
+            "Without whitespace: 35",
             "Words: 8",
             "Lines: 4",
             "Sentences: 3",
@@ -480,6 +482,54 @@ class TextOperations(unittest.TestCase):
         self.assertTrue(slice_lines("a\nb\nc\n", node)["text"].endswith("\n"))
         self.assertEqual(slice_lines("", node), {"text": "", "count": "0"})
 
+    def test_indent_lines_add_remove_and_blanks(self):
+        node = make_node("indent", 0, 0)
+        self.assertEqual(
+            indent_lines("a\n\n  b\n", node),
+            {"text": "    a\n\n      b\n"},
+        )
+        # Blank lines keep their place and never gain trailing spaces.
+        self.assertEqual(indent_lines("\n", node), {"text": "\n"})
+        self.assertEqual(indent_lines("", node), {"text": ""})
+        node.update(dedent=True)
+        # A line with less indentation than requested loses only what it has.
+        self.assertEqual(
+            indent_lines("    a\n b\nc\n  \n", node),
+            {"text": "a\nb\nc\n  \n"},
+        )
+        node.update(indentWidth=2)
+        self.assertEqual(
+            indent_lines("    a\n b\nc", node),
+            {"text": "  a\nb\nc"},
+        )
+        node.update(indentWidth=16, dedent=False)
+        self.assertEqual(indent_lines("x", node), {"text": "                x"})
+
+    def test_escape_text_xml_json_and_quotes(self):
+        node = make_node("escape", 0, 0)
+        # & is escaped first, in one pass, so entities are never escaped twice.
+        self.assertEqual(
+            escape_text("Tom & Jerry <b>&amp;</b>", node),
+            {"text": "Tom &amp; Jerry &lt;b&gt;&amp;amp;&lt;/b&gt;", "count": "6"},
+        )
+        self.assertEqual(escape_text("plain text", node), {"text": "plain text", "count": "0"})
+        self.assertEqual(escape_text("", node), {"text": "", "count": "0"})
+        node.update(escapeQuotes=True)
+        self.assertEqual(
+            escape_text('\"it\" & \'so\'', node),
+            {"text": "&quot;it&quot; &amp; &apos;so&apos;", "count": "5"},
+        )
+        node.update(escapeMode="json", escapeQuotes=False)
+        self.assertEqual(
+            escape_text('line1\nline2\t"q" \\ \x01', node),
+            {"text": 'line1\\nline2\\t\\"q\\" \\\\ \\u0001', "count": "6"},
+        )
+        # Quotes are always part of a JSON string; the switch changes nothing.
+        node.update(escapeQuotes=True)
+        self.assertEqual(escape_text('"', node), {"text": '\\"', "count": "1"})
+        # Unicode text passes through untouched.
+        self.assertEqual(escape_text("don’t — 中", node), {"text": "don’t — 中", "count": "0"})
+
 
 class ToolWorkflows(unittest.TestCase):
     def setUp(self):
@@ -571,6 +621,42 @@ class ToolWorkflows(unittest.TestCase):
         node_by_id(doc, "form")["text"] = ""
         _, values = self.run_doc(doc)
         self.assertEqual(values["form"]["text"], "")
+
+    def test_indent_and_escape_chain_with_count_port(self):
+        doc = tool_inputs()
+        append(doc, "escape", "markup", 400, 0, escapeQuotes=True)
+        append(doc, "indent", "shift", 700, 0, indentWidth=2)
+        append(doc, "display", "out", 1000, 0)
+        append(doc, "display", "solo", 1000, 300)
+        connect(doc, "source", "text", "markup", "text")
+        connect(doc, "markup", "text", "shift", "text")
+        connect(doc, "shift", "text", "out", "text")
+        connect(doc, "markup", "count", "solo", "text")
+        _, values = self.run_doc(doc)
+        # One  two\nThree, four five.\n\nSix. — only the comma-side <> & would escape;
+        # the sample has none, so the count is zero and the text passes through.
+        self.assertEqual(values["markup"]["count"], "0")
+        self.assertEqual(
+            values["shift"]["text"],
+            "  One  two\n  Three, four five.\n\n  Six.",
+        )
+        self.assertEqual(values["solo"]["text"], "0")
+        markup, shift = (node_by_id(doc, key) for key in ("markup", "shift"))
+        self.assertEqual(ports(markup, True), ["text", "count"])
+        self.assertEqual(ports(shift, True), ["text"])
+        self.assertEqual(ports(markup, False), ["text"])
+        # Escaping user text before wrapping it in tags keeps & and < readable.
+        append(doc, "text", "title", 0, 600, text="Tom & Jerry <lighthouse keeper>")
+        tag = append(doc, "combine", "tag", 700, 300, separator="\n")
+        tag["entries"] = [{"id": "body", "prefix": "<title>", "postfix": "</title>"}]
+        append(doc, "xml", "parser", 1000, 300, tags=["title"])
+        connect(doc, "title", "text", "markup", "text")
+        connect(doc, "markup", "text", "tag", "body")
+        connect(doc, "tag", "text", "parser", "text")
+        _, values = self.run_doc(doc)
+        self.assertEqual(values["markup"]["count"], "3")  # &, < and > from the keeper line
+        self.assertEqual(values["parser"]["title"], "Tom & Jerry <lighthouse keeper>")
+        validate(doc)
 
     def test_unconfigured_nodes_fail_before_any_work(self):
         doc = tool_inputs()
@@ -692,6 +778,8 @@ class ToolWorkflows(unittest.TestCase):
                 "diff",
                 "template",
                 "slice",
+                "indent",
+                "escape",
             ),
         )
         for kind in TEXT_TOOLS:
@@ -729,6 +817,8 @@ class ToolWorkflows(unittest.TestCase):
         append(doc, "diff", "compare", context=2)
         append(doc, "template", "form", keepUnused=True)
         append(doc, "slice", "clip", mode="every", sliceCount=3, skipEmpty=True)
+        append(doc, "indent", "shift", indentWidth=16, dedent=True)
+        append(doc, "escape", "markup", escapeMode="json", escapeQuotes=True)
         append(doc, "sort", "natural", order="az", natural=True)
         append(doc, "combine", "join", skipEmpty=True)
         validate(doc)
@@ -785,6 +875,12 @@ class ToolWorkflows(unittest.TestCase):
             ("slice", {"sliceCount": 1_000_001}),
             ("slice", {"sliceCount": 1.5}),
             ("slice", {"skipEmpty": 1}),
+            ("indent", {"indentWidth": 0}),
+            ("indent", {"indentWidth": 17}),
+            ("indent", {"indentWidth": 1.5}),
+            ("indent", {"dedent": 1}),
+            ("escape", {"escapeMode": "csv"}),
+            ("escape", {"escapeQuotes": "yes"}),
         ):
             with self.subTest(kind=kind, extra=extra):
                 doc = blank()
@@ -817,6 +913,11 @@ class ToolWorkflows(unittest.TestCase):
             ("wrap", {"sliceCount": 2}),
             ("stats", {"mode": "first"}),
             ("text", {"keepUnused": True}),
+            ("escape", {"dedent": True}),
+            ("indent", {"escapeMode": "xml"}),
+            ("indent", {"sliceCount": 2}),
+            ("slice", {"indentWidth": 4}),
+            ("template", {"escapeQuotes": True}),
         ):
             with self.subTest(kind=kind, leak=leak):
                 doc = blank()
@@ -960,6 +1061,30 @@ class ToolDesktop(unittest.TestCase):
         )
         spin.setValue(1)
         self.assertEqual(node_by_id(w.doc, keys["slice"])["sliceCount"], 1)
+        indent_card = w.view.cards[keys["indent"]].widget()
+        spin = next(
+            b for b in indent_card.findChildren(QSpinBox) if b.accessibleName() == "Indent spaces"
+        )
+        spin.setValue(2)
+        self.assertEqual(node_by_id(w.doc, keys["indent"])["indentWidth"], 2)
+        toggle = next(
+            b
+            for b in indent_card.findChildren(QCheckBox)
+            if b.text() == "Remove indentation"
+        )
+        toggle.setChecked(True)
+        self.assertTrue(node_by_id(w.doc, keys["indent"])["dedent"])
+        escape_card = w.view.cards[keys["escape"]].widget()
+        combo = next(
+            c for c in escape_card.findChildren(QComboBox) if c.accessibleName() == "Escape mode"
+        )
+        combo.setCurrentIndex(1)  # JSON string
+        self.assertEqual(node_by_id(w.doc, keys["escape"])["escapeMode"], "json")
+        toggle = next(
+            b for b in escape_card.findChildren(QCheckBox) if b.text() == "Escape quotes"
+        )
+        toggle.setChecked(True)
+        self.assertTrue(node_by_id(w.doc, keys["escape"])["escapeQuotes"])
         # Compare needs both inputs; wire the same source into A and B.
         w.wire(keys["text"], "text", keys["diff"], "a")
         w.wire(keys["text"], "text", keys["diff"], "b")
@@ -983,6 +1108,10 @@ class ToolDesktop(unittest.TestCase):
         self.assertEqual(w.results[keys["template"]]["text"], "Keep draft here")
         self.assertEqual(w.results[keys["slice"]]["text"], "Keep draft here")
         self.assertEqual(w.results[keys["slice"]]["count"], "1")
+        # Indent and escape read the raw draft; dedent leaves nothing to remove.
+        self.assertEqual(w.results[keys["indent"]]["text"], "draft")
+        self.assertEqual(w.results[keys["escape"]]["text"], "draft")
+        self.assertEqual(w.results[keys["escape"]]["count"], "0")
         # A wired against itself: identical texts produce an empty diff.
         self.assertEqual(w.results[keys["diff"]]["text"], "")
         self.assertEqual(w.results[keys["diff"]]["count"], "0")
@@ -992,7 +1121,7 @@ class ToolDesktop(unittest.TestCase):
         self.wait_run()
         self.assertEqual(w.results[keys["truncate"]]["text"], "draft")
         w.switch(1)
-        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 15)
+        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 17)
         w.switch(0)
 
     def test_extract_settings_dialog_separator_flow(self):
@@ -1037,6 +1166,8 @@ class ToolDesktop(unittest.TestCase):
         from nodeway.dialogs import (
             Form,
             diff_settings,
+            escape_settings,
+            indent_settings,
             number_settings,
             slice_settings,
             template_settings,
@@ -1052,6 +1183,8 @@ class ToolDesktop(unittest.TestCase):
             ("diff", "compare"),
             ("template", "form"),
             ("slice", "trim"),
+            ("indent", "shift"),
+            ("escape", "markup"),
         ):
             w.add_node(kind)
             QTest.qWait(10)
@@ -1079,6 +1212,14 @@ class ToolDesktop(unittest.TestCase):
             self.assertEqual(
                 slice_settings(w, node_by_id(w.doc, keys["slice"])),
                 {"mode": "first", "sliceCount": 5, "skipEmpty": False},
+            )
+            self.assertEqual(
+                indent_settings(w, node_by_id(w.doc, keys["indent"])),
+                {"indentWidth": 4, "dedent": False},
+            )
+            self.assertEqual(
+                escape_settings(w, node_by_id(w.doc, keys["escape"])),
+                {"escapeMode": "xml", "escapeQuotes": False},
             )
         # Each dialog patches its own node through the Lite Settings button.
         with patch.object(Form, "exec", return_value=True):

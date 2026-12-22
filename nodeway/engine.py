@@ -37,8 +37,10 @@ from .storage import ROOT, save_texts
 from .textops import (
     change_case,
     compare_texts,
+    escape_text,
     extract_matches,
     fill_template,
+    indent_lines,
     normalize_text,
     number_lines,
     replace_text,
@@ -370,6 +372,10 @@ def execute(
                 out = fill_template(node.get("text", ""), args, node)
             elif kind == "slice":
                 out = slice_lines(args.get("text", ""), node)
+            elif kind == "indent":
+                out = indent_lines(args.get("text", ""), node)
+            elif kind == "escape":
+                out = escape_text(args.get("text", ""), node)
             elif kind in LLM_KINDS:
                 check_vision(node, args)
                 for port in VISION_PORTS:

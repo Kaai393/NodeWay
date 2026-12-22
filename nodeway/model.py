@@ -17,6 +17,7 @@ TITLES = {
     "image": "Image Input",
     "combine": "Combine",
     "template": "Fill Template",
+    "escape": "Escape Text",
     "llm": "LLM Request",
     "text_completion": "Text Completion",
     "xml": "XML Parser",
@@ -33,6 +34,7 @@ TITLES = {
     "wordfreq": "Word Frequency",
     "diff": "Compare Texts",
     "slice": "Slice Lines",
+    "indent": "Indent Lines",
     "read_st_card": "Read ST card",
     "write_st_card": "Write ST card",
     "size": "Size Pick",
@@ -66,6 +68,8 @@ TEXT_TOOLS = (
     "diff",
     "template",
     "slice",
+    "indent",
+    "escape",
 )
 # Replace Text and Extract Matches share the search fields.
 SEARCHERS = ("replace", "extract")
@@ -80,6 +84,8 @@ RANKS = ("count", "az")
 TEMPLATE_PORTS = ("a", "b", "c", "d")
 # Slice Lines keeps a head, a tail, the rest after a skip, or every Nth line.
 SLICE_MODES = ("first", "last", "skip", "every")
+# Escape Text rewrites characters that break XML or JSON.
+ESCAPE_MODES = ("xml", "json")
 LLM_KINDS = ("llm", "text_completion")
 HORDE_MODELS = {"anima": "Anima-Turbo-v1.1", "krea": "Krea2-Turbo_fp8", "moss": "MOSS-Image-SFT"}
 VISION_PORTS = ("image", "image2", "image3", "image4", "image5")
@@ -240,6 +246,10 @@ def make_node(kind: str, x: int, y: int) -> dict:
         node.update(keepUnused=False)
     elif kind == "slice":
         node.update(mode="first", sliceCount=5, skipEmpty=False)
+    elif kind == "indent":
+        node.update(indentWidth=4, dedent=False)
+    elif kind == "escape":
+        node.update(escapeMode="xml", escapeQuotes=False)
     elif kind == "combine":
         node.update(entries=[entry(), entry()], separator="\n\n", skipEmpty=False)
     elif kind in ST_KINDS:
@@ -308,7 +318,7 @@ def ports(node: dict, output: bool) -> list[str]:
             return ["history"]
         if k in ("replace", "extract"):
             return ["text", "count"]
-        if k in ("wordfreq", "diff", "slice"):
+        if k in ("wordfreq", "diff", "slice", "escape"):
             return ["text", "count"]
         return [] if k in ("display", "return") else ["text"]
     if k == "diff":
@@ -547,6 +557,10 @@ def validate(doc: dict) -> dict:
                         "keepUnused",
                         "mode",
                         "sliceCount",
+                        "indentWidth",
+                        "dedent",
+                        "escapeMode",
+                        "escapeQuotes",
                         "completionTokens",
                         "prefill",
                         "imageCount",
@@ -768,6 +782,17 @@ def validate(doc: dict) -> dict:
                 check(type(number) is int and 0 <= number <= 1_000_000)
             else:
                 check({"mode", "sliceCount"}.isdisjoint(n))
+            if n["kind"] == "indent":
+                width = n.get("indentWidth", 4)
+                check(type(width) is int and 1 <= width <= 16)
+                check(type(n.get("dedent", False)) is bool)
+            else:
+                check({"indentWidth", "dedent"}.isdisjoint(n))
+            if n["kind"] == "escape":
+                check(n.get("escapeMode", "xml") in ESCAPE_MODES)
+                check(type(n.get("escapeQuotes", False)) is bool)
+            else:
+                check({"escapeMode", "escapeQuotes"}.isdisjoint(n))
             if n["kind"] == "sort":
                 check(type(n.get("natural", False)) is bool)
             else:

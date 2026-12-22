@@ -35,13 +35,13 @@ GROUPS = (
     (
         "Text",
         "text",
-        ("text", "read_text", "combine", "xml", "save_text", "display", "template"),
+        ("text", "read_text", "combine", "xml", "save_text", "display", "template", "escape"),
     ),
     ("Text tools", "replace", ("replace", "extract", "normalize", "truncate", "case", "wrap")),
     (
         "Lines & stats",
         "sort",
-        ("sort", "shuffle", "number", "diff", "stats", "wordfreq", "slice"),
+        ("sort", "shuffle", "number", "diff", "stats", "wordfreq", "slice", "indent"),
     ),
     ("Chat & models", "llm", ("llm", "text_completion", "chat_input", "history", "return")),
     (

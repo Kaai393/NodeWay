@@ -26,6 +26,18 @@ COUNTED_WORD = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
 DIGIT_SPAN = re.compile(r"(\d+)")
 # Fill Template placeholders: exactly {a}, {b}, {c} or {d}.
 TEMPLATE_FIELD = re.compile(r"\{([abcd])\}")
+# Escape Text rewrites, character by character, so nothing is escaped twice.
+XML_ENTITIES = {"&": "&amp;", "<": "&lt;", ">": "&gt;"}
+XML_QUOTED = {**XML_ENTITIES, '"': "&quot;", "'": "&apos;"}
+JSON_ESCAPES = {
+    '"': '\\"',
+    "\\": "\\\\",
+    "\n": "\\n",
+    "\r": "\\r",
+    "\t": "\\t",
+    "\b": "\\b",
+    "\f": "\\f",
+}
 # Sentence case resumes after these marks; spaces and quotes only delay it.
 SENTENCE_ENDS = ".!?\n。！？"
 QUOTE_MARKS = "\"'([{“”‘’"
@@ -264,7 +276,7 @@ def text_stats(text: str) -> str:
     reading = "under a minute" if minutes < 1 else f"{round(minutes):,} min"
     return (
         f"Characters: {len(text):,}\n"
-        f"Without spaces: {len(''.join(text.split())):,}\n"
+        f"Without whitespace: {len(''.join(text.split())):,}\n"
         f"Words: {words:,}\n"
         f"Lines: {len(text.splitlines()):,}\n"
         f"Sentences: {sentences:,}\n"
@@ -427,3 +439,56 @@ def slice_lines(text: str, node: dict) -> dict[str, str]:
         kept = lines[:number] if number else []
     tail = "\n" if text.endswith(("\n", "\r\n")) else ""
     return {"text": "\n".join(kept) + tail, "count": f"{len(kept):,}"}
+
+
+def indent_lines(text: str, node: dict) -> dict[str, str]:
+    """Add or remove leading spaces on every line, leaving blank lines alone.
+
+    Indenting never adds trailing spaces, because a blank line stays exactly as
+    written. Removal takes at most the requested spaces and never touches any
+    other character, so a line with less indentation loses only what it has.
+    """
+    width = node.get("indentWidth", 4)
+    rows = []
+    for line in text.splitlines():
+        if not line.strip():
+            # Blank lines are spacing; they keep their place unchanged.
+            rows.append(line)
+        elif node.get("dedent", False):
+            count = 0
+            while count < width and count < len(line) and line[count] == " ":
+                count += 1
+            rows.append(line[count:])
+        else:
+            rows.append(" " * width + line)
+    tail = "\n" if text.endswith(("\n", "\r\n")) else ""
+    return {"text": "\n".join(rows) + tail}
+
+
+def escape_text(text: str, node: dict) -> dict[str, str]:
+    """Rewrite characters that break XML or JSON, one pass, character by character."""
+    count = 0
+    if node.get("escapeMode", "xml") == "json":
+        out = []
+        for ch in text:
+            rep = JSON_ESCAPES.get(ch)
+            if rep is None and (ch < " " or ch == "\x7f"):
+                # Every remaining control character becomes a readable escape.
+                rep = f"\\u{ord(ch):04x}"
+            if rep is not None:
+                count += 1
+                out.append(rep)
+            else:
+                out.append(ch)
+    else:
+        # & is written before the reader meets &amp; as data: a single pass over
+        # the source characters, so no entity is escaped a second time.
+        table = XML_QUOTED if node.get("escapeQuotes") else XML_ENTITIES
+        out = []
+        for ch in text:
+            if ch in table:
+                count += 1
+                out.append(table[ch])
+            else:
+                out.append(ch)
+    return {"text": "".join(out), "count": f"{count:,}"}

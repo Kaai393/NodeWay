@@ -1,3 +1,13 @@
+# NodeWay 1.16.0
+
+Changes since [1.15.0](https://github.com/LeiLeiMio393/NodeWay/tree/32ef59177ee0ec83c25d9e5e55479804c56df42e):
+
+- Add **Indent Lines**: add leading spaces to every line, or take them back off with **Remove indentation**. **Spaces** (1–16) is how far to shift; a line with less indentation than requested loses only what it has, and no other character is touched. Blank lines keep their place and never gain trailing spaces, and a trailing newline survives as in the other line tools. Useful for formatting XML Parser output, nested lists or code blocks.
+- Add **Escape Text**: rewrite the characters that break markup, in one pass over the source so nothing is escaped twice. **XML entities** writes `&amp;` `&lt;` `&gt;` for & < > — plus `&quot;` `&apos;` with **Escape quotes**. **JSON string** adds the quotes, backslashes and `\n`-style escapes a JSON value needs, including `\u00XX` for control characters; quotes are always escaped in JSON mode. The **Characters** output port carries the number of characters rewritten. Useful before XML Parser, or when embedding a reply in a JSON payload.
+- Both tools run completely offline, appear in the searchable palette with aliases, in the radial menu — the **Text** ring gains Escape Text and **Lines & stats** gains Indent Lines, both now using all eight petals — and in Lite with Settings dialogs. Their fields validate on load and stay on their own node kinds. No new runtime dependencies. Existing version 1 workflows and chats remain readable; older releases cannot open the two new node kinds.
+- Rename the Text Statistics line **Without spaces** to **Without whitespace**: the figure always counted tabs and line breaks as well, and the label now says so.
+- Extend help, the README and the offline suite (174 tests, up from 171), including operation, engine, wiring, validation, card, Lite and dialog coverage for the new nodes, and a round trip from escaped text through XML Parser back to the original characters.
+
 # NodeWay 1.15.0
 
 Changes since [1.14.0](https://github.com/LeiLeiMio393/NodeWay/tree/e4c0c5cc0dd97ca1df3f60beced36fd67d171874):

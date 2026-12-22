@@ -1054,6 +1054,62 @@ def slice_settings(owner, node):
         }
 
 
+def indent_settings(owner, node):
+    form = Form(
+        owner,
+        "Indent Lines",
+        "Add leading spaces to every line, or take them back off. Blank lines "
+        "keep their place and never gain trailing spaces, and a line with less "
+        "indentation than requested loses only what it has.",
+    )
+    width = QSpinBox()
+    width.setAccessibleName("Indent spaces")
+    width.setRange(1, 16)
+    width.setValue(node.get("indentWidth", 4))
+    width.setToolTip("How many spaces to add to, or remove from, every line.")
+    form.fields.addRow("Spaces", width)
+    remove = QCheckBox("Remove indentation")
+    remove.setChecked(node.get("dedent", False))
+    remove.setToolTip(
+        "Take the spaces back off each line, up to the count. "
+        "Blank lines are untouched."
+    )
+    form.fields.addRow(remove)
+    if form.exec():
+        return {"indentWidth": width.value(), "dedent": remove.isChecked()}
+
+
+def escape_settings(owner, node):
+    form = Form(
+        owner,
+        "Escape Text",
+        "Rewrite the characters that break XML or JSON: & becomes &amp;, < and > "
+        "become &lt; and &gt;, and JSON mode adds the quotes and backslashes a "
+        "string needs. One pass over the source, so nothing is escaped twice.",
+    )
+    mode = QComboBox()
+    mode.setAccessibleName("Escape mode")
+    for text, value in (("XML entities", "xml"), ("JSON string", "json")):
+        mode.addItem(text, value)
+    mode.setCurrentIndex(max(0, mode.findData(node.get("escapeMode", "xml"))))
+    mode.setToolTip(
+        "XML writes &amp; &lt; &gt; for & < >. JSON quotes the text for use inside a string."
+    )
+    form.fields.addRow("Mode", mode)
+    quotes = QCheckBox("Escape quotes")
+    quotes.setChecked(node.get("escapeQuotes", False))
+    quotes.setToolTip(
+        "XML mode also writes &quot; and &apos; for \" and '. "
+        "JSON always quotes \"; the switch does not change it."
+    )
+    form.fields.addRow(quotes)
+    if form.exec():
+        return {
+            "escapeMode": mode.itemData(mode.currentIndex()),
+            "escapeQuotes": quotes.isChecked(),
+        }
+
+
 def _pick_separator(owner, combo, text, current):
     """Track the live separator choice while the form stays open."""
     if text != "Custom…":

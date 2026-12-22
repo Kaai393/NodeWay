@@ -75,6 +75,8 @@ WIDTHS = {
     "diff": 306,
     "template": 306,
     "slice": 288,
+    "indent": 288,
+    "escape": 306,
     "display": 310,
     "lora": 316,
     "anima": 326,
@@ -230,6 +232,10 @@ class Card(QFrame):
             height = self.template_card()
         elif self.kind == "slice":
             height = self.slice_card()
+        elif self.kind == "indent":
+            height = self.indent_card()
+        elif self.kind == "escape":
+            height = self.escape_card()
         elif self.kind == "read_metadata":
             height = self.metadata_card()
         elif self.kind == "size":
@@ -1369,6 +1375,74 @@ class Card(QFrame):
             f"Last run: kept {kept} lines"
             if kept is not None
             else "Run keeps a slice of the connected lines"
+        )
+        self.caption(note, 212, True).setToolTip(note)
+        return 236
+
+    def indent_card(self):
+        """Add or remove leading spaces on every line."""
+        self.port(False, "text", 68, "Text")
+        self.port(True, "text", 68, "Text")
+        self.caption("Spaces", 100, muted=False, width=64, anchor="left")
+        width = QSpinBox(self)
+        width.setAccessibleName("Indent spaces")
+        width.setRange(1, 16)
+        width.setValue(self.n.get("indentWidth", 4))
+        width.setGeometry(86, 84, 96, 32)
+        width.setToolTip("How many spaces to add to, or remove from, every line.")
+        width.valueChanged.connect(
+            lambda value: self.app.patch(self.key, {"indentWidth": value}, False)
+        )
+        remove = QCheckBox("Remove indentation", self)
+        remove.setChecked(self.n.get("dedent", False))
+        remove.setToolTip(
+            "Take the spaces back off each line, up to the count. Blank lines are untouched."
+        )
+        remove.setGeometry(17, 172, self.w - 34, 26)
+        remove.toggled.connect(lambda on: self.app.patch(self.key, {"dedent": on}, False))
+        result = self.app.results.get(self.key, {}).get("text")
+        note = (
+            f"Last run: {len(result.splitlines()):,} lines"
+            if result
+            else "Run shifts every line; blank lines never gain spaces"
+        )
+        self.caption(note, 212, True).setToolTip(note)
+        return 236
+
+    def escape_card(self):
+        """Rewrite characters that break XML or JSON."""
+        self.port(False, "text", 68, "Text")
+        self.port(True, "text", 68, "Escaped")
+        self.port(True, "count", 98, "Characters")
+        self.caption("Mode", 100, muted=False, width=64, anchor="left")
+        mode = QComboBox(self)
+        mode.setAccessibleName("Escape mode")
+        for text, value in (("XML entities", "xml"), ("JSON string", "json")):
+            mode.addItem(text, value)
+        mode.setCurrentIndex(max(0, mode.findData(self.n.get("escapeMode", "xml"))))
+        mode.setGeometry(86, 84, 132, 32)
+        mode.setToolTip(
+            "XML writes &amp; &lt; &gt; for & < >. JSON quotes the text for use inside a string."
+        )
+        mode.currentIndexChanged.connect(
+            lambda index: self.app.patch(self.key, {"escapeMode": mode.itemData(index)}, False)
+        )
+        quotes = QCheckBox("Escape quotes", self)
+        quotes.setChecked(self.n.get("escapeQuotes", False))
+        quotes.setToolTip(
+            "XML mode also writes &quot; and &apos; for \" and '. "
+            "JSON always quotes \"; the switch does not change it."
+        )
+        quotes.setGeometry(17, 172, self.w - 34, 26)
+        quotes.toggled.connect(
+            lambda on: self.app.patch(self.key, {"escapeQuotes": on}, False)
+        )
+        result = self.app.results.get(self.key, {})
+        count = result.get("count")
+        note = (
+            f"Last run: escaped {count} characters"
+            if count is not None
+            else "Run rewrites characters that break XML or JSON"
         )
         self.caption(note, 212, True).setToolTip(note)
         return 236
