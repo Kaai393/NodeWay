@@ -1110,6 +1110,75 @@ def escape_settings(owner, node):
         }
 
 
+def join_settings(owner, node):
+    form = Form(
+        owner,
+        "Join Lines",
+        "Merge every line of the connected text into one assembled string, "
+        "with the chosen separator between the parts. A list becomes a single "
+        "tag line, a comma sentence or one flowing row.",
+    )
+    value = node.get("separator", ", ")
+    separator = QComboBox()
+    separator.setAccessibleName("Separator")
+    separator.addItems([*SEPARATORS, "Custom…"])
+    separator.setCurrentText(next((k for k, v in SEPARATORS.items() if v == value), "Custom…"))
+    separator.textActivated.connect(lambda text: _pick_separator(owner, separator, text, value))
+    form.fields.addRow("Separator", separator)
+    blanks = QCheckBox("Skip empty lines")
+    blanks.setChecked(node.get("skipEmpty", False))
+    blanks.setToolTip("Leave blank lines out of the join; they are spacing, not parts.")
+    form.fields.addRow(blanks)
+    trim = QCheckBox("Trim line ends")
+    trim.setChecked(node.get("trim", False))
+    trim.setToolTip("Remove spaces and tabs from the ends of every line before joining.")
+    form.fields.addRow(trim)
+    if form.exec():
+        custom = separator.property("custom")
+        chosen = (
+            custom
+            if custom is not None
+            else SEPARATORS.get(separator.currentText(), node.get("separator", ", "))
+        )
+        return {
+            "separator": chosen,
+            "skipEmpty": blanks.isChecked(),
+            "trim": trim.isChecked(),
+        }
+
+
+def dedupe_settings(owner, node):
+    form = Form(
+        owner,
+        "Dedupe Lines",
+        "Keep the first copy of each line and drop later repeats, without "
+        "reordering anything. The Removed port carries the number of lines "
+        "that were dropped.",
+    )
+    fold = QCheckBox("Ignore case")
+    fold.setChecked(node.get("ignoreCase", False))
+    fold.setToolTip("Compare letters without changing them, so The and the count as one line.")
+    form.fields.addRow(fold)
+    if form.exec():
+        return {"ignoreCase": fold.isChecked()}
+
+
+def reverse_settings(owner, node):
+    form = Form(
+        owner,
+        "Reverse Lines",
+        "Flip the order of the connected lines: the last line comes first "
+        "and the first comes last. Use it to read a chronological log "
+        "newest first.",
+    )
+    blanks = QCheckBox("Skip empty lines")
+    blanks.setChecked(node.get("skipEmpty", False))
+    blanks.setToolTip("Leave blank lines out before flipping; they are spacing, not content.")
+    form.fields.addRow(blanks)
+    if form.exec():
+        return {"skipEmpty": blanks.isChecked()}
+
+
 def _pick_separator(owner, combo, text, current):
     """Track the live separator choice while the form stays open."""
     if text != "Custom…":

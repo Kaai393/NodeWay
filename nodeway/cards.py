@@ -76,6 +76,9 @@ WIDTHS = {
     "template": 306,
     "slice": 288,
     "indent": 288,
+    "join": 278,
+    "dedupe": 250,
+    "reverse": 250,
     "escape": 306,
     "display": 310,
     "lora": 316,
@@ -236,6 +239,12 @@ class Card(QFrame):
             height = self.indent_card()
         elif self.kind == "escape":
             height = self.escape_card()
+        elif self.kind == "join":
+            height = self.join_card()
+        elif self.kind == "dedupe":
+            height = self.dedupe_card()
+        elif self.kind == "reverse":
+            height = self.reverse_card()
         elif self.kind == "read_metadata":
             height = self.metadata_card()
         elif self.kind == "size":
@@ -1443,6 +1452,81 @@ class Card(QFrame):
             f"Last run: escaped {count} characters"
             if count is not None
             else "Run rewrites characters that break XML or JSON"
+        )
+        self.caption(note, 212, True).setToolTip(note)
+        return 236
+
+    def join_card(self):
+        """Merge every line into one assembled string with a separator."""
+        self.port(False, "text", 68, "Text")
+        self.port(True, "text", 68, "Text")
+        self.port(True, "count", 98, "Parts")
+        self.caption("Separator", 100, muted=False, width=83, anchor="left")
+        separator = QComboBox(self)
+        separator.setAccessibleName("Join separator")
+        value = self.n.get("separator", ", ")
+        selected = next((k for k, v in SEPARATORS.items() if v == value), "Custom…")
+        separator.addItems([*SEPARATORS, "Custom…"])
+        separator.setCurrentText(selected)
+        separator.setGeometry(105, 84, self.w - 121, 32)
+        separator.setToolTip("Printed between the joined lines. Custom… asks for any text.")
+        separator.textActivated.connect(lambda text: self.app.separator(self.key, text, value))
+        blanks = QCheckBox("Skip empty lines", self)
+        blanks.setChecked(self.n.get("skipEmpty", False))
+        blanks.setToolTip("Leave blank lines out of the join; they are spacing, not parts.")
+        blanks.setGeometry(17, 140, self.w - 34, 26)
+        blanks.toggled.connect(lambda on: self.app.patch(self.key, {"skipEmpty": on}, False))
+        trim = QCheckBox("Trim line ends", self)
+        trim.setChecked(self.n.get("trim", False))
+        trim.setToolTip("Remove spaces and tabs from the ends of every line before joining.")
+        trim.setGeometry(17, 174, self.w - 34, 26)
+        trim.toggled.connect(lambda on: self.app.patch(self.key, {"trim": on}, False))
+        result = self.app.results.get(self.key, {})
+        count = result.get("count")
+        note = (
+            f"Last run: joined {count} parts"
+            if count is not None
+            else "Run merges the lines into one string"
+        )
+        self.caption(note, 214, True).setToolTip(note)
+        return 236
+
+    def dedupe_card(self):
+        """Keep the first copy of each line and drop later repeats."""
+        self.port(False, "text", 68, "Text")
+        self.port(True, "text", 68, "Text")
+        self.port(True, "count", 98, "Removed")
+        fold = QCheckBox("Ignore case", self)
+        fold.setChecked(self.n.get("ignoreCase", False))
+        fold.setToolTip("Compare letters without changing them, so The and the count as one line.")
+        fold.setGeometry(17, 172, self.w - 34, 26)
+        fold.toggled.connect(lambda on: self.app.patch(self.key, {"ignoreCase": on}, False))
+        result = self.app.results.get(self.key, {})
+        count = result.get("count")
+        note = (
+            f"Last run: removed {count} lines"
+            if count is not None
+            else "Run drops repeated lines, keeping the first of each"
+        )
+        self.caption(note, 212, True).setToolTip(note)
+        return 236
+
+    def reverse_card(self):
+        """Flip the line order: the last line comes first."""
+        self.port(False, "text", 68, "Text")
+        self.port(True, "text", 68, "Text")
+        self.port(True, "count", 98, "Lines")
+        blanks = QCheckBox("Skip empty lines", self)
+        blanks.setChecked(self.n.get("skipEmpty", False))
+        blanks.setToolTip("Leave blank lines out before flipping; they are spacing, not content.")
+        blanks.setGeometry(17, 172, self.w - 34, 26)
+        blanks.toggled.connect(lambda on: self.app.patch(self.key, {"skipEmpty": on}, False))
+        result = self.app.results.get(self.key, {})
+        count = result.get("count")
+        note = (
+            f"Last run: flipped {count} lines"
+            if count is not None
+            else "Run flips the order, last line first"
         )
         self.caption(note, 212, True).setToolTip(note)
         return 236

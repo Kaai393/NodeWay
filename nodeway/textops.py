@@ -263,7 +263,9 @@ def shuffle_lines(text: str, node: dict) -> dict[str, str]:
     pick = node.get("pick", 0)
     if pick:
         lines = lines[:pick]
-    tail = "\n" if text.endswith(("\n", "\r\n")) else ""
+    # A final newline terminates the last line; with every line dropped by
+    # the skip or the pick there is nothing to terminate, so no lone newline.
+    tail = "\n" if lines and text.endswith(("\n", "\r\n")) else ""
     return {"text": "\n".join(lines) + tail}
 
 
@@ -437,7 +439,8 @@ def slice_lines(text: str, node: dict) -> dict[str, str]:
         kept = lines[:: max(number, 1)]
     else:
         kept = lines[:number] if number else []
-    tail = "\n" if text.endswith(("\n", "\r\n")) else ""
+    # As in Shuffle Lines, a lone terminator never outlives every kept line.
+    tail = "\n" if kept and text.endswith(("\n", "\r\n")) else ""
     return {"text": "\n".join(kept) + tail, "count": f"{len(kept):,}"}
 
 
@@ -463,6 +466,57 @@ def indent_lines(text: str, node: dict) -> dict[str, str]:
             rows.append(" " * width + line)
     tail = "\n" if text.endswith(("\n", "\r\n")) else ""
     return {"text": "\n".join(rows) + tail}
+
+
+def join_lines(text: str, node: dict) -> dict[str, str]:
+    """Merge every line into one text with the chosen separator.
+
+    The result is a single assembled string, so a trailing newline of the
+    source is not a terminator here: it belongs to the line structure the
+    join replaces. Trim takes only spaces and tabs from each line's ends,
+    so the words themselves are never touched.
+    """
+    lines = text.splitlines()
+    if node.get("skipEmpty"):
+        # Blank lines are spacing, not parts: leave them out of the join.
+        lines = [line for line in lines if line.strip()]
+    if node.get("trim"):
+        lines = [line.strip(" \t") for line in lines]
+    return {"text": node.get("separator", ", ").join(lines), "count": f"{len(lines):,}"}
+
+
+def dedupe_lines(text: str, node: dict) -> dict[str, str]:
+    """Keep the first copy of each line and drop later repeats.
+
+    Case folding compares without changing the kept line's spelling, exactly
+    as the sorter does. Blank lines are ordinary lines: the first blank
+    survives and later blanks are repeats, unless they differ in width.
+    """
+    fold = str.casefold if node.get("ignoreCase") else str
+    seen = set()
+    kept = []
+    for line in text.splitlines():
+        token = fold(line)
+        if token in seen:
+            continue
+        seen.add(token)
+        kept.append(line)
+    tail = "\n" if text.endswith(("\n", "\r\n")) else ""
+    removed = len(text.splitlines()) - len(kept)
+    return {"text": "\n".join(kept) + tail, "count": f"{removed:,}"}
+
+
+def reverse_lines(text: str, node: dict) -> dict[str, str]:
+    """Flip the line order: the last line comes first, the first last."""
+    lines = text.splitlines()
+    if node.get("skipEmpty"):
+        # Blank lines are spacing; flip only the rows that carry content.
+        lines = [line for line in lines if line.strip()]
+    lines.reverse()
+    # A final newline terminates the last line; when the skip dropped every
+    # line there is nothing left to terminate, so no lone newline survives.
+    tail = "\n" if lines and text.endswith(("\n", "\r\n")) else ""
+    return {"text": "\n".join(lines) + tail, "count": f"{len(lines):,}"}
 
 
 def escape_text(text: str, node: dict) -> dict[str, str]:

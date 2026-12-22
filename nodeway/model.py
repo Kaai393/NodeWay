@@ -35,6 +35,9 @@ TITLES = {
     "diff": "Compare Texts",
     "slice": "Slice Lines",
     "indent": "Indent Lines",
+    "join": "Join Lines",
+    "dedupe": "Dedupe Lines",
+    "reverse": "Reverse Lines",
     "read_st_card": "Read ST card",
     "write_st_card": "Write ST card",
     "size": "Size Pick",
@@ -69,6 +72,9 @@ TEXT_TOOLS = (
     "template",
     "slice",
     "indent",
+    "join",
+    "dedupe",
+    "reverse",
     "escape",
 )
 # Replace Text and Extract Matches share the search fields.
@@ -250,6 +256,12 @@ def make_node(kind: str, x: int, y: int) -> dict:
         node.update(indentWidth=4, dedent=False)
     elif kind == "escape":
         node.update(escapeMode="xml", escapeQuotes=False)
+    elif kind == "join":
+        node.update(separator=", ", skipEmpty=False, trim=False)
+    elif kind == "dedupe":
+        node.update(ignoreCase=False)
+    elif kind == "reverse":
+        node.update(skipEmpty=False)
     elif kind == "combine":
         node.update(entries=[entry(), entry()], separator="\n\n", skipEmpty=False)
     elif kind in ST_KINDS:
@@ -316,9 +328,10 @@ def ports(node: dict, output: bool) -> list[str]:
             return ["image"]
         if k == "history":
             return ["history"]
-        if k in ("replace", "extract"):
+        if k in ("replace", "extract", "wordfreq", "diff", "slice", "escape"):
             return ["text", "count"]
-        if k in ("wordfreq", "diff", "slice", "escape"):
+        if k in ("join", "dedupe", "reverse"):
+            # The joined parts, removed repeats or flipped lines as text.
             return ["text", "count"]
         return [] if k in ("display", "return") else ["text"]
     if k == "diff":
@@ -672,8 +685,9 @@ def validate(doc: dict) -> dict:
                     check(type(n.get(key, False)) is bool)
             else:
                 check(not {"pattern", "isRegex", "multiline"}.intersection(n))
-                if n["kind"] in ("sort", "wordfreq"):
-                    # Case folding also serves the line sorter and the counter.
+                if n["kind"] in ("sort", "wordfreq", "dedupe"):
+                    # Case folding also serves the line sorter, the counter and
+                    # the duplicate remover.
                     check(type(n.get("ignoreCase", False)) is bool)
                 else:
                     check("ignoreCase" not in n)
@@ -700,12 +714,11 @@ def validate(doc: dict) -> dict:
                 pick = n.get("pick", 0)
                 check(type(pick) is int and 0 <= pick <= 1_000_000)
                 check(type(n.get("skipEmpty", False)) is bool)
-            elif n["kind"] == "combine":
-                # Combine omits blank rows instead of blank lines.
+            elif n["kind"] in ("combine", "slice", "join", "reverse"):
+                # Combine omits blank rows; the slicer, joiner and flipper can
+                # leave blank lines out first. The draw fields stay on Shuffle.
                 check(type(n.get("skipEmpty", False)) is bool)
-            elif n["kind"] == "slice":
-                # Blank lines are spacing; the slicer can leave them out first.
-                check(type(n.get("skipEmpty", False)) is bool)
+                check({"seed", "pick"}.isdisjoint(n))
             elif n["kind"] not in HORDE_MODELS:
                 # Horde generations keep their own numeric-text seed field.
                 check({"seed", "pick", "skipEmpty"}.isdisjoint(n))
@@ -730,18 +743,33 @@ def validate(doc: dict) -> dict:
                 ):
                     check(type(n.get(key, default)) is bool)
             else:
-                check(
-                    {
-                        "endings",
-                        "trim",
-                        "tabs",
-                        "tabSize",
-                        "blanks",
-                        "spaces",
-                        "strip",
-                        "endNewline",
-                    }.isdisjoint(n)
-                )
+                if n["kind"] == "join":
+                    # Join trims the ends of each line before assembling them.
+                    check(type(n.get("trim", False)) is bool)
+                    check(
+                        {
+                            "endings",
+                            "tabs",
+                            "tabSize",
+                            "blanks",
+                            "spaces",
+                            "strip",
+                            "endNewline",
+                        }.isdisjoint(n)
+                    )
+                else:
+                    check(
+                        {
+                            "endings",
+                            "trim",
+                            "tabs",
+                            "tabSize",
+                            "blanks",
+                            "spaces",
+                            "strip",
+                            "endNewline",
+                        }.isdisjoint(n)
+                    )
             if n["kind"] == "case":
                 check(n.get("letterCase", "upper") in CASE_MODES)
             else:

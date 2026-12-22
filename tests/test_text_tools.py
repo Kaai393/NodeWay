@@ -1,4 +1,4 @@
-"""Offline coverage for the sixteen local text tools."""
+"""Offline coverage for the nineteen local text tools."""
 
 import os
 import unittest
@@ -24,13 +24,16 @@ from nodeway.model import (
 from nodeway.textops import (
     change_case,
     compare_texts,
+    dedupe_lines,
     escape_text,
     extract_matches,
     fill_template,
     indent_lines,
+    join_lines,
     normalize_text,
     number_lines,
     replace_text,
+    reverse_lines,
     shuffle_lines,
     slice_lines,
     sort_lines,
@@ -310,6 +313,9 @@ class TextOperations(unittest.TestCase):
         drawn = shuffle_lines("a\nb\nc\nd\ne\nf\ng\nh", node)["text"]
         self.assertEqual(sorted(drawn.splitlines()), list("abcdefgh"))
         self.assertEqual(shuffle_lines("", node), {"text": ""})
+        # A blank-only list leaves nothing to terminate: no lone newline out.
+        node.update(skipEmpty=True)
+        self.assertEqual(shuffle_lines("\n \n\n", node), {"text": ""})
 
     def test_stats_report(self):
         report = text_stats("One two three.\nFour five!\n\nSix seven eight?")
@@ -481,6 +487,8 @@ class TextOperations(unittest.TestCase):
         # A trailing newline survives, as in the other line tools.
         self.assertTrue(slice_lines("a\nb\nc\n", node)["text"].endswith("\n"))
         self.assertEqual(slice_lines("", node), {"text": "", "count": "0"})
+        # Keeping nothing leaves nothing to terminate: no lone newline out.
+        self.assertEqual(slice_lines("a\nb\n", {**node, "sliceCount": 0}), {"text": "", "count": "0"})
 
     def test_indent_lines_add_remove_and_blanks(self):
         node = make_node("indent", 0, 0)
@@ -529,6 +537,80 @@ class TextOperations(unittest.TestCase):
         self.assertEqual(escape_text('"', node), {"text": '\\"', "count": "1"})
         # Unicode text passes through untouched.
         self.assertEqual(escape_text("don’t — 中", node), {"text": "don’t — 中", "count": "0"})
+
+    def test_join_lines_separator_skip_and_trim(self):
+        node = make_node("join", 0, 0)
+        # The default separator is a comma and a space.
+        self.assertEqual(
+            join_lines("red\nblue\ngreen", node),
+            {"text": "red, blue, green", "count": "3"},
+        )
+        node.update(separator=" | ")
+        self.assertEqual(
+            join_lines("red\nblue\ngreen\n", node),
+            {"text": "red | blue | green", "count": "3"},
+        )
+        # The joined result is one string: the source's trailing newline is
+        # part of the line structure the join replaces, not a terminator.
+        node.update(separator="")
+        self.assertEqual(join_lines("a\nb", node), {"text": "ab", "count": "2"})
+        # Blank lines are spacing: skipped on request, kept otherwise.
+        node.update(separator="\n", skipEmpty=True)
+        self.assertEqual(
+            join_lines("a\n\n \nb\n", node),
+            {"text": "a\nb", "count": "2"},
+        )
+        node.update(skipEmpty=False)
+        # A newline separator keeps the blank line's place between the parts.
+        self.assertEqual(join_lines("a\n\nb\n", node), {"text": "a\n\nb", "count": "3"})
+        # Trim takes only spaces and tabs from each line's ends.
+        node.update(separator=", ", trim=True, skipEmpty=False)
+        self.assertEqual(
+            join_lines(" padded \n\ttabs\t\n", node),
+            {"text": "padded, tabs", "count": "2"},
+        )
+        # Empty text joins to an empty string with zero parts.
+        self.assertEqual(join_lines("", node), {"text": "", "count": "0"})
+
+    def test_dedupe_lines_keeps_first_copy(self):
+        node = make_node("dedupe", 0, 0)
+        self.assertEqual(
+            dedupe_lines("a\nb\na\nB\n", node),
+            {"text": "a\nb\nB\n", "count": "1"},
+        )
+        # Case folding compares without changing the kept line's spelling.
+        node.update(ignoreCase=True)
+        self.assertEqual(
+            dedupe_lines("The\nthe\nTHE\ndot\nThe\n", node),
+            {"text": "The\ndot\n", "count": "3"},
+        )
+        # Blank lines are ordinary lines: the first blank survives, a
+        # different-width blank is distinct, later same-width blanks repeat.
+        node.update(ignoreCase=False)
+        self.assertEqual(
+            dedupe_lines("a\n\n \nb\n\n", node),
+            {"text": "a\n\n \nb\n", "count": "1"},
+        )
+        # No trailing newline in, no trailing newline out.
+        self.assertEqual(dedupe_lines("x\nx", node), {"text": "x", "count": "1"})
+        self.assertEqual(dedupe_lines("", node), {"text": "", "count": "0"})
+        self.assertEqual(dedupe_lines("solo", node), {"text": "solo", "count": "0"})
+
+    def test_reverse_lines_flips_order(self):
+        node = make_node("reverse", 0, 0)
+        self.assertEqual(
+            reverse_lines("one\ntwo\nthree\n", node),
+            {"text": "three\ntwo\none\n", "count": "3"},
+        )
+        self.assertEqual(reverse_lines("solo", node), {"text": "solo", "count": "1"})
+        self.assertEqual(reverse_lines("", node), {"text": "", "count": "0"})
+        # Blank lines are spacing: flip only the rows that carry content.
+        node.update(skipEmpty=True)
+        self.assertEqual(
+            reverse_lines("a\n\nb\n \nc\n", node),
+            {"text": "c\nb\na\n", "count": "3"},
+        )
+        self.assertEqual(reverse_lines("\n \n", node), {"text": "", "count": "0"})
 
 
 class ToolWorkflows(unittest.TestCase):
@@ -658,6 +740,40 @@ class ToolWorkflows(unittest.TestCase):
         self.assertEqual(values["parser"]["title"], "Tom & Jerry <lighthouse keeper>")
         validate(doc)
 
+    def test_dedupe_reverse_join_chain_with_count_port(self):
+        # A list with repeated, case-varied and blank rows becomes one tag line.
+        doc = blank()
+        append(doc, "text", "log", text="first\nFIRST\nsecond\n\nfirst\nthird\n")
+        append(doc, "dedupe", "unique", 400, 0, ignoreCase=True)
+        append(doc, "reverse", "flip", 700, 0, skipEmpty=True)
+        append(doc, "join", "merge", 1000, 0, separator=", ")
+        append(doc, "display", "out", 1300, 0)
+        append(doc, "display", "solo", 1300, 300)
+        connect(doc, "log", "text", "unique", "text")
+        connect(doc, "unique", "text", "flip", "text")
+        connect(doc, "flip", "text", "merge", "text")
+        connect(doc, "merge", "text", "out", "text")
+        connect(doc, "unique", "count", "solo", "text")
+        _, values = self.run_doc(doc)
+        # Dedupe keeps first, second, the first blank and third (case folded):
+        # FIRST and the second first are repeats, so two lines are removed.
+        # Reverse then skips the blank and flips the order; join assembles one
+        # comma-separated tag line.
+        self.assertEqual(values["unique"]["text"], "first\nsecond\n\nthird\n")
+        self.assertEqual(values["unique"]["count"], "2")
+        self.assertEqual(values["flip"]["text"], "third\nsecond\nfirst\n")
+        self.assertEqual(values["flip"]["count"], "3")
+        self.assertEqual(values["merge"]["text"], "third, second, first")
+        self.assertEqual(values["merge"]["count"], "3")
+        self.assertEqual(values["out"]["text"], "third, second, first")
+        self.assertEqual(values["solo"]["text"], "2")
+        unique, flip, merge = (node_by_id(doc, key) for key in ("unique", "flip", "merge"))
+        self.assertEqual(ports(unique, True), ["text", "count"])
+        self.assertEqual(ports(flip, True), ["text", "count"])
+        self.assertEqual(ports(merge, True), ["text", "count"])
+        self.assertEqual(ports(merge, False), ["text"])
+        validate(doc)
+
     def test_unconfigured_nodes_fail_before_any_work(self):
         doc = tool_inputs()
         append(doc, "replace", "swap", 400, 0)
@@ -779,6 +895,9 @@ class ToolWorkflows(unittest.TestCase):
                 "template",
                 "slice",
                 "indent",
+                "join",
+                "dedupe",
+                "reverse",
                 "escape",
             ),
         )
@@ -819,6 +938,9 @@ class ToolWorkflows(unittest.TestCase):
         append(doc, "slice", "clip", mode="every", sliceCount=3, skipEmpty=True)
         append(doc, "indent", "shift", indentWidth=16, dedent=True)
         append(doc, "escape", "markup", escapeMode="json", escapeQuotes=True)
+        append(doc, "join", "merge", separator=" ", skipEmpty=True, trim=True)
+        append(doc, "dedupe", "unique", ignoreCase=True)
+        append(doc, "reverse", "flip", skipEmpty=True)
         append(doc, "sort", "natural", order="az", natural=True)
         append(doc, "combine", "join", skipEmpty=True)
         validate(doc)
@@ -881,6 +1003,10 @@ class ToolWorkflows(unittest.TestCase):
             ("indent", {"dedent": 1}),
             ("escape", {"escapeMode": "csv"}),
             ("escape", {"escapeQuotes": "yes"}),
+            ("join", {"trim": 1}),
+            ("join", {"skipEmpty": "yes"}),
+            ("dedupe", {"ignoreCase": 1}),
+            ("reverse", {"skipEmpty": 1}),
         ):
             with self.subTest(kind=kind, extra=extra):
                 doc = blank()
@@ -918,6 +1044,11 @@ class ToolWorkflows(unittest.TestCase):
             ("indent", {"sliceCount": 2}),
             ("slice", {"indentWidth": 4}),
             ("template", {"escapeQuotes": True}),
+            ("join", {"endings": True}),
+            ("dedupe", {"skipEmpty": True}),
+            ("reverse", {"pick": 3}),
+            ("reverse", {"trim": True}),
+            ("slice", {"trim": True}),
         ):
             with self.subTest(kind=kind, leak=leak):
                 doc = blank()
@@ -1085,6 +1216,30 @@ class ToolDesktop(unittest.TestCase):
         )
         toggle.setChecked(True)
         self.assertTrue(node_by_id(w.doc, keys["escape"])["escapeQuotes"])
+        # The three newest tools patch their inline controls immediately too.
+        join_card = w.view.cards[keys["join"]].widget()
+        combo = next(
+            c for c in join_card.findChildren(QComboBox) if c.accessibleName() == "Join separator"
+        )
+        self.assertEqual(combo.currentText(), "Comma")  # the default ", " separator
+        toggle = next(b for b in join_card.findChildren(QCheckBox) if b.text() == "Trim line ends")
+        toggle.setChecked(True)
+        self.assertTrue(node_by_id(w.doc, keys["join"])["trim"])
+        toggle = next(
+            b for b in join_card.findChildren(QCheckBox) if b.text() == "Skip empty lines"
+        )
+        toggle.setChecked(True)
+        self.assertTrue(node_by_id(w.doc, keys["join"])["skipEmpty"])
+        dedupe_card = w.view.cards[keys["dedupe"]].widget()
+        toggle = next(b for b in dedupe_card.findChildren(QCheckBox) if b.text() == "Ignore case")
+        toggle.setChecked(True)
+        self.assertTrue(node_by_id(w.doc, keys["dedupe"])["ignoreCase"])
+        reverse_card = w.view.cards[keys["reverse"]].widget()
+        toggle = next(
+            b for b in reverse_card.findChildren(QCheckBox) if b.text() == "Skip empty lines"
+        )
+        toggle.setChecked(True)
+        self.assertTrue(node_by_id(w.doc, keys["reverse"])["skipEmpty"])
         # Compare needs both inputs; wire the same source into A and B.
         w.wire(keys["text"], "text", keys["diff"], "a")
         w.wire(keys["text"], "text", keys["diff"], "b")
@@ -1112,6 +1267,13 @@ class ToolDesktop(unittest.TestCase):
         self.assertEqual(w.results[keys["indent"]]["text"], "draft")
         self.assertEqual(w.results[keys["escape"]]["text"], "draft")
         self.assertEqual(w.results[keys["escape"]]["count"], "0")
+        # The single-line draft joins to itself, has no repeats and flips to itself.
+        self.assertEqual(w.results[keys["join"]]["text"], "draft")
+        self.assertEqual(w.results[keys["join"]]["count"], "1")
+        self.assertEqual(w.results[keys["dedupe"]]["text"], "draft")
+        self.assertEqual(w.results[keys["dedupe"]]["count"], "0")
+        self.assertEqual(w.results[keys["reverse"]]["text"], "draft")
+        self.assertEqual(w.results[keys["reverse"]]["count"], "1")
         # A wired against itself: identical texts produce an empty diff.
         self.assertEqual(w.results[keys["diff"]]["text"], "")
         self.assertEqual(w.results[keys["diff"]]["count"], "0")
@@ -1121,7 +1283,7 @@ class ToolDesktop(unittest.TestCase):
         self.wait_run()
         self.assertEqual(w.results[keys["truncate"]]["text"], "draft")
         w.switch(1)
-        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 17)
+        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 20)
         w.switch(0)
 
     def test_extract_settings_dialog_separator_flow(self):
@@ -1165,10 +1327,13 @@ class ToolDesktop(unittest.TestCase):
     def test_new_tool_settings_dialogs_return_patches(self):
         from nodeway.dialogs import (
             Form,
+            dedupe_settings,
             diff_settings,
             escape_settings,
             indent_settings,
+            join_settings,
             number_settings,
+            reverse_settings,
             slice_settings,
             template_settings,
             wrap_settings,
@@ -1185,6 +1350,9 @@ class ToolDesktop(unittest.TestCase):
             ("slice", "trim"),
             ("indent", "shift"),
             ("escape", "markup"),
+            ("join", "merge"),
+            ("dedupe", "unique"),
+            ("reverse", "flip"),
         ):
             w.add_node(kind)
             QTest.qWait(10)
@@ -1221,6 +1389,17 @@ class ToolDesktop(unittest.TestCase):
                 escape_settings(w, node_by_id(w.doc, keys["escape"])),
                 {"escapeMode": "xml", "escapeQuotes": False},
             )
+            self.assertEqual(
+                join_settings(w, node_by_id(w.doc, keys["join"])),
+                {"separator": ", ", "skipEmpty": False, "trim": False},
+            )
+            self.assertEqual(
+                dedupe_settings(w, node_by_id(w.doc, keys["dedupe"])), {"ignoreCase": False},
+            )
+            self.assertEqual(
+                reverse_settings(w, node_by_id(w.doc, keys["reverse"])),
+                {"skipEmpty": False},
+            )
         # Each dialog patches its own node through the Lite Settings button.
         with patch.object(Form, "exec", return_value=True):
             w.text_options(keys["number"])
@@ -1228,6 +1407,10 @@ class ToolDesktop(unittest.TestCase):
         with patch.object(Form, "exec", return_value=True):
             w.text_options(keys["slice"])
         self.assertEqual(node_by_id(w.doc, keys["slice"])["sliceCount"], 5)
+        with patch.object(Form, "exec", return_value=True):
+            w.text_options(keys["join"])
+        self.assertEqual(node_by_id(w.doc, keys["join"])["separator"], ", ")
+        self.assertTrue(node_by_id(w.doc, keys["join"])["lite"])
 
     def test_example_opens_runs_and_reports(self):
         from nodeway.examples import open_example

@@ -39,10 +39,11 @@ GROUPS = (
     ),
     ("Text tools", "replace", ("replace", "extract", "normalize", "truncate", "case", "wrap")),
     (
-        "Lines & stats",
+        "Lines",
         "sort",
-        ("sort", "shuffle", "number", "diff", "stats", "wordfreq", "slice", "indent"),
+        ("sort", "shuffle", "number", "slice", "indent", "join", "dedupe", "reverse"),
     ),
+    ("Stats & compare", "stats", ("stats", "wordfreq", "diff")),
     ("Chat & models", "llm", ("llm", "text_completion", "chat_input", "history", "return")),
     (
         "Images",

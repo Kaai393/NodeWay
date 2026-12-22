@@ -85,7 +85,8 @@ class Workspace(unittest.TestCase):
         menu.pick(menu.current)
         self.assertEqual(menu.stack[-1][0], "Images")
         menu.back()
-        self.assertEqual(menu.current, 4)
+        # Images is the sixth of the eight root groups, at petal index 5.
+        self.assertEqual(menu.current, 5)
         menu.close()
 
     def test_shape_filter_and_size_commit(self):

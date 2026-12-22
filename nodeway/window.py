@@ -118,7 +118,12 @@ Indent Lines adds or removes leading spaces on every line; blank lines keep
 their place and a line with less indentation loses only what it has. Escape
 Text rewrites the characters that break XML or JSON in one pass, so nothing
 is escaped twice, and counts them on its Characters port.
-Combine can skip rows that stayed blank. All sixteen run locally.
+Join Lines merges every line into one string with a separator, optionally
+skipping blanks and trimming each line's ends. Dedupe Lines keeps the first
+copy of each line and drops later repeats, optionally ignoring case.
+Reverse Lines flips the line order, newest first for a log. Each counts on
+its Parts, Removed or Lines port. Combine can skip rows that stayed
+blank. All nineteen run locally.
 
 Image Input can limit the long edge, short edge or total megapixels.
 Postprocessing → Adjust previews local edits. Run applies them to pixels.
@@ -452,6 +457,9 @@ class Window(QMainWindow, CanvasMenus):
             "slice": "head tail first last top bottom skip stride every nth take sample subset lines",
             "indent": "indentation spaces inset margin nesting block quote code shift outdent dedent lines",
             "escape": "xml entities json encode markup sanitize characters amp lt gt quotes string",
+            "join": "merge combine single line comma tags separator glue flatten flow one row list",
+            "dedupe": "unique duplicates remove repeats distinct deduplicate doubles copy lines",
+            "reverse": "flip order backwards last first bottom top invert mirror newest lines",
             "lora": "stable horde adapter",
             "anima": "stable horde image request",
             "krea": "stable horde image request",
@@ -1227,6 +1235,9 @@ class Window(QMainWindow, CanvasMenus):
             ("slice", dialogs.slice_settings),
             ("indent", dialogs.indent_settings),
             ("escape", dialogs.escape_settings),
+            ("join", dialogs.join_settings),
+            ("dedupe", dialogs.dedupe_settings),
+            ("reverse", dialogs.reverse_settings),
         ):
             if node["kind"] == kind:
                 values = editor(self, node)

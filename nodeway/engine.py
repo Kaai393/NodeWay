@@ -37,13 +37,16 @@ from .storage import ROOT, save_texts
 from .textops import (
     change_case,
     compare_texts,
+    dedupe_lines,
     escape_text,
     extract_matches,
     fill_template,
     indent_lines,
+    join_lines,
     normalize_text,
     number_lines,
     replace_text,
+    reverse_lines,
     shuffle_lines,
     slice_lines,
     sort_lines,
@@ -376,6 +379,12 @@ def execute(
                 out = indent_lines(args.get("text", ""), node)
             elif kind == "escape":
                 out = escape_text(args.get("text", ""), node)
+            elif kind == "join":
+                out = join_lines(args.get("text", ""), node)
+            elif kind == "dedupe":
+                out = dedupe_lines(args.get("text", ""), node)
+            elif kind == "reverse":
+                out = reverse_lines(args.get("text", ""), node)
             elif kind in LLM_KINDS:
                 check_vision(node, args)
                 for port in VISION_PORTS:
