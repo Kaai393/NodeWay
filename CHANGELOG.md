@@ -1,3 +1,15 @@
+# NodeWay 1.15.0
+
+Changes since [1.14.0](https://github.com/LeiLeiMio393/NodeWay/tree/e4c0c5cc0dd97ca1df3f60beced36fd67d171874):
+
+- Add **Fill Template**: assemble text from a pattern written with `{a}`, `{b}`, `{c}` and `{d}`. Each placeholder is filled with the text of the input with the same letter, on every repeat, so one input can appear in several places. An unwired input becomes empty, or prints its placeholder as written with **Keep unwired placeholders** — handy for drafts where the missing part stays visible. Braces that are not one of the four placeholders are data and are never touched, and a wired value is never rescanned, so a value that itself contains `{b}` prints as written. The pattern lives on the card and in Lite, with up to two million characters like any text field. The whole node runs offline.
+- Add **Slice Lines**: keep part of the connected lines — the **First** lines, the **Last** ones, the rest **After skipping** the first lines, or **Every Nth** line counting from the first. **Count** is how many lines to keep, skip or step by (0 keeps nothing for First and Last, keeps everything after no skip, and steps like 1 for Every). **Skip empty lines** leaves blank lines out before slicing, because they are spacing, not content. A trailing newline survives as in the other line tools, and the **Kept** port carries the number of lines actually kept.
+- Add the **Text templates** example, an eleventh editable starter: Fill Template assembles a three-part brief in a fixed order, Slice Lines keeps the top two lines for a short list, and Text Statistics measures the assembled brief. The whole graph runs offline.
+- The **Text** radial ring grows to seven nodes with Fill Template, and **Lines & stats** grows to seven with Slice Lines; both stay within the eight-petal wheel. Both new tools appear in the searchable palette with aliases and in Lite — Fill Template with an inline pattern editor and a Settings dialog, Slice Lines with a Settings dialog.
+- Improve node search: the palette now finds Combine, XML Parser, Text Display, Image Input, Display Image, Save Image, both ST card nodes, Size Pick, Chat Input, Chat History and Return Chat Response by their everyday words (join, merge, parse, show, preview, export, character, dimensions, reply…), not only by their exact titles.
+- Remove a dead duplicate branch in the workflow defaults that could never run. No new runtime dependencies. Existing version 1 workflows and chats remain readable; older releases cannot open the two new node kinds.
+- Extend help, the README and the offline suite (171 tests, up from 166), including operation, engine, wiring, validation, card, Lite, dialog, example and release coverage for the new nodes.
+
 # NodeWay 1.14.0
 
 Changes since [1.13.0](https://github.com/LeiLeiMio393/NodeWay/tree/9bbea192341bf3a1922380c810d78b6e6753fa5a):

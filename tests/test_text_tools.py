@@ -1,4 +1,4 @@
-"""Offline coverage for the twelve local text tools."""
+"""Offline coverage for the fourteen local text tools."""
 
 import os
 import unittest
@@ -25,10 +25,12 @@ from nodeway.textops import (
     change_case,
     compare_texts,
     extract_matches,
+    fill_template,
     normalize_text,
     number_lines,
     replace_text,
     shuffle_lines,
+    slice_lines,
     sort_lines,
     text_stats,
     truncate_text,
@@ -421,6 +423,63 @@ class TextOperations(unittest.TestCase):
             {"text": "--- A\n+++ B\n@@ -0,0 +1 @@\n+one line", "count": "1"},
         )
 
+    def test_fill_template_slots_repeats_and_keep(self):
+        node = make_node("template", 0, 0)
+        self.assertEqual(
+            fill_template("{a} and {a} meet {b}.", {"a": "Ada", "b": "Grace"}, node),
+            {"text": "Ada and Ada meet Grace."},
+        )
+        # An unwired slot becomes empty; a repeat of it is empty as well.
+        self.assertEqual(fill_template("A: {a} B: {b}", {"a": "x"}, node)["text"], "A: x B: ")
+        # Keep prints unwired placeholders as written, for visible drafts.
+        node.update(keepUnused=True)
+        self.assertEqual(
+            fill_template("A: {a} B: {b} {c} {d}", {"a": "x"}, node)["text"],
+            "A: x B: {b} {c} {d}",
+        )
+        # Braces that are not one of the four placeholders are data.
+        self.assertEqual(fill_template("{e} {a} {} {word}", {"a": "x"}, node)["text"], "{e} x {} {word}")
+        # A wired value is never rescanned, so a brace inside prints as written.
+        node.update(keepUnused=False)
+        self.assertEqual(fill_template("{a}!", {"a": "use {b} here"}, node)["text"], "use {b} here!")
+        # An empty pattern or empty text stays empty.
+        self.assertEqual(fill_template("", {"a": "x"}, node), {"text": ""})
+        self.assertEqual(fill_template("plain text", {}, node), {"text": "plain text"})
+
+    def test_slice_lines_modes_and_edges(self):
+        node = make_node("slice", 0, 0)
+        lines = "one\ntwo\nthree\nfour\nfive"
+        self.assertEqual(slice_lines(lines, node)["text"], "one\ntwo\nthree\nfour\nfive")
+        node.update(sliceCount=2)
+        self.assertEqual(
+            slice_lines(lines, node), {"text": "one\ntwo", "count": "2"},
+        )
+        node.update(mode="last")
+        self.assertEqual(slice_lines(lines, node), {"text": "four\nfive", "count": "2"})
+        # A slice bigger than the text keeps every line; 0 keeps nothing.
+        node.update(sliceCount=99)
+        self.assertEqual(slice_lines(lines, node)["count"], "5")
+        node.update(sliceCount=0)
+        self.assertEqual(slice_lines(lines, node), {"text": "", "count": "0"})
+        node.update(mode="skip", sliceCount=2)
+        self.assertEqual(slice_lines(lines, node)["text"], "three\nfour\nfive")
+        node.update(sliceCount=0)  # skipping nothing keeps everything
+        self.assertEqual(slice_lines(lines, node)["count"], "5")
+        node.update(mode="every", sliceCount=2)
+        self.assertEqual(slice_lines(lines, node)["text"], "one\nthree\nfive")
+        node.update(sliceCount=1)
+        self.assertEqual(slice_lines(lines, node)["count"], "5")
+        node.update(sliceCount=0)  # step 0 behaves like step 1
+        self.assertEqual(slice_lines(lines, node)["count"], "5")
+        # Blank lines are spacing: skipping them changes the count and the cut.
+        node.update(mode="first", sliceCount=3, skipEmpty=True)
+        self.assertEqual(
+            slice_lines("a\n\nb\n \nc\nd\n", node), {"text": "a\nb\nc\n", "count": "3"},
+        )
+        # A trailing newline survives, as in the other line tools.
+        self.assertTrue(slice_lines("a\nb\nc\n", node)["text"].endswith("\n"))
+        self.assertEqual(slice_lines("", node), {"text": "", "count": "0"})
+
 
 class ToolWorkflows(unittest.TestCase):
     def setUp(self):
@@ -464,6 +523,54 @@ class ToolWorkflows(unittest.TestCase):
         with self.assertRaises(WorkflowError):
             connect(doc, "swap", "count", "swap", "text")
         validate(doc)
+
+    def test_fill_template_slice_chain_and_count_port(self):
+        doc = blank()
+        append(doc, "text", "who", text="lighthouse")
+        append(doc, "text", "how", 0, 200, text="ink and wash")
+        append(doc, "text", "what", 0, 400, text="a storm-lit cliff")
+        append(doc, "template", "form", 380, 120, text="Subject: {a}\nStyle: {b}\nPlace: {c}")
+        append(doc, "slice", "trim", 700, 120, mode="first", sliceCount=2)
+        append(doc, "display", "out", 1020, 120)
+        append(doc, "display", "solo", 1020, 380)
+        connect(doc, "who", "text", "form", "a")
+        connect(doc, "how", "text", "form", "b")
+        connect(doc, "what", "text", "form", "c")
+        connect(doc, "form", "text", "trim", "text")
+        connect(doc, "trim", "text", "out", "text")
+        connect(doc, "trim", "count", "solo", "text")
+        _, values = self.run_doc(doc)
+        self.assertEqual(
+            values["form"]["text"],
+            "Subject: lighthouse\nStyle: ink and wash\nPlace: a storm-lit cliff",
+        )
+        self.assertEqual(values["trim"]["text"], "Subject: lighthouse\nStyle: ink and wash")
+        self.assertEqual(values["trim"]["count"], "2")
+        self.assertEqual(values["out"]["text"], values["trim"]["text"])
+        self.assertEqual(values["solo"]["text"], "2")
+        form, trim = (node_by_id(doc, key) for key in ("form", "trim"))
+        self.assertEqual(ports(form, False), ["a", "b", "c", "d"])
+        self.assertEqual(ports(trim, True), ["text", "count"])
+        # A number output cannot feed a text input.
+        with self.assertRaises(WorkflowError):
+            connect(doc, "trim", "count", "trim", "text")
+        validate(doc)
+
+    def test_fill_template_with_blank_pattern_and_unwired_slots(self):
+        doc = blank()
+        append(doc, "text", "only", text="one text")
+        append(doc, "template", "form", 380, 60, text="Start: {a} — end: {d}")
+        append(doc, "display", "out", 700, 60)
+        connect(doc, "only", "text", "form", "a")
+        connect(doc, "form", "text", "out", "text")
+        _, values = self.run_doc(doc)
+        self.assertEqual(values["form"]["text"], "Start: one text — end: ")
+        node_by_id(doc, "form")["keepUnused"] = True
+        _, values = self.run_doc(doc)
+        self.assertEqual(values["form"]["text"], "Start: one text — end: {d}")
+        node_by_id(doc, "form")["text"] = ""
+        _, values = self.run_doc(doc)
+        self.assertEqual(values["form"]["text"], "")
 
     def test_unconfigured_nodes_fail_before_any_work(self):
         doc = tool_inputs()
@@ -583,6 +690,8 @@ class ToolWorkflows(unittest.TestCase):
                 "number",
                 "wordfreq",
                 "diff",
+                "template",
+                "slice",
             ),
         )
         for kind in TEXT_TOOLS:
@@ -618,6 +727,8 @@ class ToolWorkflows(unittest.TestCase):
         append(doc, "number", "index", start=1, separator=". ", pad=True)
         append(doc, "wordfreq", "tally", top=25, minLength=1, ignoreCase=False, rank="count")
         append(doc, "diff", "compare", context=2)
+        append(doc, "template", "form", keepUnused=True)
+        append(doc, "slice", "clip", mode="every", sliceCount=3, skipEmpty=True)
         append(doc, "sort", "natural", order="az", natural=True)
         append(doc, "combine", "join", skipEmpty=True)
         validate(doc)
@@ -667,6 +778,13 @@ class ToolWorkflows(unittest.TestCase):
             ("diff", {"context": 10}),
             ("diff", {"context": 1.5}),
             ("combine", {"skipEmpty": 1}),
+            ("template", {"keepUnused": 1}),
+            ("template", {"keepUnused": None}),
+            ("slice", {"mode": "middle"}),
+            ("slice", {"sliceCount": -1}),
+            ("slice", {"sliceCount": 1_000_001}),
+            ("slice", {"sliceCount": 1.5}),
+            ("slice", {"skipEmpty": 1}),
         ):
             with self.subTest(kind=kind, extra=extra):
                 doc = blank()
@@ -693,6 +811,12 @@ class ToolWorkflows(unittest.TestCase):
             ("shuffle", {"rank": "count"}),
             ("shuffle", {"natural": True}),
             ("sort", {"context": 2}),
+            ("slice", {"keepUnused": True}),
+            ("template", {"mode": "first"}),
+            ("template", {"sliceCount": 2}),
+            ("wrap", {"sliceCount": 2}),
+            ("stats", {"mode": "first"}),
+            ("text", {"keepUnused": True}),
         ):
             with self.subTest(kind=kind, leak=leak):
                 doc = blank()
@@ -735,7 +859,8 @@ class ToolDesktop(unittest.TestCase):
         keys = {n["kind"]: n["id"] for n in w.doc["nodes"]}
         w.input_text(keys["text"], "draft")
         for kind in TEXT_TOOLS:
-            w.wire(keys["text"], "text", keys[kind], "text")
+            # Fill Template takes a, b, c and d instead of a single text input.
+            w.wire(keys["text"], "text", keys[kind], "a" if kind == "template" else "text")
         QTest.qWait(30)
         replace_card = w.view.cards[keys["replace"]].widget()
         by_name = {
@@ -813,9 +938,33 @@ class ToolDesktop(unittest.TestCase):
         )
         spin.setValue(0)
         self.assertEqual(node_by_id(w.doc, keys["diff"])["context"], 0)
+        template_card = w.view.cards[keys["template"]].widget()
+        body = next(
+            f for f in template_card.findChildren(QPlainTextEdit) if f.accessibleName() == "Template body"
+        )
+        body.setPlainText("Keep {a} here")
+        self.assertEqual(node_by_id(w.doc, keys["template"])["text"], "Keep {a} here")
+        keep = next(
+            b for b in template_card.findChildren(QCheckBox) if b.text() == "Keep unwired placeholders"
+        )
+        keep.setChecked(True)
+        self.assertTrue(node_by_id(w.doc, keys["template"])["keepUnused"])
+        slice_card = w.view.cards[keys["slice"]].widget()
+        combo = next(
+            c for c in slice_card.findChildren(QComboBox) if c.accessibleName() == "Slice mode"
+        )
+        combo.setCurrentIndex(1)  # Last lines
+        self.assertEqual(node_by_id(w.doc, keys["slice"])["mode"], "last")
+        spin = next(
+            b for b in slice_card.findChildren(QSpinBox) if b.accessibleName() == "Slice count"
+        )
+        spin.setValue(1)
+        self.assertEqual(node_by_id(w.doc, keys["slice"])["sliceCount"], 1)
         # Compare needs both inputs; wire the same source into A and B.
         w.wire(keys["text"], "text", keys["diff"], "a")
         w.wire(keys["text"], "text", keys["diff"], "b")
+        # Slice reads the filled pattern: its text input is rewired to the template.
+        w.wire(keys["template"], "text", keys["slice"], "text")
         w.run()
         self.wait_run()
         self.assertEqual(w.results[keys["replace"]]["text"], "version")
@@ -831,6 +980,9 @@ class ToolDesktop(unittest.TestCase):
         self.assertEqual(w.results[keys["number"]]["text"], "0) draft")
         self.assertEqual(w.results[keys["wordfreq"]]["text"], "draft: 1")
         self.assertEqual(w.results[keys["wordfreq"]]["count"], "1")
+        self.assertEqual(w.results[keys["template"]]["text"], "Keep draft here")
+        self.assertEqual(w.results[keys["slice"]]["text"], "Keep draft here")
+        self.assertEqual(w.results[keys["slice"]]["count"], "1")
         # A wired against itself: identical texts produce an empty diff.
         self.assertEqual(w.results[keys["diff"]]["text"], "")
         self.assertEqual(w.results[keys["diff"]]["count"], "0")
@@ -840,7 +992,7 @@ class ToolDesktop(unittest.TestCase):
         self.wait_run()
         self.assertEqual(w.results[keys["truncate"]]["text"], "draft")
         w.switch(1)
-        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 13)
+        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 15)
         w.switch(0)
 
     def test_extract_settings_dialog_separator_flow(self):
@@ -886,6 +1038,8 @@ class ToolDesktop(unittest.TestCase):
             Form,
             diff_settings,
             number_settings,
+            slice_settings,
+            template_settings,
             wrap_settings,
             wordfreq_settings,
         )
@@ -896,6 +1050,8 @@ class ToolDesktop(unittest.TestCase):
             ("number", "index"),
             ("wordfreq", "tally"),
             ("diff", "compare"),
+            ("template", "form"),
+            ("slice", "trim"),
         ):
             w.add_node(kind)
             QTest.qWait(10)
@@ -916,10 +1072,21 @@ class ToolDesktop(unittest.TestCase):
             self.assertEqual(
                 diff_settings(w, node_by_id(w.doc, keys["diff"])), {"context": 1}
             )
+            self.assertEqual(
+                template_settings(w, node_by_id(w.doc, keys["template"])),
+                {"keepUnused": False},
+            )
+            self.assertEqual(
+                slice_settings(w, node_by_id(w.doc, keys["slice"])),
+                {"mode": "first", "sliceCount": 5, "skipEmpty": False},
+            )
         # Each dialog patches its own node through the Lite Settings button.
         with patch.object(Form, "exec", return_value=True):
             w.text_options(keys["number"])
         self.assertEqual(node_by_id(w.doc, keys["number"])["separator"], ". ")
+        with patch.object(Form, "exec", return_value=True):
+            w.text_options(keys["slice"])
+        self.assertEqual(node_by_id(w.doc, keys["slice"])["sliceCount"], 5)
 
     def test_example_opens_runs_and_reports(self):
         from nodeway.examples import open_example

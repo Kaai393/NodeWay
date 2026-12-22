@@ -28,6 +28,8 @@ MIN_WIDTHS = {
     "number": 250,
     "wordfreq": 280,
     "diff": 250,
+    "template": 280,
+    "slice": 250,
     "llm": 280,
     "text_completion": 250,
     "chat_input": 230,

@@ -24,6 +24,8 @@ SPACE_SPAN = re.compile(r"[ \t]+")
 COUNTED_WORD = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
 # Natural ordering compares digit runs as numbers: page2 sorts before page10.
 DIGIT_SPAN = re.compile(r"(\d+)")
+# Fill Template placeholders: exactly {a}, {b}, {c} or {d}.
+TEMPLATE_FIELD = re.compile(r"\{([abcd])\}")
 # Sentence case resumes after these marks; spaces and quotes only delay it.
 SENTENCE_ENDS = ".!?\n。！？"
 QUOTE_MARKS = "\"'([{“”‘’"
@@ -383,3 +385,45 @@ def compare_texts(a: str, b: str, node: dict) -> dict[str, str]:
     # Header lines (--- A, +++ B) are labels; count only real additions and cuts.
     changes = sum(1 for line in lines if line[:1] in "+-" and not line.startswith(("+++", "---")))
     return {"text": "\n".join(lines), "count": f"{changes:,}"}
+
+
+def fill_template(body: str, values: dict[str, str], node: dict) -> dict[str, str]:
+    """Assemble text from a pattern: each {a}..{d} becomes its input's value.
+
+    A placeholder is replaced with the connected value, again on every repeat.
+    An unwired input becomes empty, or keeps its written form when the node
+    asks for it. Braces that are not one of the four placeholders are data and
+    never touched. Wired values are never rescanned, so a value containing
+    {b} prints as written.
+    """
+    keep = node.get("keepUnused", False)
+
+    def substitute(match):
+        name = match.group(1)
+        if name in values:
+            return values[name]
+        return match.group(0) if keep else ""
+
+    return {"text": TEMPLATE_FIELD.sub(substitute, body)}
+
+
+def slice_lines(text: str, node: dict) -> dict[str, str]:
+    """Keep a head, a tail, the rest after a skip, or every Nth line."""
+    lines = text.splitlines()
+    if node.get("skipEmpty"):
+        # Blank lines are spacing, not content: leave them out before slicing.
+        lines = [line for line in lines if line.strip()]
+    mode = node.get("mode", "first")
+    number = node.get("sliceCount", 5)
+    if mode == "last":
+        # A slice bigger than the text keeps every line.
+        kept = lines[-number:] if number else []
+    elif mode == "skip":
+        kept = lines[number:]
+    elif mode == "every":
+        # Step 0 or 1 keeps every line, like a passthrough.
+        kept = lines[:: max(number, 1)]
+    else:
+        kept = lines[:number] if number else []
+    tail = "\n" if text.endswith(("\n", "\r\n")) else ""
+    return {"text": "\n".join(kept) + tail, "count": f"{len(kept):,}"}

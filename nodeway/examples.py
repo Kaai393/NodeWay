@@ -25,6 +25,11 @@ EXAMPLES = {
         "wordfreq",
         "Wrap the draft to tidy margins, number the lines and rank the most common words. Fully offline.",
     ),
+    "text-templates": (
+        "Text templates",
+        "template",
+        "Assemble a brief from three inputs, then keep the top lines. Fully offline.",
+    ),
     "simple-chat": (
         "Simple Chat",
         "chat",

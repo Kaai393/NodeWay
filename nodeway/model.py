@@ -16,6 +16,7 @@ TITLES = {
     "save_text": "Save Text",
     "image": "Image Input",
     "combine": "Combine",
+    "template": "Fill Template",
     "llm": "LLM Request",
     "text_completion": "Text Completion",
     "xml": "XML Parser",
@@ -31,6 +32,7 @@ TITLES = {
     "number": "Number Lines",
     "wordfreq": "Word Frequency",
     "diff": "Compare Texts",
+    "slice": "Slice Lines",
     "read_st_card": "Read ST card",
     "write_st_card": "Write ST card",
     "size": "Size Pick",
@@ -62,6 +64,8 @@ TEXT_TOOLS = (
     "number",
     "wordfreq",
     "diff",
+    "template",
+    "slice",
 )
 # Replace Text and Extract Matches share the search fields.
 SEARCHERS = ("replace", "extract")
@@ -72,6 +76,10 @@ LIMITS = ("words", "characters")
 BLANK_MODES = ("keep", "collapse", "remove")
 CASE_MODES = ("upper", "lower", "title", "sentence")
 RANKS = ("count", "az")
+# Fill Template fills {a} through {d} from its four text inputs.
+TEMPLATE_PORTS = ("a", "b", "c", "d")
+# Slice Lines keeps a head, a tail, the rest after a skip, or every Nth line.
+SLICE_MODES = ("first", "last", "skip", "every")
 LLM_KINDS = ("llm", "text_completion")
 HORDE_MODELS = {"anima": "Anima-Turbo-v1.1", "krea": "Krea2-Turbo_fp8", "moss": "MOSS-Image-SFT"}
 VISION_PORTS = ("image", "image2", "image3", "image4", "image5")
@@ -228,14 +236,16 @@ def make_node(kind: str, x: int, y: int) -> dict:
         node.update(top=25, minLength=1, ignoreCase=True, rank="count")
     elif kind == "diff":
         node.update(context=1)
+    elif kind == "template":
+        node.update(keepUnused=False)
+    elif kind == "slice":
+        node.update(mode="first", sliceCount=5, skipEmpty=False)
     elif kind == "combine":
         node.update(entries=[entry(), entry()], separator="\n\n", skipEmpty=False)
     elif kind in ST_KINDS:
         node.update(stFields={}, extraPorts=False)
     elif kind == "size":
         node.update(width=1024, height=1024)
-    elif kind == "combine":
-        node.update(entries=[entry(), entry()], separator="\n\n")
     elif kind in LLM_KINDS:
         node.update(provider="Custom", model="gpt-4o-mini" if kind == "llm" else "", maxTokens=1024)
         if kind == "llm":
@@ -298,11 +308,13 @@ def ports(node: dict, output: bool) -> list[str]:
             return ["history"]
         if k in ("replace", "extract"):
             return ["text", "count"]
-        if k in ("wordfreq", "diff"):
+        if k in ("wordfreq", "diff", "slice"):
             return ["text", "count"]
         return [] if k in ("display", "return") else ["text"]
     if k == "diff":
         return ["a", "b"]
+    if k == "template":
+        return list(TEMPLATE_PORTS)
     if k == "write_st_card":
         return ["image", *ST_FIELDS]
     if k in ("read_st_card", "read_metadata"):
@@ -532,6 +544,9 @@ def validate(doc: dict) -> dict:
                         "rank",
                         "natural",
                         "context",
+                        "keepUnused",
+                        "mode",
+                        "sliceCount",
                         "completionTokens",
                         "prefill",
                         "imageCount",
@@ -674,6 +689,9 @@ def validate(doc: dict) -> dict:
             elif n["kind"] == "combine":
                 # Combine omits blank rows instead of blank lines.
                 check(type(n.get("skipEmpty", False)) is bool)
+            elif n["kind"] == "slice":
+                # Blank lines are spacing; the slicer can leave them out first.
+                check(type(n.get("skipEmpty", False)) is bool)
             elif n["kind"] not in HORDE_MODELS:
                 # Horde generations keep their own numeric-text seed field.
                 check({"seed", "pick", "skipEmpty"}.isdisjoint(n))
@@ -740,6 +758,16 @@ def validate(doc: dict) -> dict:
                 check(type(context) is int and 0 <= context <= 9)
             else:
                 check("context" not in n)
+            if n["kind"] == "template":
+                check(type(n.get("keepUnused", False)) is bool)
+            else:
+                check("keepUnused" not in n)
+            if n["kind"] == "slice":
+                check(n.get("mode", "first") in SLICE_MODES)
+                number = n.get("sliceCount", 5)
+                check(type(number) is int and 0 <= number <= 1_000_000)
+            else:
+                check({"mode", "sliceCount"}.isdisjoint(n))
             if n["kind"] == "sort":
                 check(type(n.get("natural", False)) is bool)
             else:

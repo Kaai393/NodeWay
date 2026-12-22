@@ -28,7 +28,7 @@ def pixels(rgb):
 class Examples(unittest.TestCase):
     def test_read_only_graphs_are_never_installed_or_reused(self):
         store = isolated(self)
-        self.assertEqual(len(EXAMPLES), 10)
+        self.assertEqual(len(EXAMPLES), 11)
         self.assertEqual({p.stem for p in ROOT.joinpath("examples").glob("*.json")}, set(EXAMPLES))
         for key in EXAMPLES:
             a, b = open_example(key), open_example(key)
@@ -39,6 +39,29 @@ class Examples(unittest.TestCase):
         self.assertFalse(store.library)
         with self.assertRaises(WorkflowError):
             open_example("../config/settings")
+
+    def test_text_templates_assembles_and_slices_offline(self):
+        store = isolated(self)
+        doc = open_example("text-templates")
+        _, results = execute(doc, root=store.root)
+        brief = results["brief"]["text"]
+        self.assertEqual(
+            brief,
+            "Subject: a lone lighthouse on a storm-lit cliff\n"
+            "Medium: ink and wash with dry brush\n"
+            "Mood: stormy evening light",
+        )
+        self.assertEqual(results["displayed"]["text"], brief)
+        # The slicer keeps the top two lines and counts them.
+        self.assertEqual(
+            results["top"]["text"],
+            "Subject: a lone lighthouse on a storm-lit cliff\n"
+            "Medium: ink and wash with dry brush",
+        )
+        self.assertEqual(results["top"]["count"], "2")
+        self.assertEqual(results["short"]["text"], results["top"]["text"])
+        for line in ("Words: 19", "Lines: 3", "Paragraphs: 1"):
+            self.assertIn(line, results["report"]["text"])
 
     def test_word_counts_wraps_numbers_and_ranks_offline(self):
         store = isolated(self)

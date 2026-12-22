@@ -69,7 +69,7 @@ log = logging.getLogger(__name__)
 
 HELP = f"""NodeWay {__version__}   ·   Desktop shortcuts
 
-Open Examples in the Workflow Library for ten editable starters.
+Open Examples in the Workflow Library for eleven editable starters.
 Right-click one to open directly in Lite. Simple Chat opens in Chat.
 Text Input always saves your text. Use blank inputs for templates.
 Drag a lower-right grip to resize, or a right or bottom edge to change
@@ -109,7 +109,12 @@ folds longer lines to a width, with optional paragraph reflow and
 long-word breaking. Number Lines prefixes each line with a running,
 alignable number. Word Frequency counts every word and ranks the most
 common ones. Compare Texts reports what changed from A to B as a unified
-diff. Combine can skip rows that stayed blank. All twelve run locally.
+diff. Fill Template assembles text from a pattern: write {{a}}, {{b}}, {{c}} and
+{{d}} where a value belongs, and each placeholder is filled with the text of
+the input with the same letter; unwired placeholders become empty, or stay
+written when Keep is on. Slice Lines keeps a head, a tail, the rest after
+a skip, or every Nth line, and counts the lines it kept on its Kept port.
+Combine can skip rows that stayed blank. All fourteen run locally.
 
 Image Input can limit the long edge, short edge or total megapixels.
 Postprocessing → Adjust previews local edits. Run applies them to pixels.
@@ -439,6 +444,8 @@ class Window(QMainWindow, CanvasMenus):
             "number": "index line numbers prefix enumerate label pad align rows",
             "wordfreq": "word frequency count ranking occurrences common top most histogram letters",
             "diff": "compare texts changes unified differences versions draft contrast diff",
+            "template": "fill template pattern placeholder slots merge assemble form fill prompt builder",
+            "slice": "head tail first last top bottom skip stride every nth take sample subset lines",
             "lora": "stable horde adapter",
             "anima": "stable horde image request",
             "krea": "stable horde image request",
@@ -446,6 +453,18 @@ class Window(QMainWindow, CanvasMenus):
             "read_metadata": "png info prompt automatic1111 comfyui exif",
             "strip_metadata": "clear clean strip purge exif",
             "postprocessing": "adjust color brightness contrast hue saturation vibrance shadows highlights bloom hdr post processing image filter",
+            "combine": "join merge append glue chain parts rows prefix postfix",
+            "xml": "parse tags extract markup fragments scene prompt",
+            "display": "show result output view read copy",
+            "image": "picture photo reference png jpeg paste resize upload",
+            "display_image": "preview picture show result",
+            "save_image": "write png export picture disk keep",
+            "read_st_card": "sillytavern character png card import",
+            "write_st_card": "sillytavern character png card export",
+            "size": "dimensions width height pixels resolution pick",
+            "chat_input": "latest user message send prompt",
+            "history": "conversation turns transcript context window",
+            "return": "assistant reply send chat response",
         }
         matched = False
         for kind, btn in self.node_buttons.items():
@@ -1198,6 +1217,8 @@ class Window(QMainWindow, CanvasMenus):
             ("number", dialogs.number_settings),
             ("wordfreq", dialogs.wordfreq_settings),
             ("diff", dialogs.diff_settings),
+            ("template", dialogs.template_settings),
+            ("slice", dialogs.slice_settings),
         ):
             if node["kind"] == kind:
                 values = editor(self, node)

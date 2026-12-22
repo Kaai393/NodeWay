@@ -38,10 +38,12 @@ from .textops import (
     change_case,
     compare_texts,
     extract_matches,
+    fill_template,
     normalize_text,
     number_lines,
     replace_text,
     shuffle_lines,
+    slice_lines,
     sort_lines,
     text_stats,
     truncate_text,
@@ -364,6 +366,10 @@ def execute(
                 out = word_frequency(args.get("text", ""), node)
             elif kind == "diff":
                 out = compare_texts(args.get("a", ""), args.get("b", ""), node)
+            elif kind == "template":
+                out = fill_template(node.get("text", ""), args, node)
+            elif kind == "slice":
+                out = slice_lines(args.get("text", ""), node)
             elif kind in LLM_KINDS:
                 check_vision(node, args)
                 for port in VISION_PORTS:

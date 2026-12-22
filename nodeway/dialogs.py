@@ -990,6 +990,70 @@ def diff_settings(owner, node):
         return {"context": context.value()}
 
 
+def template_settings(owner, node):
+    form = Form(
+        owner,
+        "Fill Template",
+        "Assemble text from a pattern: write {a}, {b}, {c} and {d} where a value "
+        "belongs. Each placeholder is filled with the text of the input with the "
+        "same letter, on every repeat. Braces that are not one of the four "
+        "placeholders are left as written.",
+    )
+    keep = QCheckBox("Keep unwired placeholders")
+    keep.setChecked(node.get("keepUnused", False))
+    keep.setToolTip(
+        "Print a placeholder as written when its input is not wired. "
+        "Off replaces it with nothing."
+    )
+    form.fields.addRow(keep)
+    if form.exec():
+        return {"keepUnused": keep.isChecked()}
+
+
+def slice_settings(owner, node):
+    form = Form(
+        owner,
+        "Slice Lines",
+        "Keep part of the connected lines: a head of the first lines, a tail of "
+        "the last ones, the rest after skipping the first lines, or every Nth "
+        "line counting from the first.",
+    )
+    mode = QComboBox()
+    mode.setAccessibleName("Slice mode")
+    for text, value in (
+        ("First lines", "first"),
+        ("Last lines", "last"),
+        ("After skip", "skip"),
+        ("Every Nth", "every"),
+    ):
+        mode.addItem(text, value)
+    mode.setCurrentIndex(max(0, mode.findData(node.get("mode", "first"))))
+    mode.setToolTip(
+        "First keeps the top lines; Last keeps the bottom ones; After skip keeps "
+        "the rest below the first lines; Every Nth keeps 1st, 1+Nth, 1+2Nth…"
+    )
+    form.fields.addRow("Keep", mode)
+    count = QSpinBox()
+    count.setAccessibleName("Slice count")
+    count.setRange(0, 1_000_000)
+    count.setValue(node.get("sliceCount", 5))
+    count.setToolTip(
+        "How many lines to keep, skip or step by. First and Last keep nothing at 0; "
+        "every 0 or 1 keeps all lines."
+    )
+    form.fields.addRow("Count", count)
+    blanks = QCheckBox("Skip empty lines")
+    blanks.setChecked(node.get("skipEmpty", False))
+    blanks.setToolTip("Leave blank lines out before slicing; they are spacing, not content.")
+    form.fields.addRow(blanks)
+    if form.exec():
+        return {
+            "mode": mode.itemData(mode.currentIndex()),
+            "sliceCount": count.value(),
+            "skipEmpty": blanks.isChecked(),
+        }
+
+
 def _pick_separator(owner, combo, text, current):
     """Track the live separator choice while the form stays open."""
     if text != "Custom…":

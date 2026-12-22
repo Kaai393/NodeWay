@@ -73,6 +73,8 @@ WIDTHS = {
     "number": 288,
     "wordfreq": 326,
     "diff": 306,
+    "template": 306,
+    "slice": 288,
     "display": 310,
     "lora": 316,
     "anima": 326,
@@ -224,6 +226,10 @@ class Card(QFrame):
             height = self.wordfreq_card()
         elif self.kind == "diff":
             height = self.diff_card()
+        elif self.kind == "template":
+            height = self.template_card()
+        elif self.kind == "slice":
+            height = self.slice_card()
         elif self.kind == "read_metadata":
             height = self.metadata_card()
         elif self.kind == "size":
@@ -1281,6 +1287,92 @@ class Card(QFrame):
         self.caption(note, 146, True).setToolTip(note)
         return 170
 
+    def template_card(self):
+        """Assemble text from a pattern written with {a} through {d}."""
+        self.port(False, "a", 68, "A")
+        self.port(False, "b", 96, "B")
+        self.port(False, "c", 124, "C")
+        self.port(False, "d", 152, "D")
+        field = QPlainTextEdit(self)
+        self.flex, self.flex_min = field, 64
+        field.setAccessibleName("Template body")
+        field.setPlainText(self.n.get("text", ""))
+        field.setPlaceholderText("Write a pattern with {a}, {b}, {c} and {d}…")
+        field.setGeometry(14, 176, self.w - 28, 104)
+        field.textChanged.connect(
+            lambda: self.app.input_text(self.key, field.toPlainText())
+        )
+        keep = QCheckBox("Keep unwired placeholders", self)
+        keep.setChecked(self.n.get("keepUnused", False))
+        keep.setToolTip(
+            "Print a placeholder as written when its input is not wired. "
+            "Off replaces it with nothing."
+        )
+        keep.setGeometry(17, 292, self.w - 34, 26)
+        keep.toggled.connect(lambda on: self.app.patch(self.key, {"keepUnused": on}, False))
+        result = self.app.results.get(self.key, {}).get("text")
+        note = (
+            f"Last run: {len(result):,} characters"
+            if result is not None
+            else "Run fills each placeholder with its input's text"
+        )
+        self.caption(note, 330, True).setToolTip(note)
+        self.port(True, "text", 366, "Text")
+        return 388
+
+    def slice_card(self):
+        """Keep a head, a tail, the rest after a skip, or every Nth line."""
+        self.port(False, "text", 68, "Text")
+        self.port(True, "text", 68, "Kept")
+        self.port(True, "count", 98, "Lines")
+        self.caption("Keep", 100, muted=False, width=64, anchor="left")
+        mode = QComboBox(self)
+        mode.setAccessibleName("Slice mode")
+        for text, value in (
+            ("First lines", "first"),
+            ("Last lines", "last"),
+            ("After skip", "skip"),
+            ("Every Nth", "every"),
+        ):
+            mode.addItem(text, value)
+        mode.setCurrentIndex(max(0, mode.findData(self.n.get("mode", "first"))))
+        mode.setGeometry(86, 84, 132, 32)
+        mode.setToolTip(
+            "First keeps the top lines; Last keeps the bottom ones; "
+            "After skip keeps the rest below the first lines; Every Nth keeps 1st, 1+Nth, 1+2Nth…"
+        )
+        mode.currentIndexChanged.connect(
+            lambda index: self.app.patch(self.key, {"mode": mode.itemData(index)}, False)
+        )
+        self.caption("Count", 140, muted=False, width=64, anchor="left")
+        number = QSpinBox(self)
+        number.setAccessibleName("Slice count")
+        number.setRange(0, 1_000_000)
+        number.setValue(self.n.get("sliceCount", 5))
+        number.setGeometry(86, 124, 96, 32)
+        number.setToolTip(
+            "How many lines to keep, skip or step by. First and Last keep nothing at 0."
+        )
+        number.valueChanged.connect(
+            lambda value: self.app.patch(self.key, {"sliceCount": value}, False)
+        )
+        blanks = QCheckBox("Skip empty lines", self)
+        blanks.setChecked(self.n.get("skipEmpty", False))
+        blanks.setToolTip("Leave blank lines out before slicing; they are spacing, not content.")
+        blanks.setGeometry(17, 172, self.w - 34, 26)
+        blanks.toggled.connect(
+            lambda on: self.app.patch(self.key, {"skipEmpty": on}, False)
+        )
+        result = self.app.results.get(self.key, {})
+        kept = result.get("count")
+        note = (
+            f"Last run: kept {kept} lines"
+            if kept is not None
+            else "Run keeps a slice of the connected lines"
+        )
+        self.caption(note, 212, True).setToolTip(note)
+        return 236
+
     def metadata_card(self):
         self.port(False, "image", 68, "Image")
         self.port(True, "prompt", 68, "Prompt")
@@ -1599,6 +1691,9 @@ class Lite(QScrollArea):
                     value = latest_input(history(self.app.chat.turns))
                 elif kind == "history":
                     value = self.app.chat.transcript_text()
+                elif kind == "template":
+                    # The pattern is edited here; the filled result lives on the card.
+                    value = node.get("text", "")
                 elif kind in TEXT_TOOLS:
                     outputs = self.app.results.get(key, {})
                     value = outputs.get("text", "")
@@ -1622,12 +1717,14 @@ class Lite(QScrollArea):
                 if kind == "read_text":
                     bar.addWidget(button("Choose file", "folder", lambda k=key: self.app.load_text(k)))
                 field.setPlainText(value)
-                field.setReadOnly(kind != "text")
+                field.setReadOnly(kind not in ("text", "template"))
                 field.setPlaceholderText(
                     "Enter text…"
                     if kind == "text"
                     else "Choose a text file…"
                     if kind == "read_text"
+                    else "Write a pattern with {a}, {b}, {c} and {d}…"
+                    if kind == "template"
                     else "Run to see output…"
                 )
                 field.setMinimumHeight(104 if kind == "text" else 146)
@@ -1638,10 +1735,11 @@ class Lite(QScrollArea):
                     controls.addWidget(dynamic_toggle(self.app, node))
                     controls.addStretch()
                     wrap.addLayout(controls)
+                if kind in ("text", "template"):
                     field.textChanged.connect(
                         lambda k=key, f=field: self.app.input_text(k, f.toPlainText())
                     )
-                else:
+                if kind not in ("text", "template"):
                     bar.addWidget(
                         button("Copy", "copy", lambda f=field: self.app.copy(f.toPlainText()))
                     )

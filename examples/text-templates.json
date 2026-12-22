@@ -1,0 +1,140 @@
+{
+    "version": 1,
+    "id": "text-templates",
+    "name": "Text templates",
+    "nodes": [
+        {
+            "id": "subject",
+            "kind": "text",
+            "label": "Subject",
+            "x": 0,
+            "y": 40,
+            "lite": true,
+            "dynamicPrompts": false,
+            "text": "a lone lighthouse on a storm-lit cliff"
+        },
+        {
+            "id": "medium",
+            "kind": "text",
+            "label": "Medium",
+            "x": 0,
+            "y": 300,
+            "lite": true,
+            "dynamicPrompts": false,
+            "text": "ink and wash with dry brush"
+        },
+        {
+            "id": "mood",
+            "kind": "text",
+            "label": "Mood",
+            "x": 0,
+            "y": 560,
+            "lite": true,
+            "dynamicPrompts": false,
+            "text": "stormy evening light"
+        },
+        {
+            "id": "brief",
+            "kind": "template",
+            "label": "Assemble the brief",
+            "x": 406,
+            "y": 180,
+            "lite": true,
+            "keepUnused": false,
+            "text": "Subject: {a}\nMedium: {b}\nMood: {c}"
+        },
+        {
+            "id": "displayed",
+            "label": "Assembled brief",
+            "kind": "display",
+            "x": 760,
+            "y": 100,
+            "lite": true
+        },
+        {
+            "id": "top",
+            "kind": "slice",
+            "label": "Top two lines",
+            "x": 406,
+            "y": 520,
+            "lite": true,
+            "mode": "first",
+            "sliceCount": 2,
+            "skipEmpty": false
+        },
+        {
+            "id": "short",
+            "label": "Short list",
+            "kind": "display",
+            "x": 760,
+            "y": 440,
+            "lite": true
+        },
+        {
+            "id": "measure",
+            "kind": "stats",
+            "label": "Measure the brief",
+            "x": 406,
+            "y": 860,
+            "lite": true
+        },
+        {
+            "id": "report",
+            "label": "Statistics",
+            "kind": "display",
+            "x": 760,
+            "y": 860,
+            "lite": true
+        }
+    ],
+    "links": [
+        {
+            "from": "subject",
+            "port": "text",
+            "to": "brief",
+            "input": "a"
+        },
+        {
+            "from": "medium",
+            "port": "text",
+            "to": "brief",
+            "input": "b"
+        },
+        {
+            "from": "mood",
+            "port": "text",
+            "to": "brief",
+            "input": "c"
+        },
+        {
+            "from": "brief",
+            "port": "text",
+            "to": "displayed",
+            "input": "text"
+        },
+        {
+            "from": "brief",
+            "port": "text",
+            "to": "top",
+            "input": "text"
+        },
+        {
+            "from": "top",
+            "port": "text",
+            "to": "short",
+            "input": "text"
+        },
+        {
+            "from": "brief",
+            "port": "text",
+            "to": "measure",
+            "input": "text"
+        },
+        {
+            "from": "measure",
+            "port": "text",
+            "to": "report",
+            "input": "text"
+        }
+    ]
+}
