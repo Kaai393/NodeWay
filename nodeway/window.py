@@ -76,7 +76,7 @@ Text Input always saves your text. Use blank inputs for templates.
 Drag a lower-right grip to resize, or a right or bottom edge to change
 one dimension. Esc cancels a drag. Double-click the grip to reset.
 Nudge the selected node — or a whole selection — with the arrow keys;
-Shift slows the step to one unit.
+Shift slows the step to one unit and Ctrl widens it to fifty.
 Right-click the canvas → Nodes for grouped radial menus. Use arrow
 keys and Enter or 1–8 to choose. Center goes back; Esc closes.
 Drag out from the center, hover over a submenu, use the mouse

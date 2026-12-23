@@ -1,4 +1,4 @@
-# NodeWay 1.19.0
+# NodeWay 1.19.1
 
 A portable, node-based text editor and LLM client for **Python 3.10 and PyQt6**. Compose a document, extract XML, search and replace, collect matches, filter, split, sort, shuffle, re-case, trim, wrap, number, count, compare, template, slice, indent, join, dedupe, reverse or escape text, load and save text files, or resize an image offline. Connect an OpenAI-compatible HTTPS endpoint or Stable Horde when you want generation. There are no local model backends.
 
@@ -8,7 +8,7 @@ A portable, node-based text editor and LLM client for **Python 3.10 and PyQt6**.
 
 This desktop release continues [NodeWay 1.18.0](https://github.com/LeiLeiMio393/NodeWay/tree/be60044e523503e4d0a84347d5a4f10a1c726ad1). It reads earlier version 1 workflows and existing conversation files. Older releases do not recognize custom node sizes, image checks, Postprocessing or the local text tools. Back up your folder before upgrading. See the [changelog](CHANGELOG.md).
 
-**New in 1.19:** [Filter By List](#text-and-prompts) · [Distinct words in Text Statistics](#text-and-prompts) · [Arrow-key nudging](#editor-and-lite) · [Four-petal Stats & compare ring](#radial-context-menus-and-groups)
+**New in 1.19:** [Filter By List](#text-and-prompts) · [Distinct words in Text Statistics](#text-and-prompts) · [Arrow-key nudging with three step sizes](#editor-and-lite) · [Four-petal Stats & compare ring](#radial-context-menus-and-groups)
 
 **New in 1.18:** [Split Text, Filter Lines](#text-and-prompts) · [Shortest and Longest orders in Sort Lines](#text-and-prompts) · [Tag cleanup example](#new-workflows) · [An eight-petal Text tools ring](#radial-context-menus-and-groups)
 
@@ -114,7 +114,7 @@ Choose **Show in Lite** in a node’s menu to make it available in **Lite**. The
 
 ![The same working copy in Lite](docs/lite.webp)
 
-Use **Ctrl+N** for a new workflow, **Ctrl+O** for JSON import, **Ctrl+D** to duplicate a selected node, **Ctrl+Z** and **Ctrl+Y** for undo and redo. **Ctrl+F** searches the library or Chat. **F1** opens help. Nudge the selected node — or a whole Ctrl-clicked selection — with the **arrow keys**; **Shift+arrow** slows the step to a single unit, and one undo restores the whole burst. Right-click a library item to export or delete it. Deleting a saved workflow also deletes its chat. Import assigns a fresh ID. Export creates a separate JSON file under `exports/`; existing copies are never overwritten.
+Use **Ctrl+N** for a new workflow, **Ctrl+O** for JSON import, **Ctrl+D** to duplicate a selected node, **Ctrl+Z** and **Ctrl+Y** for undo and redo. **Ctrl+F** searches the library or Chat. **F1** opens help. Nudge the selected node — or a whole Ctrl-clicked selection — with the **arrow keys**; **Shift+arrow** slows the step to a single unit, **Ctrl+arrow** widens it to fifty, and one undo restores the whole burst. Right-click a library item to export or delete it. Deleting a saved workflow also deletes its chat. Import assigns a fresh ID. Export creates a separate JSON file under `exports/`; existing copies are never overwritten.
 
 ### Resize and focus nodes
 

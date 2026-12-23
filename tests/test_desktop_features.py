@@ -108,16 +108,18 @@ class DesktopFeatures(unittest.TestCase):
             self.assertEqual(
                 (node["x"], node["y"]), (origin[first][0] + dx, origin[first][1] + dy)
             )
-        # Shift slows the step to a single unit.
+        # Shift slows the step to a single unit; Ctrl widens it to fifty.
         QTest.keyClick(w.view, Qt.Key.Key_Right, Qt.KeyboardModifier.ShiftModifier)
         self.assertEqual(node_by_id(w.doc, first)["x"], origin[first][0] + 1)
+        QTest.keyClick(w.view, Qt.Key.Key_Right, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(node_by_id(w.doc, first)["x"], origin[first][0] + 51)
         # The whole selection moves together, and undo restores every nudge.
         w.view.select(second)
         w.view.select(first, toggle=True)
         self.assertEqual(w.view.marked, {first, second})
         QTest.keyClick(w.view, Qt.Key.Key_Right)
-        # first already took the single Shift step; second starts from rest.
-        self.assertEqual(node_by_id(w.doc, first)["x"], origin[first][0] + 11)
+        # first already took the fine and coarse steps; second starts from rest.
+        self.assertEqual(node_by_id(w.doc, first)["x"], origin[first][0] + 61)
         self.assertEqual(node_by_id(w.doc, second)["x"], origin[second][0] + 10)
         for _ in range(8):
             if all(

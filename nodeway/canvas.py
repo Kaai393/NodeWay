@@ -642,9 +642,14 @@ class Canvas(QGraphicsView):
             Qt.Key.Key_Up,
             Qt.Key.Key_Down,
         ) and self.marked:
+            modifiers = event.modifiers()
             self.nudge(
                 event.key(),
-                1 if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else 10,
+                1
+                if modifiers & Qt.KeyboardModifier.ShiftModifier
+                else 50
+                if modifiers & Qt.KeyboardModifier.ControlModifier
+                else 10,
             )
             event.accept()
         elif event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and self.selected:

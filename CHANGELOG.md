@@ -1,3 +1,10 @@
+# NodeWay 1.19.1
+
+Changes since [1.19.0](https://github.com/LeiLeiMio393/NodeWay/tree/64d8877):
+
+- Add a coarse nudge step: **Ctrl+arrow** moves the selection by fifty units, completing the keyboard trio — Shift+arrow for a single unit, plain arrows for ten, Ctrl+arrow for fifty. The steps coalesce into one undo entry exactly as before, and the arrows keep editing text whenever a field has the focus.
+- Extend the offline suite (189 tests, plus the coarse-step subtest) and the shortcut guide.
+
 # NodeWay 1.19.0
 
 Changes since [1.18.0](https://github.com/LeiLeiMio393/NodeWay/tree/be60044e523503e4d0a84347d5a4f10a1c726ad1):
