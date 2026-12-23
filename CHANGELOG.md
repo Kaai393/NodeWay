@@ -1,3 +1,10 @@
+# NodeWay 1.25.1
+
+Changes since [1.25.0](https://github.com/LeiLeiMio393/NodeWay/tree/491aa4b):
+
+- Fix **separator dialogs**: choosing **Custom…** in Replace Text, Extract Matches, Join Lines, Split Text, Repeat Text or Format JSON and then cancelling the input dialog left the row showing the bare `Custom…` label while the accepted form silently kept the previous separator. The row now restores exactly the choice it showed before the ask — the named separator or the earlier custom value — so what the dialog displays is always what an OK will apply.
+- Add **Ctrl+0**: the canvas zoom returns to exactly 100%, keeping the view's center, instead of relying on repeated zoom steps that round to 98% or 102%. The zoom label reads the exact value and the shortcut guide lists the key.
+
 # NodeWay 1.25.0
 
 Changes since [1.24.1](https://github.com/LeiLeiMio393/NodeWay/tree/b32645c):

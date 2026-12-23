@@ -1779,6 +1779,20 @@ class ToolDesktop(unittest.TestCase):
             _pick_separator(w, combo, "Custom…", "~")
         self.assertIsNone(combo.property("custom"))
         self.assertEqual(combo.currentText(), "Space")
+        # A cancelled custom ask restores the previous row instead of leaving
+        # "Custom…" standing for an unapplied choice.
+        combo.setCurrentText("Comma")
+        with patch("nodeway.dialogs.ask", return_value=None):
+            _pick_separator(w, combo, "Custom…", "~")
+        self.assertEqual(combo.currentText(), "Comma")
+        self.assertIsNone(combo.property("custom"))
+        # A row that already holds a custom value keeps it after a cancel.
+        combo.setCurrentText("Custom…")
+        combo.setProperty("custom", "|")
+        with patch("nodeway.dialogs.ask", return_value=None):
+            _pick_separator(w, combo, "Custom…", "~")
+        self.assertEqual(combo.property("custom"), "|")
+        self.assertEqual(combo.currentText(), "Custom…")
         # The accepted form returns a complete patch for the working copy.
         with patch.object(Form, "exec", return_value=True):
             result = extract_settings(w, node)

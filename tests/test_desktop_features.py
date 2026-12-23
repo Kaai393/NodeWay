@@ -140,6 +140,21 @@ class DesktopFeatures(unittest.TestCase):
         QTest.keyClick(w.view, Qt.Key.Key_Right)
         self.assertEqual(node_by_id(w.doc, first)["x"], origin[first][0])
 
+    def test_zoom_reset_returns_to_exactly_100(self):
+        w = self.window
+        w.add_node("text")
+        QTest.qWait(20)
+        w.view.zoom(0.5)
+        self.assertLess(w.view.transform().m11(), 1.0)
+        w.view.reset_zoom()
+        self.assertAlmostEqual(w.view.transform().m11(), 1.0)
+        self.assertEqual(w.zoom_label.text(), "100%")
+        # A reset after zooming in also lands on exactly 100%.
+        w.view.zoom(1.25)
+        w.view.reset_zoom()
+        self.assertAlmostEqual(w.view.transform().m11(), 1.0, places=9)
+        self.assertEqual(w.zoom_label.text(), "100%")
+
     def test_search_history_move_and_cancel_switch(self):
         w = self.window
         with patch("nodeway.dialogs.ask", return_value="Stories"):

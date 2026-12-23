@@ -1284,6 +1284,9 @@ def _pick_separator(owner, combo, text, current, table=None):
         # A named choice replaces any earlier custom value.
         combo.setProperty("custom", None)
         return
+    # The row must always describe what an accepted form will apply, so the
+    # state before the ask is remembered and restored when the ask is cancelled.
+    previous_text, previous_custom = combo.currentText(), combo.property("custom")
     value = ask(
         owner,
         "Custom separator",
@@ -1304,6 +1307,11 @@ def _pick_separator(owner, combo, text, current, table=None):
             combo.setCurrentText(stored.replace("\n", "\\n")[:20])
             combo.setProperty("custom", stored)
         combo.blockSignals(False)
+        return
+    combo.blockSignals(True)
+    combo.setCurrentText(previous_text)
+    combo.setProperty("custom", previous_custom)
+    combo.blockSignals(False)
 
 
 def split_settings(owner, node):

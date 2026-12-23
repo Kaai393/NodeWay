@@ -156,6 +156,13 @@ class Canvas(QGraphicsView):
         self.scale(target / z, target / z)
         self.app.zoom_label.setText(f"{target:.0%}")
 
+    def reset_zoom(self):
+        """Return the canvas to exactly 100%, keeping the current center."""
+        center = self.center()
+        self.resetTransform()
+        self.centerOn(center)
+        self.app.zoom_label.setText("100%")
+
     def fit(self):
         box = self.scene().itemsBoundingRect()
         self.resetTransform()

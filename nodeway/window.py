@@ -88,7 +88,8 @@ Ctrl-click headers, then right-click → Selection → Group nodes.
 Drag a member to move the group. Selection → Ungroup releases it.
 Double-click the canvas to add a Text Input. Use Ctrl+K to find any
 node by name. Move a node by its header, drag empty space to pan,
-and scroll to zoom. Double-click a header to focus that node, F to fit.
+and scroll to zoom. Ctrl+0 returns the zoom to exactly 100%. Double-click a
+header to focus that node, F to fit.
 Click or drag between compatible dots to connect.
 Right-click a dot to disconnect it. An output can have several wires.
 
@@ -209,7 +210,8 @@ Ctrl+O         Import JSON                  Ctrl+N   New workflow
 Ctrl+Z         Undo                               Ctrl+Y   Redo
 Ctrl+D         Duplicate selection      Ctrl+K   Find a node
 F                 Fit graph                         Esc       Cancel connection
-Ctrl+Shift+E  Export the graph as PNG    Ctrl+5   Wildcards Manager
+Ctrl+0         Zoom to 100%                 Ctrl+Shift+E  Export the graph as PNG
+Ctrl+5         Wildcards Manager
 
 LLM Request can end with an assistant Prefill for supported models.
 A local System prompt lives in Request settings; a wired System input
@@ -335,6 +337,7 @@ class Window(QMainWindow, CanvasMenus):
             ("Ctrl+4", self.show_gallery),
             ("Ctrl+5", lambda: self.switch(4)),
             ("Ctrl+F", self.find),
+            ("Ctrl+0", self.view.reset_zoom),
             ("Ctrl+Shift+E", self.export_graph_image),
             ("Ctrl+Shift+N", self.list.new_folder),
             ("Alt+Left", self.list.travel),
@@ -679,6 +682,7 @@ class Window(QMainWindow, CanvasMenus):
         zoom.addWidget(
             button(symbol="fit", callback=self.view.fit, tip="Fit canvas (F)", flat=True)
         )
+        self.zoom_label.setToolTip("Ctrl+0 returns to 100%")
         row.addWidget(self.zoom_controls)
         self.graph_button = button(
             "Graph image",
