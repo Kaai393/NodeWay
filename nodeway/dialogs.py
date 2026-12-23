@@ -1490,6 +1490,35 @@ def jsonget_settings(owner, node):
         }
 
 
+def mdtext_settings(owner, node):
+    form = Form(
+        owner,
+        "Markdown to Text",
+        "Rewrite the Markdown of a model reply into plain text. Headings "
+        "lose their hashes, bold, italic, strikethrough and inline code lose "
+        "their markers, links and images keep their words, blockquotes lose "
+        "the angle, list markers disappear, table rows keep their cells, and "
+        "fenced code passes through untouched. The Marks port counts every "
+        "rewritten construct.",
+    )
+    markers = QCheckBox("Keep list markers")
+    markers.setChecked(node.get("mdKeepMarkers", False))
+    markers.setToolTip(
+        "Leave -, * and 1. at the start of every list row, so an assembled "
+        "list keeps its shape."
+    )
+    form.fields.addRow(markers)
+    urls = QCheckBox("Keep link URLs")
+    urls.setChecked(node.get("mdKeepUrls", False))
+    urls.setToolTip(
+        "Print a link as words followed by its address in parentheses, "
+        "instead of the words alone."
+    )
+    form.fields.addRow(urls)
+    if form.exec():
+        return {"mdKeepMarkers": markers.isChecked(), "mdKeepUrls": urls.isChecked()}
+
+
 def pad_settings(owner, node):
     form = Form(
         owner,

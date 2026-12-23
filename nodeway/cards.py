@@ -87,6 +87,7 @@ WIDTHS = {
     "escape": 306,
     "jsonfmt": 306,
     "jsonget": 306,
+    "mdtext": 306,
     "repeat": 306,
     "pad": 288,
     "interleave": 288,
@@ -280,6 +281,8 @@ class Card(QFrame):
             height = self.jsonfmt_card()
         elif self.kind == "jsonget":
             height = self.jsonget_card()
+        elif self.kind == "mdtext":
+            height = self.mdtext_card()
         elif self.kind == "repeat":
             height = self.repeat_card()
         elif self.kind == "pad":
@@ -1686,6 +1689,39 @@ class Card(QFrame):
         )
         self.caption(note, 220, True).setToolTip(note)
         return 244
+
+    def mdtext_card(self):
+        """Rewrite the Markdown of a model reply into plain text."""
+        self.port(False, "text", 68, "Markdown")
+        self.port(True, "text", 68, "Text")
+        self.port(True, "count", 98, "Marks")
+        markers = QCheckBox("Keep list markers", self)
+        markers.setChecked(self.n.get("mdKeepMarkers", False))
+        markers.setToolTip(
+            "Leave -, * and 1. at the start of every list row, so an assembled "
+            "list keeps its shape."
+        )
+        markers.setGeometry(17, 114, self.w - 34, 26)
+        markers.toggled.connect(
+            lambda on: self.app.patch(self.key, {"mdKeepMarkers": on}, False)
+        )
+        urls = QCheckBox("Keep link URLs", self)
+        urls.setChecked(self.n.get("mdKeepUrls", False))
+        urls.setToolTip(
+            "Print a link as words followed by its address in parentheses, "
+            "instead of the words alone."
+        )
+        urls.setGeometry(17, 146, self.w - 34, 26)
+        urls.toggled.connect(lambda on: self.app.patch(self.key, {"mdKeepUrls": on}, False))
+        result = self.app.results.get(self.key, {})
+        count = result.get("count")
+        note = (
+            f"Last run: rewrote {count} marks"
+            if count is not None
+            else "Run strips headings, emphasis, links, fences and more"
+        )
+        self.caption(note, 186, True).setToolTip(note)
+        return 210
 
     def repeat_card(self):
         """Print the connected text again, the chosen number of times."""

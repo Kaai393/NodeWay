@@ -43,6 +43,7 @@ TITLES = {
     "reverse": "Reverse Lines",
     "jsonfmt": "Format JSON",
     "jsonget": "JSON Extract",
+    "mdtext": "Markdown to Text",
     "repeat": "Repeat Text",
     "pad": "Pad Lines",
     "interleave": "Interleave Lines",
@@ -92,6 +93,7 @@ TEXT_TOOLS = (
     "split",
     "jsonfmt",
     "jsonget",
+    "mdtext",
     "repeat",
     "pad",
     "interleave",
@@ -303,6 +305,8 @@ def make_node(kind: str, x: int, y: int) -> dict:
         node.update(hashAlgo="sha256", hashUpper=False)
     elif kind == "jsonget":
         node.update(jsonPath="", jsonMissing="stop", jsonArrayLines=False)
+    elif kind == "mdtext":
+        node.update(mdKeepMarkers=False, mdKeepUrls=False)
     elif kind == "join":
         node.update(separator=", ", skipEmpty=False, trim=False)
     elif kind == "split":
@@ -389,7 +393,7 @@ def ports(node: dict, output: bool) -> list[str]:
             return ["text", "count"]
         if k == "wildcards_write":
             return ["report", "files", "deleted"]
-        if k in ("replace", "extract", "wordfreq", "diff", "slice", "escape", "split", "filter", "listfilter", "jsonfmt", "jsonget", "repeat", "pad", "interleave", "hash"):
+        if k in ("replace", "extract", "wordfreq", "diff", "slice", "escape", "split", "filter", "listfilter", "jsonfmt", "jsonget", "mdtext", "repeat", "pad", "interleave", "hash"):
             # A counted result as text: matches, joins, kept lines, keys,
             # values, copies, padded rows, woven lines or hashed characters.
             return ["text", "count"]
@@ -653,6 +657,8 @@ def validate(doc: dict) -> dict:
                         "jsonPath",
                         "jsonMissing",
                         "jsonArrayLines",
+                        "mdKeepMarkers",
+                        "mdKeepUrls",
                         "times",
                         "rotate",
                         "flipH",
@@ -983,6 +989,11 @@ def validate(doc: dict) -> dict:
                 check(type(n.get("jsonArrayLines", False)) is bool)
             else:
                 check({"jsonPath", "jsonMissing", "jsonArrayLines"}.isdisjoint(n))
+            if n["kind"] == "mdtext":
+                for key in ("mdKeepMarkers", "mdKeepUrls"):
+                    check(type(n.get(key, False)) is bool)
+            else:
+                check({"mdKeepMarkers", "mdKeepUrls"}.isdisjoint(n))
             if n["kind"] == "repeat":
                 times = n.get("times", 2)
                 check(type(times) is int and 1 <= times <= 1000)

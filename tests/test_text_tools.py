@@ -1158,6 +1158,7 @@ class ToolWorkflows(unittest.TestCase):
                 "split",
                 "jsonfmt",
                 "jsonget",
+                "mdtext",
                 "repeat",
                 "pad",
                 "interleave",
@@ -1783,7 +1784,7 @@ class ToolDesktop(unittest.TestCase):
         self.wait_run()
         self.assertEqual(w.results[keys["truncate"]]["text"], "draft")
         w.switch(1)
-        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 30)
+        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 31)
         w.switch(0)
 
     def test_extract_settings_dialog_separator_flow(self):

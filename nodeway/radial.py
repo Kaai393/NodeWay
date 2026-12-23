@@ -51,7 +51,7 @@ GROUPS = (
     (
         "Chat & models",
         "llm",
-        ("llm", "text_completion", "chat_input", "history", "return", "jsonfmt", "jsonget"),
+        ("llm", "text_completion", "chat_input", "history", "return", "jsonfmt", "jsonget", "mdtext"),
     ),
     (
         "Images & cards",

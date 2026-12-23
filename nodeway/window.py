@@ -151,7 +151,13 @@ counts the top-level keys or items. JSON Extract reads one value out of that
 JSON along a key path — object keys joined by dots, array positions as
 numbers, like scenes.0.name — printing strings bare and arrays one item per
 line on request, with a missing key either stopping the run or leaving the
-text empty. Repeat Text prints the connected text
+text empty. Markdown to Text rewrites the Markdown of a model reply into
+plain text — headings lose their hashes, bold, italic, strikethrough and
+inline code lose their markers, links and images keep their words, quotes
+lose the angle, list markers disappear on request, table rows keep their
+cells, and fenced code passes through untouched; its Marks port counts
+every rewritten construct, and empty text passes through with a zero
+count. Repeat Text prints the connected text
 again the chosen number of times, joined by the separator, for quick
 batches of scene prompts. Pad Lines widens short lines to a width with one
 fill character, from the end, the start or centered around the text, for
@@ -159,7 +165,7 @@ aligned lists and tables; blank and long lines pass through, and its Padded
 port counts the widened lines. Interleave Lines weaves two connected texts
 line by line — first line of Text, first line of With, and so on — then
 follows with the rest when one side runs out; its Lines port counts the weave.
-All twenty-eight run locally.
+All twenty-nine run locally.
 
 Read Wildcards Bank exports the whole wildcards folder — or one subfolder
 bank chosen with the Bank selector — as one structured text, one ## FILE
@@ -549,6 +555,7 @@ class Window(QMainWindow, CanvasMenus):
             "escape": "xml entities json encode markup sanitize characters amp lt gt quotes string url percent encode decode link query escape",
             "jsonfmt": "json format pretty minify validate check indent sort keys parse object api reply linter",
             "jsonget": "json extract get value key path parse pick query api reply nested object array index pull select read field",
+            "mdtext": "markdown md plain formatting strip bold italic links headings code fence clean llm reply unformat rubout html emphasis",
             "repeat": "duplicate multiply copies batch loop again times clone tile variations same text again",
             "pad": "align columns width fill characters table padding right left justify lines space dash center middle",
             "interleave": "weave merge zip alternate two texts blend zigzag braid pair combine drafts lists weave together merge rows",
@@ -1397,6 +1404,7 @@ class Window(QMainWindow, CanvasMenus):
             ("escape", dialogs.escape_settings),
             ("jsonfmt", dialogs.jsonfmt_settings),
             ("jsonget", dialogs.jsonget_settings),
+            ("mdtext", dialogs.mdtext_settings),
             ("repeat", dialogs.repeat_settings),
             ("pad", dialogs.pad_settings),
             ("interleave", dialogs.interleave_settings),

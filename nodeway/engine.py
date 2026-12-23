@@ -49,6 +49,7 @@ from .textops import (
     interleave_lines,
     join_lines,
     list_filter,
+    markdown_text,
     normalize_text,
     number_lines,
     pad_lines,
@@ -408,6 +409,8 @@ def execute(
                 out = format_json(args.get("text", ""), node)
             elif kind == "jsonget":
                 out = extract_json(args.get("text", ""), node)
+            elif kind == "mdtext":
+                out = markdown_text(args.get("text", ""), node)
             elif kind == "repeat":
                 out = repeat_text(args.get("text", ""), node)
             elif kind == "pad":

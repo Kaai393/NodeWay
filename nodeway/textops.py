@@ -913,3 +913,112 @@ def hash_text(text: str, node: dict) -> dict[str, str]:
     if node.get("hashUpper", False):
         value = value.upper()
     return {"text": value, "count": f"{len(text):,}"}
+
+
+# Markdown to Text rewrites the common Markdown of a model reply into plain
+# text. Rules are applied one construct at a time in a fixed order, so every
+# rewrite is counted and nothing is parsed twice.
+MD_HEADING = re.compile(r"^ {0,3}#{1,6} +")
+MD_CLOSE = re.compile(r"\s+#{1,6}\s*$")
+MD_QUOTE = re.compile(r"^ {0,3}> ?")
+MD_RULE = re.compile(r"^ {0,3}(?:(?:- ?){3,}|(?:\* ?){3,}|(?:_ ?){3,})$")
+MD_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+MD_LIST = re.compile(r"^(\s*)([-*+]|\d{1,9}[.)]) +")
+MD_TABLE_SEP = re.compile(r"^\s*\|?(?: *:?-+:? *\|?)+\s*$")
+MD_IMAGE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
+MD_LINK = re.compile(r"\[([^\]]*)\]\(([^)\s]+)[^)]*\)")
+MD_AUTO = re.compile(r"<(https?://[^>\s]+)>")
+MD_BOLD_ITALIC = re.compile(r"\*\*\*([^\s](?:[^*]|\*(?!\*\*))*?)\*\*\*")
+MD_BOLD_STAR = re.compile(r"\*\*([^\s*](?:[^*]|\*(?!\*))*?)\*\*")
+MD_BOLD_UNDER = re.compile(r"(?<!\w)__([^\s_](?:[^_]|_(?!_))*?)__(?!\w)")
+MD_ITALIC_STAR = re.compile(r"\*([^\s*][^*]*?)\*")
+MD_ITALIC_UNDER = re.compile(r"(?<![\w\\])_([^\s_][^_]*?)_(?!\w)")
+MD_STRIKE = re.compile(r"~~([^\s~][^~]*?)~~")
+MD_CODE = re.compile(r"`([^`\n]+)`")
+MD_ESCAPE = re.compile(r"\\([\\`*_{}[\]()#+\-.!|>~])")
+
+
+def markdown_text(text: str, node: dict) -> dict[str, str]:
+    """Rewrite the Markdown of a model reply into plain text.
+
+    Headings lose their hashes, emphasis and inline code lose their markers,
+    images and links keep only their readable words, blockquotes lose the
+    angle, list markers disappear unless Keep list markers is on, and table
+    rows keep their cells with the pipes replaced by two spaces. Fenced code
+    is real code, so the lines between two fences pass through untouched
+    while the fence lines themselves are removed. Separator rows and
+    horizontal rules are spacing, not content, and leave no line behind. A straight rewriting pass, not a full Markdown reader: inline
+    constructs are rewritten in one fixed order — images, links, bold-italic,
+    bold, italic, strikethrough, inline code, resolved escapes — so a marker
+    inside another construct's text is rewritten too. Empty text passes
+    through unchanged with a zero count, exactly as in Escape Text. The
+    Marks port counts every rewritten construct.
+    """
+    marks = 0
+    lines = text.splitlines()
+    tail = "\n" if text.endswith(("\n", "\r\n")) else ""
+    keep_markers = node.get("mdKeepMarkers", False)
+    keep_urls = node.get("mdKeepUrls", False)
+    fenced = False
+    out = []
+    for line in lines:
+        fence = MD_FENCE.match(line)
+        if fence:
+            # A fence opens or closes a code block. The fence line itself is
+            # removed; the code between two fences passes through untouched.
+            fenced = not fenced
+            marks += 1
+            continue
+        if fenced:
+            out.append(line)
+            continue
+        if MD_RULE.match(line):
+            # A horizontal rule separates paragraphs; it leaves no row behind.
+            marks += 1
+            continue
+        if MD_TABLE_SEP.match(line):
+            # The | --- | --- | row under a header carries no data.
+            marks += 1
+            continue
+        if line.lstrip().startswith("|"):
+            # A table data row keeps its cells; the pipes become two spaces.
+            body = line.strip()
+            body = body[1:-1] if body.endswith("|") else body[1:]
+            out.append(body.replace("|", "  ").strip())
+            marks += 1
+            continue
+        quote = MD_QUOTE.sub("", line, count=1)
+        if quote != line:
+            marks += 1
+            line = quote
+        heading = MD_HEADING.sub("", line, count=1)
+        if heading != line:
+            marks += 1
+            line = MD_CLOSE.sub("", heading)
+        marker = MD_LIST.match(line)
+        if marker and not keep_markers:
+            line = marker.group(1) + line[marker.end() :]
+            marks += 1
+
+        def rewrite(pattern, replacement, source):
+            nonlocal marks
+            result, count = pattern.subn(replacement, source)
+            marks += count
+            return result
+
+        line = rewrite(MD_IMAGE, lambda m: m.group(1), line)
+        if keep_urls:
+            line = rewrite(MD_LINK, lambda m: f"{m.group(1)} ({m.group(2)})", line)
+        else:
+            line = rewrite(MD_LINK, lambda m: m.group(1), line)
+        line = rewrite(MD_AUTO, lambda m: m.group(1), line)
+        line = rewrite(MD_BOLD_ITALIC, lambda m: m.group(1), line)
+        line = rewrite(MD_BOLD_STAR, lambda m: m.group(1), line)
+        line = rewrite(MD_BOLD_UNDER, lambda m: m.group(1), line)
+        line = rewrite(MD_ITALIC_STAR, lambda m: m.group(1), line)
+        line = rewrite(MD_ITALIC_UNDER, lambda m: m.group(1), line)
+        line = rewrite(MD_STRIKE, lambda m: m.group(1), line)
+        line = rewrite(MD_CODE, lambda m: m.group(1), line)
+        line = rewrite(MD_ESCAPE, lambda m: m.group(1), line)
+        out.append(line)
+    return {"text": "\n".join(out) + tail, "count": f"{marks:,}"}
