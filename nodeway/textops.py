@@ -41,6 +41,8 @@ JSON_ESCAPES = {
 # Sentence case resumes after these marks; spaces and quotes only delay it.
 SENTENCE_ENDS = ".!?\n。！？"
 QUOTE_MARKS = "\"'([{“”‘’"
+# A curly apostrophe joins a word exactly like the straight one.
+APOSTROPHES = "'’"
 
 
 def search_pattern(node: dict):
@@ -89,9 +91,14 @@ def extract_matches(text: str, node: dict) -> dict[str, str]:
                 # Zero-width matches are positions, not content: skip them.
                 continue
             try:
-                values.append(match.group(group))
+                value = match.group(group)
             except IndexError:
                 raise WorkflowError(f"The pattern has no capture group {group}.") from None
+            if value is None:
+                # An optional group that did not take part is a position, not
+                # content: it joins nothing, exactly like a zero-width match.
+                continue
+            values.append(value)
             if len(values) >= MAX_MATCHES:
                 raise WorkflowError("Too many matches. Make the pattern more specific.")
     except re.error:
@@ -113,20 +120,27 @@ def sort_lines(text: str, node: dict) -> dict[str, str]:
                 seen.add(token)
                 distinct.append(line)
         lines = distinct
-    if node.get("natural"):
 
-        def natural(line: str):
-            # Tagged pairs keep digits and letters comparable: (1, int) vs (0, str).
-            return tuple(
-                (1, int(part)) if part.isdigit() else (0, part.casefold() if fold else part)
-                for part in DIGIT_SPAN.split(line)
-            )
+    def natural(line: str):
+        # Tagged pairs keep digits and letters comparable: (1, int) vs (0, str).
+        return tuple(
+            (1, int(part)) if part.isdigit() else (0, part.casefold() if fold else part)
+            for part in DIGIT_SPAN.split(line)
+        )
 
-        lines.sort(key=natural, reverse=node.get("order", "az") == "za")
+    order = node.get("order", "az")
+    if order in ("short", "long"):
+        # Length order: the shorter or the longer lines come first, and
+        # equally long lines fall back to spelling order in either direction.
+        first = (lambda line: -len(line)) if order == "long" else len
+        tiebreak = natural if node.get("natural") else (str.casefold if fold else str)
+        lines.sort(key=lambda line: (first(line), tiebreak(line)))
+    elif node.get("natural"):
+        lines.sort(key=natural, reverse=order == "za")
     else:
         lines.sort(
             key=str.casefold if fold else None,
-            reverse=node.get("order", "az") == "za",
+            reverse=order == "za",
         )
     tail = "\n" if text.endswith(("\n", "\r\n")) else ""
     return {"text": "\n".join(lines) + tail}
@@ -212,8 +226,9 @@ def change_case(text: str, node: dict) -> dict[str, str]:
         for ch in text:
             if ch.isalpha():
                 # A word starts after anything but a letter, digit or apostrophe,
-                # so "don't" keeps its s and "well-known" capitalizes both parts.
-                head = not (previous.isalnum() or previous == "'")
+                # so "don't" and "don’t" keep their s and "well-known"
+                # capitalizes both parts.
+                head = not (previous.isalnum() or previous in APOSTROPHES)
                 out.append(ch.upper() if head else ch.lower())
             else:
                 out.append(ch)
@@ -517,6 +532,42 @@ def reverse_lines(text: str, node: dict) -> dict[str, str]:
     # line there is nothing left to terminate, so no lone newline survives.
     tail = "\n" if lines and text.endswith(("\n", "\r\n")) else ""
     return {"text": "\n".join(lines) + tail, "count": f"{len(lines):,}"}
+
+
+def split_text(text: str, node: dict) -> dict[str, str]:
+    """Cut the connected text into lines on a separator — the inverse of Join.
+
+    Trim takes spaces, tabs and line breaks from the ends of every part, so
+    the words themselves are never touched. Empty parts — the gaps between
+    two neighboring separators, or around the ends — are dropped unless the
+    node asks to keep them. A final newline is a terminator of the last line,
+    not part of any piece, so it never survives into the result.
+    """
+    separator = node.get("separator", ",")
+    if not separator:
+        raise WorkflowError("Choose a separator. Empty text cannot be split.")
+    parts = text.split(separator)
+    if node.get("trim", True):
+        parts = [part.strip() for part in parts]
+    if not node.get("keepEmpty", False):
+        # An empty part is a gap between separators, not content.
+        parts = [part for part in parts if part]
+    return {"text": "\n".join(parts), "count": f"{len(parts):,}"}
+
+
+def filter_lines(text: str, node: dict) -> dict[str, str]:
+    """Keep the lines that contain a match — or drop exactly those with Remove.
+
+    Each line is searched on its own, so ^ and $ anchor at that line's ends
+    without any extra flags. A line is kept or dropped whole; the words are
+    never rewritten. When every line is dropped there is nothing to
+    terminate, so no lone trailing newline survives.
+    """
+    engine = search_pattern(node)
+    remove = node.get("invert", False)
+    kept = [line for line in text.splitlines() if bool(engine.search(line)) != remove]
+    tail = "\n" if kept and text.endswith(("\n", "\r\n")) else ""
+    return {"text": "\n".join(kept) + tail, "count": f"{len(kept):,}"}
 
 
 def escape_text(text: str, node: dict) -> dict[str, str]:

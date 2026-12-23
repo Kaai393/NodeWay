@@ -37,7 +37,7 @@ GROUPS = (
         "text",
         ("text", "read_text", "combine", "xml", "save_text", "display", "template", "escape"),
     ),
-    ("Text tools", "replace", ("replace", "extract", "normalize", "truncate", "case", "wrap")),
+    ("Text tools", "replace", ("replace", "extract", "filter", "normalize", "truncate", "case", "wrap", "split")),
     (
         "Lines",
         "sort",

@@ -23,6 +23,8 @@ TITLES = {
     "xml": "XML Parser",
     "replace": "Replace Text",
     "extract": "Extract Matches",
+    "filter": "Filter Lines",
+    "split": "Split Text",
     "stats": "Text Statistics",
     "sort": "Sort Lines",
     "truncate": "Truncate Text",
@@ -59,6 +61,7 @@ TITLES = {
 TEXT_TOOLS = (
     "replace",
     "extract",
+    "filter",
     "stats",
     "sort",
     "truncate",
@@ -76,12 +79,13 @@ TEXT_TOOLS = (
     "dedupe",
     "reverse",
     "escape",
+    "split",
 )
 # Replace Text and Extract Matches share the search fields.
 SEARCHERS = ("replace", "extract")
 # Sort Lines, Truncate Text, Normalize Text, Change Case and Shuffle Lines have
 # their own small settings.
-ORDERS = ("az", "za")
+ORDERS = ("az", "za", "short", "long")
 LIMITS = ("words", "characters")
 BLANK_MODES = ("keep", "collapse", "remove")
 CASE_MODES = ("upper", "lower", "title", "sentence")
@@ -165,6 +169,9 @@ DEFAULT_GENERATION = {
     "useAnonymous": False,
 }
 SEPARATORS = {"Blank line": "\n\n", "New line": "\n", "Space": " ", "Comma": ", ", "None": ""}
+# Split Text cuts on these named separators. The comma is bare so a list
+# without spaces still splits; Trim parts cleans the rest.
+SPLIT_SEPARATORS = {"Comma": ",", "Semicolon": ";", "New line": "\n", "Blank line": "\n\n", "Space": " "}
 MAX_BYTES = 16 * 1024 * 1024
 ID = re.compile(r"[a-zA-Z0-9_-]{1,80}")
 
@@ -258,6 +265,10 @@ def make_node(kind: str, x: int, y: int) -> dict:
         node.update(escapeMode="xml", escapeQuotes=False)
     elif kind == "join":
         node.update(separator=", ", skipEmpty=False, trim=False)
+    elif kind == "split":
+        node.update(separator=",", trim=True, keepEmpty=False)
+    elif kind == "filter":
+        node.update(pattern="", invert=False)
     elif kind == "dedupe":
         node.update(ignoreCase=False)
     elif kind == "reverse":
@@ -328,7 +339,8 @@ def ports(node: dict, output: bool) -> list[str]:
             return ["image"]
         if k == "history":
             return ["history"]
-        if k in ("replace", "extract", "wordfreq", "diff", "slice", "escape"):
+        if k in ("replace", "extract", "wordfreq", "diff", "slice", "escape", "split", "filter"):
+            # A counted result as text: matches, joins, kept lines or parts.
             return ["text", "count"]
         if k in ("join", "dedupe", "reverse"):
             # The joined parts, removed repeats or flipped lines as text.
@@ -568,6 +580,8 @@ def validate(doc: dict) -> dict:
                         "natural",
                         "context",
                         "keepUnused",
+                        "invert",
+                        "keepEmpty",
                         "mode",
                         "sliceCount",
                         "indentWidth",
@@ -683,6 +697,13 @@ def validate(doc: dict) -> dict:
                 string(n.get("pattern", ""), 10000)
                 for key in ("isRegex", "ignoreCase", "multiline"):
                     check(type(n.get(key, False)) is bool)
+            elif n["kind"] == "filter":
+                # Filter Lines shares the search fields, but matches each line
+                # on its own, so per-line boundary flags do not apply.
+                string(n.get("pattern", ""), 10000)
+                for key in ("isRegex", "ignoreCase", "invert"):
+                    check(type(n.get(key, False)) is bool)
+                check("multiline" not in n)
             else:
                 check(not {"pattern", "isRegex", "multiline"}.intersection(n))
                 if n["kind"] in ("sort", "wordfreq", "dedupe"):
@@ -743,9 +764,10 @@ def validate(doc: dict) -> dict:
                 ):
                     check(type(n.get(key, default)) is bool)
             else:
-                if n["kind"] == "join":
-                    # Join trims the ends of each line before assembling them.
-                    check(type(n.get("trim", False)) is bool)
+                if n["kind"] in ("join", "split"):
+                    # Join trims line ends before assembling; Split trims each
+                    # part after cutting. Both keep the field off other kinds.
+                    check(type(n.get("trim", n["kind"] == "split")) is bool)
                     check(
                         {
                             "endings",
@@ -804,6 +826,17 @@ def validate(doc: dict) -> dict:
                 check(type(n.get("keepUnused", False)) is bool)
             else:
                 check("keepUnused" not in n)
+            if n["kind"] == "filter":
+                # Invert turns keep-matching into remove-matching.
+                check(type(n.get("invert", False)) is bool)
+            else:
+                check("invert" not in n)
+            if n["kind"] == "split":
+                # Empty parts are kept only on request; trim defaults to on.
+                check(type(n.get("keepEmpty", False)) is bool)
+                check(type(n.get("trim", True)) is bool)
+            else:
+                check("keepEmpty" not in n)
             if n["kind"] == "slice":
                 check(n.get("mode", "first") in SLICE_MODES)
                 number = n.get("sliceCount", 5)

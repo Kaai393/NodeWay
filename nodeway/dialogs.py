@@ -50,6 +50,7 @@ from .model import (
     HORDE_MODELS,
     IMAGE_RULES,
     SEPARATORS,
+    SPLIT_SEPARATORS,
     TITLES,
     VISION_PORTS,
     WorkflowError,
@@ -708,9 +709,17 @@ def sort_settings(owner, node):
     )
     order = QComboBox()
     order.setAccessibleName("Sort order")
-    order.addItem("A → Z")
-    order.addItem("Z → A")
-    order.setCurrentIndex(1 if node.get("order", "az") == "za" else 0)
+    for text, value in (
+        ("A → Z", "az"),
+        ("Z → A", "za"),
+        ("Shortest first", "short"),
+        ("Longest first", "long"),
+    ):
+        order.addItem(text, value)
+    order.setCurrentIndex(max(0, order.findData(node.get("order", "az"))))
+    order.setToolTip(
+        "Length order compares line length; equally long lines fall back to A → Z."
+    )
     form.fields.addRow("Order", order)
     unique = QCheckBox("Unique lines")
     unique.setChecked(node.get("unique", False))
@@ -721,11 +730,14 @@ def sort_settings(owner, node):
     form.fields.addRow(fold)
     natural = QCheckBox("Natural numbers")
     natural.setChecked(node.get("natural", False))
-    natural.setToolTip("Compare digit runs as numbers, so page 2 sorts before page 10.")
+    natural.setToolTip(
+        "Compare digit runs as numbers, so page 2 sorts before page 10. "
+        "In length order it breaks ties between equally long lines."
+    )
     form.fields.addRow(natural)
     if form.exec():
         return {
-            "order": "za" if order.currentIndex() else "az",
+            "order": order.itemData(order.currentIndex()),
             "unique": unique.isChecked(),
             "ignoreCase": fold.isChecked(),
             "natural": natural.isChecked(),
@@ -1179,8 +1191,9 @@ def reverse_settings(owner, node):
         return {"skipEmpty": blanks.isChecked()}
 
 
-def _pick_separator(owner, combo, text, current):
+def _pick_separator(owner, combo, text, current, table=None):
     """Track the live separator choice while the form stays open."""
+    named = table if table is not None else SEPARATORS
     if text != "Custom…":
         # A named choice replaces any earlier custom value.
         combo.setProperty("custom", None)
@@ -1196,7 +1209,7 @@ def _pick_separator(owner, combo, text, current):
     )
     if value is not None:
         stored = value.replace("\\n", "\n")
-        name = next((k for k, v in SEPARATORS.items() if v == stored), None)
+        name = next((k for k, v in named.items() if v == stored), None)
         combo.blockSignals(True)
         if name:
             combo.setCurrentText(name)
@@ -1205,6 +1218,83 @@ def _pick_separator(owner, combo, text, current):
             combo.setCurrentText(stored.replace("\n", "\\n")[:20])
             combo.setProperty("custom", stored)
         combo.blockSignals(False)
+
+
+def split_settings(owner, node):
+    form = Form(
+        owner,
+        "Split Text",
+        "Cut the connected text into lines wherever the separator appears — "
+        "the inverse of Join Lines. Trim removes spaces, tabs and line breaks "
+        "from the ends of every part, and empty parts are dropped unless you "
+        "ask to keep them as blank lines.",
+    )
+    value = node.get("separator", ",")
+    separator = QComboBox()
+    separator.setAccessibleName("Separator")
+    separator.addItems([*SPLIT_SEPARATORS, "Custom…"])
+    separator.setCurrentText(next((k for k, v in SPLIT_SEPARATORS.items() if v == value), "Custom…"))
+    separator.textActivated.connect(
+        lambda text: _pick_separator(owner, separator, text, value, SPLIT_SEPARATORS)
+    )
+    form.fields.addRow("Separator", separator)
+    trim = QCheckBox("Trim parts")
+    trim.setChecked(node.get("trim", True))
+    trim.setToolTip("Remove spaces, tabs and line breaks from the ends of every part.")
+    form.fields.addRow(trim)
+    empties = QCheckBox("Keep empty parts")
+    empties.setChecked(node.get("keepEmpty", False))
+    empties.setToolTip(
+        "Keep the gaps between neighboring separators as blank lines, instead of dropping them."
+    )
+    form.fields.addRow(empties)
+    if form.exec():
+        custom = separator.property("custom")
+        chosen = (
+            custom
+            if custom is not None
+            else SPLIT_SEPARATORS.get(separator.currentText(), node.get("separator", ","))
+        )
+        return {
+            "separator": chosen,
+            "trim": trim.isChecked(),
+            "keepEmpty": empties.isChecked(),
+        }
+
+
+def filter_settings(owner, node):
+    form = Form(
+        owner,
+        "Filter Lines",
+        "Keep the lines that contain a match — or remove exactly those lines. "
+        "Each line is searched on its own, so ^ and $ anchor at that line's "
+        "ends without extra flags. The Kept port carries the number of lines "
+        "left after the filter.",
+    )
+    pattern = QPlainTextEdit(node.get("pattern", ""))
+    pattern.setAccessibleName("Search for")
+    pattern.setFixedHeight(72)
+    pattern.setPlaceholderText("Search for…")
+    form.fields.addRow("Search for", pattern)
+    regex = QCheckBox("Regular expression")
+    regex.setChecked(node.get("isRegex", False))
+    form.fields.addRow(regex)
+    icase = QCheckBox("Ignore case")
+    icase.setChecked(node.get("ignoreCase", False))
+    form.fields.addRow(icase)
+    remove = QCheckBox("Remove matching lines")
+    remove.setChecked(node.get("invert", False))
+    remove.setToolTip(
+        "Drop the lines that match and keep every other line, instead of keeping the matches."
+    )
+    form.fields.addRow(remove)
+    if form.exec():
+        return {
+            "pattern": pattern.toPlainText(),
+            "isRegex": regex.isChecked(),
+            "ignoreCase": icase.isChecked(),
+            "invert": remove.isChecked(),
+        }
 
 
 def row_settings(owner, row, name, index, count):

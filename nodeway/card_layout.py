@@ -18,6 +18,8 @@ MIN_WIDTHS = {
     "xml": 246,
     "replace": 278,
     "extract": 278,
+    "filter": 278,
+    "split": 250,
     "stats": 252,
     "sort": 250,
     "truncate": 260,

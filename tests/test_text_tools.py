@@ -1,4 +1,4 @@
-"""Offline coverage for the nineteen local text tools."""
+"""Offline coverage for the twenty-one local text tools."""
 
 import os
 import unittest
@@ -27,6 +27,7 @@ from nodeway.textops import (
     dedupe_lines,
     escape_text,
     extract_matches,
+    filter_lines,
     fill_template,
     indent_lines,
     join_lines,
@@ -37,6 +38,7 @@ from nodeway.textops import (
     shuffle_lines,
     slice_lines,
     sort_lines,
+    split_text,
     text_stats,
     truncate_text,
     word_frequency,
@@ -138,6 +140,17 @@ class TextOperations(unittest.TestCase):
         node.update(pattern="(?:)")
         self.assertEqual(extract_matches("abc", node), {"text": "", "count": "0"})
 
+    def test_extract_skips_optional_groups_that_did_not_match(self):
+        node = make_node("extract", 0, 0)
+        # An optional group that skipped a match is a position without content:
+        # it joins nothing instead of crashing the run.
+        node.update(pattern=r"(a)(x)?", isRegex=True, capture=2)
+        self.assertEqual(extract_matches("a ax a", node), {"text": "x", "count": "1"})
+        node.update(pattern=r"(\w)-(\d+)?", capture=2)
+        self.assertEqual(
+            extract_matches("v1- and v2-3", node), {"text": "3", "count": "1"}
+        )
+
     def test_extract_multiline_line_boundaries(self):
         node = make_node("extract", 0, 0)
         node.update(pattern=r"^\w+", isRegex=True, separator=", ")
@@ -171,6 +184,38 @@ class TextOperations(unittest.TestCase):
         # A trailing newline survives; empty lines are kept as lines.
         self.assertEqual(sort_lines("b\na\n", node)["text"], "a\nb\n")
         self.assertEqual(sort_lines("", node)["text"], "")
+
+    def test_sort_length_orders_fall_back_to_spelling(self):
+        node = make_node("sort", 0, 0)
+        node.update(order="short")
+        self.assertEqual(
+            sort_lines("banana\nkiwi\napple\nfig\n", node)["text"].splitlines(),
+            ["fig", "kiwi", "apple", "banana"],
+        )
+        node.update(order="long")
+        self.assertEqual(
+            sort_lines("banana\nkiwi\napple\nfig\n", node)["text"].splitlines(),
+            ["banana", "apple", "kiwi", "fig"],
+        )
+        # Equally long lines fall back to A → Z in either direction, and
+        # Ignore case only changes the comparison, never the spelling.
+        node.update(order="short", ignoreCase=True)
+        self.assertEqual(
+            sort_lines("bb\nAA\naa\nAA\n", node)["text"].splitlines(),
+            ["AA", "aa", "AA", "bb"],
+        )
+        # Natural numbers breaks ties between equally long lines.
+        node.update(order="short", ignoreCase=False, natural=True)
+        self.assertEqual(
+            sort_lines("a10\na2\nbb\na1\n", node)["text"].splitlines(),
+            ["a1", "a2", "bb", "a10"],
+        )
+        # Unique and length order combine: the first copy wins before sorting.
+        node.update(order="long", natural=False, unique=True, ignoreCase=True)
+        self.assertEqual(
+            sort_lines("bb\nAA\naa\nAA\ncc\n", node)["text"].splitlines(),
+            ["AA", "bb", "cc"],
+        )
 
     def test_sort_natural_numbers(self):
         node = make_node("sort", 0, 0)
@@ -273,6 +318,11 @@ class TextOperations(unittest.TestCase):
         self.assertEqual(
             change_case("don't well-known O'BRIEN", node),
             {"text": "Don't Well-Known O'brien"},
+        )
+        # A curly apostrophe joins the word exactly like the straight one.
+        self.assertEqual(
+            change_case("don’t well—known o’brien", node),
+            {"text": "Don’t Well—Known O’brien"},
         )
         node.update(letterCase="sentence")
         self.assertEqual(
@@ -612,6 +662,81 @@ class TextOperations(unittest.TestCase):
         )
         self.assertEqual(reverse_lines("\n \n", node), {"text": "", "count": "0"})
 
+    def test_split_text_separator_trim_and_empties(self):
+        node = make_node("split", 0, 0)
+        # The bare comma splits lists with or without spaces; trim cleans up.
+        self.assertEqual(
+            split_text("red, blue ,green", node),
+            {"text": "red\nblue\ngreen", "count": "3"},
+        )
+        # Empty parts — the gaps between neighboring separators — are dropped.
+        self.assertEqual(
+            split_text("a,b,,c,", node), {"text": "a\nb\nc", "count": "3"}
+        )
+        node.update(keepEmpty=True)
+        self.assertEqual(
+            split_text("a,b,,c,", node), {"text": "a\nb\n\nc\n", "count": "5"}
+        )
+        # Trim takes line breaks too, so a blank-line separator keeps paragraphs.
+        node.update(separator="\n\n", keepEmpty=False)
+        self.assertEqual(
+            split_text("para one\n\n\n\npara two", node),
+            {"text": "para one\npara two", "count": "2"},
+        )
+        # Without trim the parts keep their exact spacing at the ends.
+        node.update(separator=",", trim=False, keepEmpty=False)
+        self.assertEqual(
+            split_text("a , b", node), {"text": "a \n b", "count": "2"}
+        )
+        # A final newline is a terminator, not an empty part.
+        node.update(trim=True)
+        self.assertEqual(split_text("a,b\n", node), {"text": "a\nb", "count": "2"})
+        self.assertEqual(split_text("", node), {"text": "", "count": "0"})
+        self.assertEqual(split_text("no separator", node)["count"], "1")
+        # The empty separator cannot cut anything: the run stops with a message.
+        node.update(separator="")
+        with self.assertRaises(WorkflowError):
+            split_text("abc", node)
+
+    def test_filter_lines_keeps_removes_and_anchors(self):
+        node = make_node("filter", 0, 0)
+        node.update(pattern="todo")
+        self.assertEqual(
+            filter_lines("keep\nTODO: fix\nkeep too\ntodo list\n", node),
+            {"text": "todo list\n", "count": "1"},
+        )
+        # Ignore case compares without changing the lines.
+        node.update(ignoreCase=True)
+        self.assertEqual(
+            filter_lines("keep\nTODO: fix\nkeep too\ntodo list\n", node),
+            {"text": "TODO: fix\ntodo list\n", "count": "2"},
+        )
+        # Remove matching lines keeps everything else instead.
+        node.update(invert=True)
+        self.assertEqual(
+            filter_lines("keep\nTODO: fix\nkeep too\ntodo list\n", node),
+            {"text": "keep\nkeep too\n", "count": "2"},
+        )
+        # Each line is searched on its own: ^ and $ anchor at its ends.
+        node.update(pattern=r"^\d+$", isRegex=True, invert=False, ignoreCase=False)
+        self.assertEqual(
+            filter_lines("123\nabc\n45\nx1\n", node),
+            {"text": "123\n45\n", "count": "2"},
+        )
+        # Literal mode finds exactly what is typed, and an empty pattern is
+        # an error, exactly as in Replace Text.
+        node.update(pattern="[a]", isRegex=False)
+        self.assertEqual(
+            filter_lines("[a]\na\n", node), {"text": "[a]\n", "count": "1"}
+        )
+        node.update(pattern="")
+        with self.assertRaises(WorkflowError):
+            filter_lines("abc", node)
+        # A pattern that matches nothing keeps nothing, and no lone newline
+        # survives when every line is dropped.
+        node.update(pattern="zzz")
+        self.assertEqual(filter_lines("a\nb\n", node), {"text": "", "count": "0"})
+
 
 class ToolWorkflows(unittest.TestCase):
     def setUp(self):
@@ -793,6 +918,50 @@ class ToolWorkflows(unittest.TestCase):
         self.assertEqual(values["swap"]["count"], "4")
         validate(graph)
 
+    def test_split_filter_chain_with_count_ports(self):
+        doc = blank()
+        append(doc, "text", "tags", text="red, green, red , blue, GREEN")
+        append(doc, "split", "cut", 400, 0, separator=",")
+        append(doc, "filter", "pick", 700, 0, pattern="red", ignoreCase=True)
+        append(doc, "display", "out", 1000, 0)
+        append(doc, "display", "counted", 1000, 300)
+        connect(doc, "tags", "text", "cut", "text")
+        connect(doc, "cut", "text", "pick", "text")
+        connect(doc, "pick", "text", "out", "text")
+        connect(doc, "pick", "count", "counted", "text")
+        _, values = self.run_doc(doc)
+        # Split trims each part and drops empties; filter keeps the red tags.
+        # The split result carries no trailing newline, so neither does the
+        # filtered one.
+        self.assertEqual(values["cut"]["text"], "red\ngreen\nred\nblue\nGREEN")
+        self.assertEqual(values["cut"]["count"], "5")
+        self.assertEqual(values["pick"]["text"], "red\nred")
+        self.assertEqual(values["pick"]["count"], "2")
+        self.assertEqual(values["counted"]["text"], "2")
+        cut, pick = (node_by_id(doc, key) for key in ("cut", "pick"))
+        self.assertEqual(ports(cut, True), ["text", "count"])
+        self.assertEqual(ports(pick, True), ["text", "count"])
+        self.assertEqual(ports(pick, False), ["text"])
+        validate(doc)
+        # The empty separator cannot cut: the run stops locally with a message.
+        node_by_id(doc, "cut").update(separator="")
+        with self.assertRaises(WorkflowError):
+            self.run_doc(doc)
+
+    def test_sort_length_chain(self):
+        doc = blank()
+        append(doc, "text", "notes", text="elephant\ncat\ndog\nhippopotamus")
+        append(doc, "sort", "short", 400, 0, order="short")
+        append(doc, "display", "out", 700, 0)
+        connect(doc, "notes", "text", "short", "text")
+        connect(doc, "short", "text", "out", "text")
+        _, values = self.run_doc(doc)
+        # Shortest first: cat and dog (3), elephant (8), hippopotamus (12).
+        self.assertEqual(values["short"]["text"], "cat\ndog\nelephant\nhippopotamus")
+        node_by_id(doc, "short").update(order="long")
+        _, values = self.run_doc(doc)
+        self.assertEqual(values["short"]["text"], "hippopotamus\nelephant\ncat\ndog")
+
     def test_sort_and_truncate_chain(self):
         doc = tool_inputs()
         append(doc, "sort", "lines", 400, 0, order="az")
@@ -882,6 +1051,7 @@ class ToolWorkflows(unittest.TestCase):
             (
                 "replace",
                 "extract",
+                "filter",
                 "stats",
                 "sort",
                 "truncate",
@@ -899,6 +1069,7 @@ class ToolWorkflows(unittest.TestCase):
                 "dedupe",
                 "reverse",
                 "escape",
+                "split",
             ),
         )
         for kind in TEXT_TOOLS:
@@ -916,6 +1087,8 @@ class ToolWorkflows(unittest.TestCase):
             multiline=True,
         )
         append(doc, "sort", "lines", order="za", unique=True, ignoreCase=True)
+        append(doc, "sort", "bylength", order="short")
+        append(doc, "sort", "byheight", order="long", natural=True)
         append(doc, "truncate", "trim", limit=50, by="characters", marker="…")
         append(
             doc,
@@ -939,6 +1112,16 @@ class ToolWorkflows(unittest.TestCase):
         append(doc, "indent", "shift", indentWidth=16, dedent=True)
         append(doc, "escape", "markup", escapeMode="json", escapeQuotes=True)
         append(doc, "join", "merge", separator=" ", skipEmpty=True, trim=True)
+        append(doc, "split", "cut", separator=";", trim=False, keepEmpty=True)
+        append(
+            doc,
+            "filter",
+            "pick",
+            pattern="todo",
+            isRegex=True,
+            ignoreCase=True,
+            invert=True,
+        )
         append(doc, "dedupe", "unique", ignoreCase=True)
         append(doc, "reverse", "flip", skipEmpty=True)
         append(doc, "sort", "natural", order="az", natural=True)
@@ -1007,6 +1190,16 @@ class ToolWorkflows(unittest.TestCase):
             ("join", {"skipEmpty": "yes"}),
             ("dedupe", {"ignoreCase": 1}),
             ("reverse", {"skipEmpty": 1}),
+            ("split", {"keepEmpty": 1}),
+            ("split", {"trim": 1}),
+            ("split", {"skipEmpty": True}),
+            ("split", {"separator": "x" * 10001}),
+            ("filter", {"pattern": "a" * 10001}),
+            ("filter", {"isRegex": 1}),
+            ("filter", {"invert": 1}),
+            ("filter", {"multiline": True}),
+            ("filter", {"replacement": "no"}),
+            ("sort", {"order": "widest"}),
         ):
             with self.subTest(kind=kind, extra=extra):
                 doc = blank()
@@ -1049,6 +1242,16 @@ class ToolWorkflows(unittest.TestCase):
             ("reverse", {"pick": 3}),
             ("reverse", {"trim": True}),
             ("slice", {"trim": True}),
+            ("join", {"keepEmpty": True}),
+            ("split", {"invert": True}),
+            ("split", {"pattern": "a"}),
+            ("split", {"isRegex": True}),
+            ("filter", {"keepEmpty": True}),
+            ("filter", {"skipEmpty": True}),
+            ("filter", {"capture": 1}),
+            ("text", {"invert": True}),
+            ("text", {"keepEmpty": True}),
+            ("join", {"keepUnused": True}),
         ):
             with self.subTest(kind=kind, leak=leak):
                 doc = blank()
@@ -1240,6 +1443,41 @@ class ToolDesktop(unittest.TestCase):
         )
         toggle.setChecked(True)
         self.assertTrue(node_by_id(w.doc, keys["reverse"])["skipEmpty"])
+        # The two newest tools patch their inline controls immediately too.
+        split_card = w.view.cards[keys["split"]].widget()
+        combo = next(
+            c for c in split_card.findChildren(QComboBox) if c.accessibleName() == "Split separator"
+        )
+        self.assertEqual(combo.currentText(), "Comma")  # the default "," separator
+        # Choosing a named separator patches the node; the signal is what the
+        # real combo emits on a user pick.
+        combo.textActivated.emit("New line")
+        self.assertEqual(node_by_id(w.doc, keys["split"])["separator"], "\n")
+        toggle = next(
+            b for b in split_card.findChildren(QCheckBox) if b.text() == "Keep empty parts"
+        )
+        toggle.setChecked(True)
+        self.assertTrue(node_by_id(w.doc, keys["split"])["keepEmpty"])
+        toggle = next(
+            b for b in split_card.findChildren(QCheckBox) if b.text() == "Trim parts"
+        )
+        toggle.setChecked(False)
+        self.assertFalse(node_by_id(w.doc, keys["split"])["trim"])
+        filter_card = w.view.cards[keys["filter"]].widget()
+        field = next(
+            f
+            for f in filter_card.findChildren(QPlainTextEdit)
+            if f.accessibleName() == "Search for"
+        )
+        field.setPlainText("a")
+        self.assertEqual(node_by_id(w.doc, keys["filter"])["pattern"], "a")
+        toggle = next(
+            b for b in filter_card.findChildren(QCheckBox) if b.text() == "Remove matching lines"
+        )
+        toggle.setChecked(True)
+        self.assertTrue(node_by_id(w.doc, keys["filter"])["invert"])
+        toggle.setChecked(False)
+        self.assertFalse(node_by_id(w.doc, keys["filter"])["invert"])
         # Compare needs both inputs; wire the same source into A and B.
         w.wire(keys["text"], "text", keys["diff"], "a")
         w.wire(keys["text"], "text", keys["diff"], "b")
@@ -1277,13 +1515,18 @@ class ToolDesktop(unittest.TestCase):
         # A wired against itself: identical texts produce an empty diff.
         self.assertEqual(w.results[keys["diff"]]["text"], "")
         self.assertEqual(w.results[keys["diff"]]["count"], "0")
+        # The single-line draft splits to one part and survives its own filter.
+        self.assertEqual(w.results[keys["split"]]["text"], "draft")
+        self.assertEqual(w.results[keys["split"]]["count"], "1")
+        self.assertEqual(w.results[keys["filter"]]["text"], "draft")
+        self.assertEqual(w.results[keys["filter"]]["count"], "1")
         w.patch(keys["truncate"], {"limit": 1})  # "draft" has one word: no cut
         QTest.qWait(20)
         w.run()
         self.wait_run()
         self.assertEqual(w.results[keys["truncate"]]["text"], "draft")
         w.switch(1)
-        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 20)
+        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 22)
         w.switch(0)
 
     def test_extract_settings_dialog_separator_flow(self):
@@ -1330,11 +1573,13 @@ class ToolDesktop(unittest.TestCase):
             dedupe_settings,
             diff_settings,
             escape_settings,
+            filter_settings,
             indent_settings,
             join_settings,
             number_settings,
             reverse_settings,
             slice_settings,
+            split_settings,
             template_settings,
             wrap_settings,
             wordfreq_settings,
@@ -1353,6 +1598,8 @@ class ToolDesktop(unittest.TestCase):
             ("join", "merge"),
             ("dedupe", "unique"),
             ("reverse", "flip"),
+            ("split", "cut"),
+            ("filter", "pick"),
         ):
             w.add_node(kind)
             QTest.qWait(10)
@@ -1400,6 +1647,14 @@ class ToolDesktop(unittest.TestCase):
                 reverse_settings(w, node_by_id(w.doc, keys["reverse"])),
                 {"skipEmpty": False},
             )
+            self.assertEqual(
+                split_settings(w, node_by_id(w.doc, keys["split"])),
+                {"separator": ",", "trim": True, "keepEmpty": False},
+            )
+            self.assertEqual(
+                filter_settings(w, node_by_id(w.doc, keys["filter"])),
+                {"pattern": "", "isRegex": False, "ignoreCase": False, "invert": False},
+            )
         # Each dialog patches its own node through the Lite Settings button.
         with patch.object(Form, "exec", return_value=True):
             w.text_options(keys["number"])
@@ -1411,6 +1666,12 @@ class ToolDesktop(unittest.TestCase):
             w.text_options(keys["join"])
         self.assertEqual(node_by_id(w.doc, keys["join"])["separator"], ", ")
         self.assertTrue(node_by_id(w.doc, keys["join"])["lite"])
+        with patch.object(Form, "exec", return_value=True):
+            w.text_options(keys["split"])
+        self.assertEqual(node_by_id(w.doc, keys["split"])["separator"], ",")
+        with patch.object(Form, "exec", return_value=True):
+            w.text_options(keys["filter"])
+        self.assertEqual(node_by_id(w.doc, keys["filter"])["invert"], False)
 
     def test_example_opens_runs_and_reports(self):
         from nodeway.examples import open_example

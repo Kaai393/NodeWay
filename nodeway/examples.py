@@ -30,6 +30,11 @@ EXAMPLES = {
         "template",
         "Assemble a brief from three inputs, then keep the top lines. Fully offline.",
     ),
+    "tag-cleanup": (
+        "Tag cleanup",
+        "split",
+        "Split a copied tag line, drop the unwanted tags, sort and rejoin. Fully offline.",
+    ),
     "simple-chat": (
         "Simple Chat",
         "chat",

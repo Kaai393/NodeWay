@@ -28,7 +28,7 @@ def pixels(rgb):
 class Examples(unittest.TestCase):
     def test_read_only_graphs_are_never_installed_or_reused(self):
         store = isolated(self)
-        self.assertEqual(len(EXAMPLES), 11)
+        self.assertEqual(len(EXAMPLES), 12)
         self.assertEqual({p.stem for p in ROOT.joinpath("examples").glob("*.json")}, set(EXAMPLES))
         for key in EXAMPLES:
             a, b = open_example(key), open_example(key)
@@ -77,6 +77,22 @@ class Examples(unittest.TestCase):
         self.assertEqual(results["tally"]["count"], "32")  # distinct words of four letters or more
         for line in ("Words: 57", "Lines: 7", "Sentences: 4", "Paragraphs: 3"):
             self.assertIn(line, results["report"]["text"])
+
+    def test_tag_cleanup_splits_filters_and_rejoins_offline(self):
+        store = isolated(self)
+        doc = open_example("tag-cleanup")
+        _, results = execute(doc, root=store.root)
+        # Ten tags are cut apart; three unwanted ones are removed, three
+        # repeats are dropped, and the rest is sorted and rejoined.
+        self.assertEqual(results["split"]["count"], "10")
+        self.assertEqual(results["clean"]["text"], "masterpiece\nbest quality\nmasterpiece\nsolo\nbest quality\ndetailed background\nsolo")
+        self.assertEqual(results["clean"]["count"], "7")
+        self.assertEqual(results["unique"]["count"], "3")
+        self.assertEqual(
+            results["preview"]["text"],
+            "best quality, detailed background, masterpiece, solo",
+        )
+        self.assertIn("Words: 6", results["measure"]["text"])
 
     def test_random_prompt_parts_draws_and_measures_offline(self):
         store = isolated(self)

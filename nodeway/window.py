@@ -43,6 +43,7 @@ from .model import (
     IMAGE_VIEWS,
     LLM_KINDS,
     SEPARATORS,
+    SPLIT_SEPARATORS,
     ST_KINDS,
     TITLES,
     WorkflowError,
@@ -69,7 +70,7 @@ log = logging.getLogger(__name__)
 
 HELP = f"""NodeWay {__version__}   ·   Desktop shortcuts
 
-Open Examples in the Workflow Library for eleven editable starters.
+Open Examples in the Workflow Library for twelve editable starters.
 Right-click one to open directly in Lite. Simple Chat opens in Chat.
 Text Input always saves your text. Use blank inputs for templates.
 Drag a lower-right grip to resize, or a right or bottom edge to change
@@ -98,10 +99,14 @@ successful run.
 Replace Text swaps every occurrence of a search — literal or regex, with
 optional case folding and per-line ^ and $ — and counts the substitutions
 on its Replaced port. Extract Matches pulls each match out with a separator
-and optional capture group. Text Statistics measures words, characters,
-lines, sentences, paragraphs and reading time. Sort Lines reorders whole
-lines, can drop duplicates and can compare digit runs as numbers; Truncate
-Text keeps a prefix of whole words or exact characters and marks a cut.
+and optional capture group; a group that skipped a match joins nothing.
+Filter Lines keeps the lines that contain a match — or removes exactly
+those with Remove — and counts what it kept on its Kept port. Text
+Statistics measures words, characters, lines, sentences, paragraphs and
+reading time. Sort Lines reorders whole lines, can drop duplicates, can
+compare digit runs as numbers, and can rank by line length, shortest or
+longest first; Truncate Text keeps a prefix of whole words or exact
+characters and marks a cut.
 Normalize Text tidies spacing, line endings and blank lines. Change Case
 re-letters as upper, lower, title or sentence case. Shuffle Lines reorders
 lines at random, with a repeatable seed and an optional pick. Wrap Text
@@ -118,12 +123,16 @@ Indent Lines adds or removes leading spaces on every line; blank lines keep
 their place and a line with less indentation loses only what it has. Escape
 Text rewrites the characters that break XML or JSON in one pass, so nothing
 is escaped twice, and counts them on its Characters port.
+Split Text cuts the connected text into lines wherever a separator appears
+— comma, semicolon, new line, blank line, space or any custom text — the
+inverse of Join Lines; Trim parts cleans the ends, empty parts are dropped
+unless kept, and its Parts port counts the pieces.
 Join Lines merges every line into one string with a separator, optionally
 skipping blanks and trimming each line's ends. Dedupe Lines keeps the first
 copy of each line and drops later repeats, optionally ignoring case.
 Reverse Lines flips the line order, newest first for a log. Each counts on
-its Parts, Removed or Lines port. Combine can skip rows that stayed
-blank. All nineteen run locally.
+its Parts, Kept, Removed or Lines port. Combine can skip rows that stayed
+blank. All twenty-one run locally.
 
 Image Input can limit the long edge, short edge or total megapixels.
 Postprocessing → Adjust previews local edits. Run applies them to pixels.
@@ -443,8 +452,10 @@ class Window(QMainWindow, CanvasMenus):
             "text_completion": "llm prompt",
             "replace": "find swap search regex substitute clean",
             "extract": "collect pull filter regex matches grep",
+            "filter": "keep remove lines contain match search exclude grep sieve screen blocklist allowlist",
+            "split": "cut break separate comma semicolon csv list lines parts divide chunks tokenize explode",
             "stats": "word count characters words lines sentences paragraphs reading time statistics",
-            "sort": "alphabetical order az za unique dedupe duplicate lines arrange natural numbers",
+            "sort": "alphabetical order az za unique dedupe duplicate lines arrange natural numbers shortest longest length size",
             "truncate": "shorten cut limit words characters prefix ellipsis budget clamp",
             "normalize": "whitespace cleanup tidy spaces tabs blank lines crlf lf endings trim strip paragraphs",
             "case": "uppercase lowercase title sentence capitalization caps letters letter",
@@ -1169,7 +1180,9 @@ class Window(QMainWindow, CanvasMenus):
             self.apply(doc)
 
     def separator(self, key, choice, initial):
-        value = SEPARATORS.get(choice)
+        node = node_by_id(self.doc, key)
+        table = SPLIT_SEPARATORS if node and node["kind"] == "split" else SEPARATORS
+        value = table.get(choice)
         if value is None:
             value = dialogs.ask(
                 self,
@@ -1238,6 +1251,8 @@ class Window(QMainWindow, CanvasMenus):
             ("join", dialogs.join_settings),
             ("dedupe", dialogs.dedupe_settings),
             ("reverse", dialogs.reverse_settings),
+            ("split", dialogs.split_settings),
+            ("filter", dialogs.filter_settings),
         ):
             if node["kind"] == kind:
                 values = editor(self, node)

@@ -40,6 +40,7 @@ from .textops import (
     dedupe_lines,
     escape_text,
     extract_matches,
+    filter_lines,
     fill_template,
     indent_lines,
     join_lines,
@@ -50,6 +51,7 @@ from .textops import (
     shuffle_lines,
     slice_lines,
     sort_lines,
+    split_text,
     text_stats,
     truncate_text,
     word_frequency,
@@ -379,6 +381,10 @@ def execute(
                 out = indent_lines(args.get("text", ""), node)
             elif kind == "escape":
                 out = escape_text(args.get("text", ""), node)
+            elif kind == "split":
+                out = split_text(args.get("text", ""), node)
+            elif kind == "filter":
+                out = filter_lines(args.get("text", ""), node)
             elif kind == "join":
                 out = join_lines(args.get("text", ""), node)
             elif kind == "dedupe":

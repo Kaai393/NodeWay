@@ -32,6 +32,7 @@ from .model import (
     LLM_KINDS,
     LORA_PORTS,
     SEPARATORS,
+    SPLIT_SEPARATORS,
     ST_FIELDS,
     ST_KINDS,
     TEXT_TOOLS,
@@ -63,6 +64,8 @@ WIDTHS = {
     "xml": 288,
     "replace": 306,
     "extract": 306,
+    "filter": 306,
+    "split": 278,
     "stats": 288,
     "sort": 288,
     "truncate": 288,
@@ -239,6 +242,10 @@ class Card(QFrame):
             height = self.indent_card()
         elif self.kind == "escape":
             height = self.escape_card()
+        elif self.kind == "split":
+            height = self.split_card()
+        elif self.kind == "filter":
+            height = self.filter_card()
         elif self.kind == "join":
             height = self.join_card()
         elif self.kind == "dedupe":
@@ -899,8 +906,13 @@ class Card(QFrame):
         order.setAccessibleName("Sort order")
         order.addItem("A → Z", "az")
         order.addItem("Z → A", "za")
-        order.setCurrentIndex(0 if self.n.get("order", "az") == "az" else 1)
-        order.setGeometry(76, 83, 96, 32)
+        order.addItem("Shortest", "short")
+        order.addItem("Longest", "long")
+        order.setCurrentIndex(max(0, order.findData(self.n.get("order", "az"))))
+        order.setGeometry(76, 83, 110, 32)
+        order.setToolTip(
+            "Length order compares line length; equally long lines fall back to A → Z."
+        )
         order.currentIndexChanged.connect(
             lambda index: self.app.patch(
                 self.key, {"order": order.itemData(index)}, False, (self.key, "order")
@@ -918,7 +930,10 @@ class Card(QFrame):
         fold.toggled.connect(lambda on: self.app.patch(self.key, {"ignoreCase": on}, False))
         natural = QCheckBox("Natural numbers", self)
         natural.setChecked(self.n.get("natural", False))
-        natural.setToolTip("Compare digit runs as numbers, so page 2 sorts before page 10.")
+        natural.setToolTip(
+            "Compare digit runs as numbers, so page 2 sorts before page 10. "
+            "In length order it breaks ties between equally long lines."
+        )
         natural.setGeometry(17, 164, 170, 26)
         natural.toggled.connect(lambda on: self.app.patch(self.key, {"natural": on}, False))
         result = self.app.results.get(self.key, {}).get("text")
@@ -1530,6 +1545,100 @@ class Card(QFrame):
         )
         self.caption(note, 212, True).setToolTip(note)
         return 236
+
+    def split_card(self):
+        """Cut the connected text into lines on a separator."""
+        self.port(False, "text", 68, "Text")
+        self.port(True, "text", 68, "Text")
+        self.port(True, "count", 98, "Parts")
+        self.caption("Separator", 100, muted=False, width=83, anchor="left")
+        separator = QComboBox(self)
+        separator.setAccessibleName("Split separator")
+        value = self.n.get("separator", ",")
+        selected = next((k for k, v in SPLIT_SEPARATORS.items() if v == value), "Custom…")
+        separator.addItems([*SPLIT_SEPARATORS, "Custom…"])
+        separator.setCurrentText(selected)
+        separator.setGeometry(105, 84, self.w - 121, 32)
+        separator.setToolTip(
+            "The text is cut wherever this separator appears. Custom… asks for any text."
+        )
+        separator.textActivated.connect(lambda text: self.app.separator(self.key, text, value))
+        trim = QCheckBox("Trim parts", self)
+        trim.setChecked(self.n.get("trim", True))
+        trim.setToolTip(
+            "Remove spaces, tabs and line breaks from the ends of every part."
+        )
+        trim.setGeometry(17, 140, self.w - 34, 26)
+        trim.toggled.connect(lambda on: self.app.patch(self.key, {"trim": on}, False))
+        empties = QCheckBox("Keep empty parts", self)
+        empties.setChecked(self.n.get("keepEmpty", False))
+        empties.setToolTip(
+            "Keep the gaps between neighboring separators as blank lines, "
+            "instead of dropping them."
+        )
+        empties.setGeometry(17, 174, self.w - 34, 26)
+        empties.toggled.connect(lambda on: self.app.patch(self.key, {"keepEmpty": on}, False))
+        result = self.app.results.get(self.key, {})
+        count = result.get("count")
+        note = (
+            f"Last run: {count} parts"
+            if count is not None
+            else "Run cuts the text into one line per part"
+        )
+        self.caption(note, 214, True).setToolTip(note)
+        return 236
+
+    def filter_card(self):
+        """Keep the lines that contain a match — or drop them with Remove."""
+        self.port(False, "text", 68, "Text")
+        self.port(True, "text", 68, "Text")
+        self.port(True, "count", 98, "Kept")
+        holder = QWidget(self)
+        box = QVBoxLayout(holder)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(6)
+        pattern = QPlainTextEdit()
+        pattern.setAccessibleName("Search for")
+        pattern.setPlaceholderText("Search for…")
+        pattern.setPlainText(self.n.get("pattern", ""))
+        box.addWidget(pattern, 2)
+        flags = QHBoxLayout()
+        regex = QCheckBox("Regex")
+        regex.setChecked(self.n.get("isRegex", False))
+        regex.setToolTip("Treat the search as a regular expression; each line is matched on its own")
+        icase = QCheckBox("Ignore case")
+        icase.setChecked(self.n.get("ignoreCase", False))
+        flags.addWidget(regex)
+        flags.addWidget(icase)
+        flags.addStretch()
+        box.addLayout(flags)
+        holder.setGeometry(16, 118, self.w - 32, 118)
+        self.flex, self.flex_min = holder, 100
+        pattern.textChanged.connect(
+            lambda: self.app.patch(
+                self.key, {"pattern": pattern.toPlainText()}, False, (self.key, "pattern")
+            )
+        )
+        regex.toggled.connect(lambda on: self.app.patch(self.key, {"isRegex": on}, False))
+        icase.toggled.connect(lambda on: self.app.patch(self.key, {"ignoreCase": on}, False))
+        remove = QCheckBox("Remove matching lines", self)
+        remove.setChecked(self.n.get("invert", False))
+        remove.setToolTip(
+            "Drop the lines that match and keep every other line, "
+            "instead of keeping the matches."
+        )
+        remove.setGeometry(17, 246, self.w - 34, 26)
+        remove.toggled.connect(lambda on: self.app.patch(self.key, {"invert": on}, False))
+        result = self.app.results.get(self.key, {})
+        kept = result.get("count")
+        verb = "removed" if self.n.get("invert") else "kept"
+        note = (
+            f"Last run: {verb} {kept} lines"
+            if kept is not None
+            else f"Run {verb} the lines that match"
+        )
+        self.caption(note, 288, True).setToolTip(note)
+        return 312
 
     def metadata_card(self):
         self.port(False, "image", 68, "Image")
