@@ -47,6 +47,7 @@ from .model import (
 )
 from .sizes import horde_pixels
 from .visuals import COLORS, button, gradient, label, pixmap
+from .wildcards import list_banks, scan_bank
 
 WIDTHS = {
     "text": 306,
@@ -95,11 +96,35 @@ WIDTHS = {
     "chat_input": 282,
     "history": 296,
     "return": 320,
+    "wildcards_read": 306,
+    "wildcards_write": 312,
 }
 
 
 def elide(widget, text, width):
     return QFontMetrics(widget.font()).elidedText(text, Qt.TextElideMode.ElideRight, width)
+
+
+def bank_control(app, node, parent=None):
+    """Shared bank selector for the Read and Write Wildcards Bank nodes."""
+    box = QComboBox(parent)
+    box.setAccessibleName("Wildcards bank")
+    banks = list_banks(app.store.root)
+    current = node.get("bank", "")
+    if current and current not in banks:
+        banks.append(current)
+    box.addItem("wildcards (root)", "")
+    for name in banks[1:]:
+        box.addItem(name, name)
+    index = box.findData(current)
+    box.setCurrentIndex(max(0, index))
+    box.setToolTip(
+        "The wildcards folder itself, or one subfolder used as a separate bank."
+    )
+    box.currentIndexChanged.connect(
+        lambda i: app.patch(node["id"], {"bank": box.itemData(i)}, False)
+    )
+    return box
 
 
 def thumbnail(target, content, width, height):
@@ -195,6 +220,8 @@ class Card(QFrame):
             height = 45
         elif self.kind == "text":
             height = self.text_card()
+        elif self.kind in ("wildcards_read", "wildcards_write"):
+            height = self.wildcards_card()
         elif self.kind == "read_text":
             height = self.read_text_card()
         elif self.kind == "save_text":
@@ -420,6 +447,44 @@ class Card(QFrame):
         hint = "A new file per successful run · next to nw.py · never overwrites"
         self.caption(hint, 148, True).setToolTip(hint)
         return 172
+
+    def wildcards_card(self):
+        """The whole wildcards folder, or one subfolder, as a portable bank."""
+        writer = self.kind == "wildcards_write"
+        bank = self.n.get("bank", "")
+        if writer:
+            self.port(False, "text", 68, "Bank text")
+            self.port(True, "report", 196, "Report")
+            self.port(True, "files", 229, "Files")
+            self.port(True, "deleted", 262, "Deleted")
+        else:
+            self.port(True, "text", 68, "Bank text")
+            self.port(True, "count", 101, "Files")
+        self.caption("Bank", 140 if writer else 135, muted=False, width=40, anchor="left")
+        selector = bank_control(self.app, self.n, self)
+        selector.setGeometry(64, 122 if writer else 117, self.w - 80, 32)
+        if writer:
+            allow = QCheckBox("Allow deleting files and folders", self)
+            allow.setChecked(self.n.get("allowDelete", True))
+            allow.setToolTip(
+                "## DELETE FILE and ## DELETE FOLDER markers remove obsolete wildcards."
+            )
+            allow.setGeometry(17, 160, self.w - 34, 26)
+            allow.toggled.connect(
+                lambda on: self.app.patch(self.key, {"allowDelete": on}, False)
+            )
+            result = self.app.results.get(self.key, {})
+            note = result.get("report") or "Run rewrites this bank after a successful check"
+            self.caption(note, 296, True).setToolTip(note)
+            return 318
+        try:
+            cards = scan_bank(self.app.store.root, bank)
+            entries = sum(card.entries for card in cards)
+            stats = f"{len(cards)} files · {entries:,} entries" if cards else "Empty bank"
+        except Exception as exc:  # never block drawing on a broken folder
+            stats = str(exc)
+        self.caption(stats, 168, True).setToolTip(stats)
+        return 190
 
     def combine_card(self):
         y = 79
@@ -1992,6 +2057,11 @@ class Lite(QScrollArea):
             else:
                 field = QPlainTextEdit()
                 value = node.get("text", "")
+                if kind in ("wildcards_read", "wildcards_write"):
+                    row = QHBoxLayout()
+                    row.addWidget(label("Bank", name="muted"))
+                    row.addWidget(bank_control(self.app, node), 1)
+                    wrap.addLayout(row)
                 if kind == "chat_input":
                     from .conversation import history, latest_input
 
@@ -2008,6 +2078,10 @@ class Lite(QScrollArea):
                     value = node.get("text", "")
                 elif kind == "save_text":
                     value = self.app.results.get(key, {}).get("text", "")
+                elif kind == "wildcards_read":
+                    value = self.app.results.get(key, {}).get("text", "")
+                elif kind == "wildcards_write":
+                    value = self.app.results.get(key, {}).get("report", "")
                 elif kind not in ("text", "display"):
                     outputs = self.app.results.get(key, {})
                     value = "\n\n".join(f"{k}: {v}" for k, v in outputs.items())

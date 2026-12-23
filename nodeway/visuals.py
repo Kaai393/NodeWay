@@ -60,6 +60,8 @@ COLORS = {
     "save_image": "#ffbd69",
     "read_st_card": "#69dce2",
     "write_st_card": "#ef91d7",
+    "wildcards_read": "#7fd8b0",
+    "wildcards_write": "#f0a8d8",
 }
 PATHS = {
     "postprocessing": "M3 5H8M12 5H21M8 3H12V7H8ZM3 12H14M18 12H21M14 10H18V14H14ZM3 19H6M10 19H21M6 17H10V21H6Z",
@@ -83,6 +85,8 @@ PATHS = {
     "attach": "M20 10L11 19A5 5 0 0 1 4 12L13 3A3.5 3.5 0 0 1 18 8L9 17A1.5 1.5 0 0 1 7 15L15 7",
     "read_st_card": "M13 20H2V4H22V10M6 16Q10 11 14 16M12 9A2 2 0 1 1 8 9A2 2 0 1 1 12 9M19 13V21M16 18L19 21L22 18",
     "write_st_card": "M10 20H2V4H22V8M5 16Q8 12 12 15M11 9A2 2 0 1 1 7 9A2 2 0 1 1 11 9M14 18L20 12L22 14L16 20L13 21Z",
+    "wildcards_read": "M3 6Q3 4 5 4H10L13 7H21V20H3ZM7 12H16M7 15H13M9 9H17",
+    "wildcards_write": "M3 6Q3 4 5 4H10L13 7H21V20H3ZM12 18V11M9 14L12 11L15 14",
     "new_folder": "M3 6Q3 4 5 4H10L13 7H21V20H3ZM9 13H15M12 10V16",
     "size": "M3 3H21V21H3ZM8 3V7M13 3V6M17 3V7M3 9H7M3 14H6M3 18H7",
     "swap": "M3 8H21L16 3M21 16H3L8 21",

@@ -59,6 +59,7 @@ from .textops import (
     wrap_text,
 )
 from .tavern import read_outputs, vision_pixels, write_card
+from .wildcards import apply_bank, bank_text, check_plan, parse_bank
 
 log = logging.getLogger(__name__)
 LIMIT = 2_000_000
@@ -267,6 +268,7 @@ def execute(
     results = {}
     pending_images = {}
     pending_texts = {}
+    pending_banks = {}
     posted = set()
     links = {}
     for link in graph["links"]:
@@ -409,6 +411,29 @@ def execute(
                 out = request(node, args, credentials or {})
             elif kind == "chat_input":
                 out = {"text": latest_input(history)}
+            elif kind == "wildcards_read":
+                text, cards = bank_text(root, node.get("bank", ""))
+                out = {"text": text, "count": str(len(cards))}
+            elif kind == "wildcards_write":
+                if not args.get("text", "").strip():
+                    raise WorkflowError("Connect a wildcards bank text to write.")
+                plan = parse_bank(args["text"], node.get("bank", ""))
+                allow = node.get("allowDelete", True)
+                check_plan(root, node.get("bank", ""), plan, allow)
+                for other, (other_bank, _plan, _allow) in pending_banks.items():
+                    if other_bank == node.get("bank", ""):
+                        raise WorkflowError(
+                            "Use only one Write Wildcards Bank node per bank in a run."
+                        )
+                pending_banks[key] = (node.get("bank", ""), plan, allow)
+                out = {
+                    "report": (
+                        f"Validated {len(plan.files)} file(s) and "
+                        f"{len(plan.delete_files) + len(plan.delete_folders)} deletion(s)."
+                    ),
+                    "files": str(len(plan.files)),
+                    "deleted": str(len(plan.delete_files) + len(plan.delete_folders)),
+                }
             elif kind == "history":
                 messages = history_window(history or [], node)
                 post = args.get("post", node.get("postMessage", ""))
@@ -469,4 +494,16 @@ def execute(
         for key, name in saved.items():
             results[key]["filename"] = name
         log.info("Saved %d text file(s) to exports/", len(saved))
+    if pending_banks:
+        for key, (bank, plan, allow) in pending_banks.items():
+            try:
+                report = apply_bank(root, bank, plan, allow)
+            except OSError:
+                raise WorkflowError(
+                    "Cannot write to wildcards/. Check permissions and free space."
+                ) from None
+            results[key]["report"] = report.text
+            results[key]["files"] = str(report.files)
+            results[key]["deleted"] = str(report.deleted_files + report.deleted_folders)
+        log.info("Updated %d wildcards bank(s)", len(pending_banks))
     return graph, results

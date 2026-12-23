@@ -81,9 +81,9 @@ class Workspace(unittest.TestCase):
                 self.assertEqual(menu.direction(button.geometry().center()), button.index)
         self.assertIsNone(menu.direction(menu.rect().center()))
         QTest.keyClick(menu, Qt.Key.Key_I)
-        self.assertEqual(menu.petals[menu.current].choice.title, "Images")
+        self.assertEqual(menu.petals[menu.current].choice.title, "Images & cards")
         menu.pick(menu.current)
-        self.assertEqual(menu.stack[-1][0], "Images")
+        self.assertEqual(menu.stack[-1][0], "Images & cards")
         menu.back()
         # Images is the sixth of the eight root groups, at petal index 5.
         self.assertEqual(menu.current, 5)

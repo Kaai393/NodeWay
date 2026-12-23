@@ -138,6 +138,13 @@ Reverse Lines flips the line order, newest first for a log. Each counts on
 its Parts, Kept, Removed or Lines port. Combine can skip rows that stayed
 blank. All twenty-two run locally.
 
+Read Wildcards Bank exports the whole wildcards folder — or one subfolder
+bank chosen with the Bank selector — as one structured text, one ## FILE
+section per wildcard, ready for an LLM review. Write Wildcards Bank parses
+that text back and rewrites the bank after a successful run; ## DELETE
+FILE and ## DELETE FOLDER markers remove obsolete items while Allow
+deleting is on, and every path is checked before the first byte is written.
+
 Image Input can limit the long edge, short edge or total megapixels.
 Postprocessing → Adjust previews local edits. Run applies them to pixels.
 Compare style needs two different images. Illustrate a card needs a PNG
@@ -495,6 +502,8 @@ class Window(QMainWindow, CanvasMenus):
             "chat_input": "latest user message send prompt",
             "history": "conversation turns transcript context window",
             "return": "assistant reply send chat response",
+            "wildcards_read": "wildcards bank dump export folder hierarchy structured text review llm",
+            "wildcards_write": "wildcards bank rewrite update save folder apply deletions import",
         }
         matched = False
         for kind, btn in self.node_buttons.items():

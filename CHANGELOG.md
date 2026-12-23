@@ -1,3 +1,13 @@
+# NodeWay 1.20.0
+
+Changes since [1.19.1](https://github.com/LeiLeiMio393/NodeWay/tree/9592097):
+
+- Add **wildcards banks**: the `wildcards/` folder — or any subfolder of it, used as a separate bank — can now be exported as one portable, line-oriented bank text. Each file becomes a `## FILE: name … ## END FILE` section with one entry per line (relative names include subfolders, so `colors/warm` matches `__colors/warm__`), and `## DELETE FILE:` / `## DELETE FOLDER:` markers remove obsolete items. A line that starts with `#` or `\` is escaped with one leading backslash, so entries can never be mistaken for directives; the header names the bank and is checked before writing.
+- Add **Read Wildcards Bank**: exports the whole bank as structured text with a **Files** count port, ready to hand to an LLM for review or rewriting. A **Bank** selector switches between the root folder and any subfolder bank.
+- Add **Write Wildcards Bank**: parses connected bank text strictly — every path is checked (no escaping the bank, no links, no case-only collisions, no writing inside a folder marked for deletion) — then rewrites the bank only after the rest of the run succeeds. **Allow deleting files and folders** (on by default) gates the `## DELETE` markers, and the **Report**, **Files** and **Deleted** ports describe what changed. Only one writer per bank per run is allowed.
+- Regroup the radial **Nodes** menu: **Images & cards** now collects Display Image, Save Image, Read/Remove Metadata, Postprocessing and both ST card tools on eight petals, and a new **Wildcards** root category holds the two bank nodes. The searchable palette finds them by everyday words (bank, folder, dump, rewrite…); both appear in Lite with a bank selector.
+- Extend the offline suite (203 tests, up from 189) with scan, reference-graph, layered-column layout, format roundtrip, escaping, deletion, conflict, validation and engine coverage for both nodes.
+
 # NodeWay 1.19.1
 
 Changes since [1.19.0](https://github.com/LeiLeiMio393/NodeWay/tree/64d8877):

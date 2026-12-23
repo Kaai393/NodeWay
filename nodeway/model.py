@@ -57,6 +57,8 @@ TITLES = {
     "chat_input": "Chat Input",
     "history": "Chat History",
     "return": "Return Chat Response",
+    "wildcards_read": "Read Wildcards Bank",
+    "wildcards_write": "Write Wildcards Bank",
 }
 # The local, offline text operations. They never reach a network service.
 TEXT_TOOLS = (
@@ -220,6 +222,8 @@ def make_node(kind: str, x: int, y: int) -> dict:
             "read_metadata",
             *TEXT_TOOLS,
             *IMAGE_KINDS,
+            "wildcards_read",
+            "wildcards_write",
         ),
     }
     if kind == "text":
@@ -295,6 +299,10 @@ def make_node(kind: str, x: int, y: int) -> dict:
         node.update(generation_defaults(kind))
     elif kind == "history":
         node.update(postRole="user", postMessage="")
+    elif kind == "wildcards_read":
+        node["bank"] = ""
+    elif kind == "wildcards_write":
+        node.update(bank="", allowDelete=True)
     elif kind == "xml":
         node.update(tags=[], firstLevel=False)
     return node
@@ -345,6 +353,10 @@ def ports(node: dict, output: bool) -> list[str]:
             return ["image"]
         if k == "history":
             return ["history"]
+        if k == "wildcards_read":
+            return ["text", "count"]
+        if k == "wildcards_write":
+            return ["report", "files", "deleted"]
         if k in ("replace", "extract", "wordfreq", "diff", "slice", "escape", "split", "filter", "listfilter"):
             # A counted result as text: matches, joins, kept lines or parts.
             return ["text", "count"]
@@ -375,6 +387,10 @@ def ports(node: dict, output: bool) -> list[str]:
         return ["text", "negative", "width", "height", *LORA_PORTS]
     if k in IMAGE_VIEWS:
         return ["image"]
+    if k == "wildcards_read":
+        return []
+    if k == "wildcards_write":
+        return ["text"]
     return (
         []
         if k in ("text", "read_text", "image", "size", "lora", "chat_input")
@@ -609,6 +625,8 @@ def validate(doc: dict) -> dict:
                         "stFields",
                         "stVersion",
                         "extraPorts",
+                        "bank",
+                        "allowDelete",
                         *RESIZE_DEFAULTS,
                         *DEFAULT_GENERATION,
                     }
@@ -641,6 +659,32 @@ def validate(doc: dict) -> dict:
             ):
                 if switch in n:
                     check(n["kind"] in kinds and type(n[switch]) is bool)
+            if n["kind"] in ("wildcards_read", "wildcards_write"):
+                bank = n.get("bank", "")
+                check(
+                    bank == ""
+                    or (
+                        isinstance(bank, str)
+                        and len(bank) <= 200
+                        and "\\" not in bank
+                        and not bank.startswith("/")
+                        and not bank.endswith("/")
+                        and all(
+                            part
+                            and part == part.strip()
+                            and not part.startswith(".")
+                            and not part.endswith(".")
+                            and not any(c in '<>:"/\\|?*' or ord(c) < 32 for c in part)
+                            for part in bank.split("/")
+                        )
+                    )
+                )
+                if n["kind"] == "wildcards_read":
+                    check("allowDelete" not in n)
+                else:
+                    check(type(n.get("allowDelete", True)) is bool)
+            else:
+                check({"bank", "allowDelete"}.isdisjoint(n))
             # Migrate 1.7 inputs in place just as we migrate the old generate node.
             # Keep literal text, but never re-serialize the retired switches.
             if n["kind"] == "text":

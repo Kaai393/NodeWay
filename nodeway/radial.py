@@ -46,7 +46,7 @@ GROUPS = (
     ("Stats & compare", "stats", ("stats", "wordfreq", "diff", "listfilter")),
     ("Chat & models", "llm", ("llm", "text_completion", "chat_input", "history", "return")),
     (
-        "Images",
+        "Images & cards",
         "image",
         (
             "image",
@@ -55,10 +55,12 @@ GROUPS = (
             "read_metadata",
             "strip_metadata",
             "postprocessing",
+            "read_st_card",
+            "write_st_card",
         ),
     ),
     ("Stable Horde", "anima", ("anima", "krea", "moss", "size", "lora")),
-    ("ST cards", "read_st_card", ("read_st_card", "write_st_card")),
+    ("Wildcards", "wildcards_read", ("wildcards_read", "wildcards_write")),
 )
 
 
