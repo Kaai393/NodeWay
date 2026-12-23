@@ -28,7 +28,7 @@ def pixels(rgb):
 class Examples(unittest.TestCase):
     def test_read_only_graphs_are_never_installed_or_reused(self):
         store = isolated(self)
-        self.assertEqual(len(EXAMPLES), 15)
+        self.assertEqual(len(EXAMPLES), 16)
         self.assertEqual({p.stem for p in ROOT.joinpath("examples").glob("*.json")}, set(EXAMPLES))
         for key in EXAMPLES:
             a, b = open_example(key), open_example(key)
@@ -93,6 +93,23 @@ class Examples(unittest.TestCase):
             "best quality, detailed background, masterpiece, solo",
         )
         self.assertIn("Words: 6", results["measure"]["text"])
+
+    def test_file_diff_reports_every_change_offline(self):
+        store = isolated(self)
+        doc = open_example("file-diff")
+        self.assertGreaterEqual(
+            sum(1 for n in doc["nodes"] if n["kind"] == "read_text"), 2
+        )
+        _, results = execute(doc, root=store.root)
+        changes = results["compare"]["text"].splitlines()
+        self.assertEqual(results["compare"]["count"], "4")
+        self.assertIn("-The lamp turns once every eight seconds.", changes)
+        self.assertIn("+The lamp turns once every six seconds.", changes)
+        self.assertIn("-The keeper logs the weather every hour.", changes)
+        self.assertIn(
+            "+The keeper logs the weather and the passing ships.", changes
+        )
+        self.assertEqual(results["report"]["text"], results["compare"]["text"])
 
     def test_random_prompt_parts_draws_and_measures_offline(self):
         store = isolated(self)

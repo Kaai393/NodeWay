@@ -69,6 +69,22 @@ class JsonTests(unittest.TestCase):
         with self.assertRaisesRegex(WorkflowError, "text limit"):
             format_json(json.dumps({"k": "x" * 2_100_000}), node)
 
+    def test_non_json_constants_and_endless_numbers_stop(self):
+        node = make_node("jsonfmt", 0, 0)
+        # NaN and Infinity are JavaScript spellings, not JSON; the node claims
+        # to validate, so it refuses them like any other syntax mistake.
+        for bad in ("[1, NaN]", "-Infinity", '{"a": Infinity}'):
+            with self.subTest(bad=bad):
+                with self.assertRaisesRegex(WorkflowError, "not part of JSON"):
+                    format_json(bad, node)
+        # A number that can only be stored as an infinity is refused too.
+        with self.assertRaisesRegex(WorkflowError, "too large for JSON"):
+            format_json("[1e999]", node)
+        # Ordinary numbers, including huge integers, keep working.
+        self.assertEqual(format_json("[1.5, -2.5e10]", node)["text"], "[\n  1.5,\n  -25000000000.0\n]")
+        big = format_json(json.dumps([10**400]), node)
+        self.assertEqual(json.loads(big["text"]), [10**400])
+
     def test_engine_wiring_and_validation(self):
         store = isolated(self)
         doc = blank()
@@ -164,6 +180,25 @@ class StopTests(unittest.TestCase):
                 with self.assertRaises(WorkflowError):
                     validate(doc)
         validate(self.chat_doc(stop=["a" * 1024, "END"]))
+
+    def test_request_seed_reaches_the_payload_and_stays_on_llm(self):
+        node = make_node("llm", 0, 0)
+        self.assertNotIn("seed", payload(node, {"user": "hi"}))
+        node["requestSeed"] = 1234
+        self.assertEqual(payload(node, {"user": "hi"})["seed"], 1234)
+        # A negative seed is a valid signed 64-bit value.
+        validate(self.chat_doc(requestSeed=-(2**63)))
+        for bad in ({"requestSeed": 2**63}, {"requestSeed": "7"}, {"requestSeed": 1.5}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(WorkflowError):
+                    validate(self.chat_doc(**bad))
+        # The seed is an LLM Request field; Text Completion keeps its own.
+        other = blank()
+        append(other, "text_completion", "raw", requestSeed=1)
+        with self.assertRaises(WorkflowError):
+            validate(other)
+        with self.assertRaises(WorkflowError):
+            validate(self.chat_doc(requestSeed=1, completionSeed=1))
 
     def test_completion_fields_stay_on_text_completion(self):
         with self.assertRaises(WorkflowError):  # suffix is a completion-only field
@@ -450,15 +485,19 @@ class RegistrationTests(unittest.TestCase):
         names = {name: kinds for name, _, kinds in GROUPS}
         self.assertIn("Utilities", names)
         self.assertNotIn("Stats & compare", names)
+        # Format JSON checks LLM replies, so it sits in Chat & models;
+        # Hash Text takes its Utilities petal.
         self.assertEqual(
             names["Utilities"],
-            ("stats", "wordfreq", "diff", "listfilter", "jsonfmt", "repeat", "pad", "interleave"),
+            ("stats", "wordfreq", "diff", "listfilter", "repeat", "pad", "interleave", "hash"),
         )
+        self.assertIn("jsonfmt", names["Chat & models"])
         kinds = [k for _, _, group in GROUPS for k in group]
         self.assertEqual(len(kinds), len(set(kinds)))
         self.assertEqual(set(kinds), set(TITLES))
         self.assertIn("jsonfmt", TEXT_TOOLS)
         self.assertIn("repeat", TEXT_TOOLS)
+        self.assertIn("hash", TEXT_TOOLS)
 
     def test_json_reply_example_opens(self):
         from nodeway.examples import open_example

@@ -45,6 +45,7 @@ TITLES = {
     "repeat": "Repeat Text",
     "pad": "Pad Lines",
     "interleave": "Interleave Lines",
+    "hash": "Hash Text",
     "read_st_card": "Read ST card",
     "write_st_card": "Write ST card",
     "size": "Size Pick",
@@ -92,6 +93,7 @@ TEXT_TOOLS = (
     "repeat",
     "pad",
     "interleave",
+    "hash",
 )
 # Replace Text and Extract Matches share the search fields.
 SEARCHERS = ("replace", "extract")
@@ -108,12 +110,14 @@ TEMPLATE_PORTS = ("a", "b", "c", "d")
 SLICE_MODES = ("first", "last", "skip", "every")
 # Filter By List keeps shared lines or drops the listed ones.
 LIST_MODES = ("shared", "except")
-# Escape Text rewrites characters that break XML or JSON.
-ESCAPE_MODES = ("xml", "json")
+# Escape Text rewrites characters that break XML, JSON or URLs.
+ESCAPE_MODES = ("xml", "json", "url")
 # Format JSON indents by 0 (compact), 2 or 4 spaces.
 JSON_INDENTS = (0, 2, 4)
 # Pad Lines widens short lines from one side or centers them.
 PAD_ALIGNS = ("end", "start", "center")
+# Hash Text digests the connected text with one of these algorithms.
+HASH_ALGOS = ("sha256", "sha1", "md5")
 LLM_KINDS = ("llm", "text_completion")
 HORDE_MODELS = {"anima": "Anima-Turbo-v1.1", "krea": "Krea2-Turbo_fp8", "moss": "MOSS-Image-SFT"}
 VISION_PORTS = ("image", "image2", "image3", "image4", "image5")
@@ -291,6 +295,8 @@ def make_node(kind: str, x: int, y: int) -> dict:
         node.update(padWidth=24, padAlign="end", padChar=" ")
     elif kind == "interleave":
         node.update(skipEmpty=False)
+    elif kind == "hash":
+        node.update(hashAlgo="sha256", hashUpper=False)
     elif kind == "join":
         node.update(separator=", ", skipEmpty=False, trim=False)
     elif kind == "split":
@@ -377,8 +383,9 @@ def ports(node: dict, output: bool) -> list[str]:
             return ["text", "count"]
         if k == "wildcards_write":
             return ["report", "files", "deleted"]
-        if k in ("replace", "extract", "wordfreq", "diff", "slice", "escape", "split", "filter", "listfilter", "jsonfmt", "repeat", "pad", "interleave"):
-            # A counted result as text: matches, joins, kept lines, keys or copies.
+        if k in ("replace", "extract", "wordfreq", "diff", "slice", "escape", "split", "filter", "listfilter", "jsonfmt", "repeat", "pad", "interleave", "hash"):
+            # A counted result as text: matches, joins, kept lines, keys,
+            # copies, padded rows, woven lines or hashed characters.
             return ["text", "count"]
         if k in ("join", "dedupe", "reverse"):
             # The joined parts, removed repeats or flipped lines as text.
@@ -634,6 +641,7 @@ def validate(doc: dict) -> dict:
                         "dedent",
                         "escapeMode",
                         "escapeQuotes",
+                        "escapeDecode",
                         "jsonIndent",
                         "sortKeys",
                         "times",
@@ -643,6 +651,9 @@ def validate(doc: dict) -> dict:
                         "padWidth",
                         "padAlign",
                         "padChar",
+                        "hashAlgo",
+                        "hashUpper",
+                        "requestSeed",
                         "completionTokens",
                         "prefill",
                         "system",
@@ -943,9 +954,15 @@ def validate(doc: dict) -> dict:
                 check({"indentWidth", "dedent"}.isdisjoint(n))
             if n["kind"] == "escape":
                 check(n.get("escapeMode", "xml") in ESCAPE_MODES)
-                check(type(n.get("escapeQuotes", False)) is bool)
+                for key in ("escapeQuotes", "escapeDecode"):
+                    check(type(n.get(key, False)) is bool)
             else:
-                check({"escapeMode", "escapeQuotes"}.isdisjoint(n))
+                check({"escapeMode", "escapeQuotes", "escapeDecode"}.isdisjoint(n))
+            if n["kind"] == "hash":
+                check(n.get("hashAlgo", "sha256") in HASH_ALGOS)
+                check(type(n.get("hashUpper", False)) is bool)
+            else:
+                check({"hashAlgo", "hashUpper"}.isdisjoint(n))
             if n["kind"] == "jsonfmt":
                 check(n.get("jsonIndent", 2) in JSON_INDENTS)
                 check(type(n.get("sortKeys", False)) is bool)
@@ -1016,8 +1033,19 @@ def validate(doc: dict) -> dict:
                 string(n.get("system", ""), 2_000_000)
                 check(type(n.get("completionTokens", False)) is bool)
                 check(n.get("effort", "") in ("", "none", "low", "medium", "high"))
+                seed = n.get("requestSeed", 0)
+                check(type(seed) is int and -(2**63) <= seed < 2**63)
             else:
-                check({"system", "prefill", "imageCount", "imagesFirst", "imageRule"}.isdisjoint(n))
+                check(
+                    {
+                        "system",
+                        "prefill",
+                        "imageCount",
+                        "imagesFirst",
+                        "imageRule",
+                        "requestSeed",
+                    }.isdisjoint(n)
+                )
             if n["kind"] == "text_completion":
                 check({"jsonMode", "effort", "completionTokens"}.isdisjoint(n))
                 string(n.get("suffix", ""), 2_000_000)

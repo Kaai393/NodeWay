@@ -46,9 +46,13 @@ GROUPS = (
     (
         "Utilities",
         "stats",
-        ("stats", "wordfreq", "diff", "listfilter", "jsonfmt", "repeat", "pad", "interleave"),
+        ("stats", "wordfreq", "diff", "listfilter", "repeat", "pad", "interleave", "hash"),
     ),
-    ("Chat & models", "llm", ("llm", "text_completion", "chat_input", "history", "return")),
+    (
+        "Chat & models",
+        "llm",
+        ("llm", "text_completion", "chat_input", "history", "return", "jsonfmt"),
+    ),
     (
         "Images & cards",
         "image",

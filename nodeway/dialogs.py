@@ -458,6 +458,14 @@ def request_settings(owner, node):
         stops.setPlaceholderText("Up to 4, one per line. Use \\n for a line break.")
         stops.setToolTip("The reply stops before any of these texts and they are not printed.")
         form.fields.addRow("Stop sequences", stops)
+        seed = form.line("Request seed", str(node.get("requestSeed", "")), 20)
+        seed.setAccessibleName("Request seed")
+        seed.setPlaceholderText("Default")
+        seed.setToolTip(
+            "A signed 64-bit integer. The same seed, prompt and settings tend to "
+            "produce the same reply on models that support seeding."
+        )
+        form.fields.addRow("Seed", seed)
     while form.exec():
         ending = tail.toPlainText()
         patch = {
@@ -496,6 +504,14 @@ def request_settings(owner, node):
                 continue
             patch.update(completionSeed=int(raw_seed) if raw_seed else None, echo=echo.isChecked())
         else:
+            raw_seed = seed.text().strip()
+            if raw_seed and (
+                not re.fullmatch(r"-?[0-9]+", raw_seed) or not -(2**63) <= int(raw_seed) < 2**63
+            ):
+                QMessageBox.warning(
+                    owner, "Seed", "Use a signed 64-bit integer or leave the seed blank."
+                )
+                continue
             patch.update(
                 imageCount=count.value(),
                 imagesFirst=bool(position.currentIndex()),
@@ -505,6 +521,7 @@ def request_settings(owner, node):
                 completionTokens=completion_tokens.isChecked(),
                 effort=effort.currentText() if effort.currentIndex() else None,
                 jsonMode=json_mode.isChecked(),
+                requestSeed=int(raw_seed) if raw_seed else None,
             )
             try:
                 patch["stop"] = parse_stops(stops.toPlainText()) or None
@@ -1126,17 +1143,19 @@ def escape_settings(owner, node):
     form = Form(
         owner,
         "Escape Text",
-        "Rewrite the characters that break XML or JSON: & becomes &amp;, < and > "
-        "become &lt; and &gt;, and JSON mode adds the quotes and backslashes a "
-        "string needs. One pass over the source, so nothing is escaped twice.",
+        "Rewrite the characters that break XML, JSON or a URL: & becomes &amp;, "
+        "< and > become &lt; and &gt;, and JSON mode adds the quotes and "
+        "backslashes a string needs. One pass over the source, so nothing is "
+        "escaped twice.",
     )
     mode = QComboBox()
     mode.setAccessibleName("Escape mode")
-    for text, value in (("XML entities", "xml"), ("JSON string", "json")):
+    for text, value in (("XML entities", "xml"), ("JSON string", "json"), ("URL percent", "url")):
         mode.addItem(text, value)
     mode.setCurrentIndex(max(0, mode.findData(node.get("escapeMode", "xml"))))
     mode.setToolTip(
-        "XML writes &amp; &lt; &gt; for & < >. JSON quotes the text for use inside a string."
+        "XML writes &amp; &lt; &gt; for & < >. JSON quotes the text for use inside "
+        "a string. URL percent-encodes every space, symbol and letter outside A to Z."
     )
     form.fields.addRow("Mode", mode)
     quotes = QCheckBox("Escape quotes")
@@ -1146,11 +1165,47 @@ def escape_settings(owner, node):
         "JSON always quotes \"; the switch does not change it."
     )
     form.fields.addRow(quotes)
+    decode = QCheckBox("Decode % escapes (URL mode only)")
+    decode.setChecked(node.get("escapeDecode", False) and mode.itemData(mode.currentIndex()) == "url")
+    decode.setToolTip(
+        "URL mode turns every %XX escape back into its character. "
+        "A percent sign that is not a complete escape stops the run."
+    )
+    form.fields.addRow(decode)
     if form.exec():
+        chosen = mode.itemData(mode.currentIndex())
         return {
-            "escapeMode": mode.itemData(mode.currentIndex()),
+            "escapeMode": chosen,
             "escapeQuotes": quotes.isChecked(),
+            "escapeDecode": decode.isChecked() if chosen == "url" else None,
         }
+
+
+def hash_settings(owner, node):
+    form = Form(
+        owner,
+        "Hash Text",
+        "Digest the connected text into a hexadecimal checksum. The same text "
+        "always produces the same digest, so matching digests prove two texts "
+        "are identical. The digest covers every character, including spaces "
+        "and line breaks.",
+    )
+    algo = QComboBox()
+    algo.setAccessibleName("Hash algorithm")
+    for text, value in (("SHA-256", "sha256"), ("SHA-1", "sha1"), ("MD5", "md5")):
+        algo.addItem(text, value)
+    algo.setCurrentIndex(max(0, algo.findData(node.get("hashAlgo", "sha256"))))
+    algo.setToolTip(
+        "SHA-256 is today's default. SHA-1 and MD5 exist for legacy checksums "
+        "and must not guard secrets."
+    )
+    form.fields.addRow("Algorithm", algo)
+    upper = QCheckBox("Uppercase letters")
+    upper.setChecked(node.get("hashUpper", False))
+    upper.setToolTip("Print the digest with A to F in capitals.")
+    form.fields.addRow(upper)
+    if form.exec():
+        return {"hashAlgo": algo.itemData(algo.currentIndex()), "hashUpper": upper.isChecked()}
 
 
 def join_settings(owner, node):

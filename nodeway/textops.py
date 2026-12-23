@@ -8,8 +8,10 @@ from __future__ import annotations
 import difflib
 import hashlib
 import json
+import math
 import random
 import re
+from urllib.parse import quote, unquote
 
 from .model import WorkflowError
 
@@ -46,6 +48,12 @@ SENTENCE_ENDS = ".!?\n。！？"
 QUOTE_MARKS = "\"'([{“”‘’"
 # A curly apostrophe joins a word exactly like the straight one.
 APOSTROPHES = "'’"
+# A valid percent escape is % followed by two hexadecimal digits. Decode runs
+# stop before touching anything else, so "50% off" is an error, not data loss.
+PERCENT_ESCAPE = re.compile(r"%([0-9A-Fa-f]{2})")
+PERCENT_STRAY = re.compile(r"%(?![0-9A-Fa-f]{2})")
+# quote() leaves exactly these characters unescaped when safe is empty.
+URL_UNRESERVED = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-~")
 
 
 def search_pattern(node: dict):
@@ -605,12 +613,29 @@ def format_json(text: str, node: dict) -> dict[str, str]:
     that can be read comes back with exactly the same values. Duplicate object
     keys keep the last value, like every JSON reader. Numbers keep their
     written value but may be printed in a shorter form, because the standard
-    number grammar has one spelling per value.
+    number grammar has one spelling per value. The two non-numeric constants
+    of JavaScript — NaN and Infinity — are not part of the JSON grammar, so
+    they stop the run like any other syntax mistake, and so does a number so
+    large that it can only be stored as an infinity.
     """
     if not text.strip():
         raise WorkflowError("Connect JSON text to format.")
+
+    def reject_constant(raw: str):
+        raise WorkflowError(
+            f"'{raw}' is not part of JSON. Replace it with a number or null."
+        )
+
+    def finite_float(raw: str):
+        value = float(raw)
+        if not math.isfinite(value):
+            raise WorkflowError(f"The number {raw} is too large for JSON.")
+        return value
+
     try:
-        data = json.loads(text)
+        data = json.loads(text, parse_constant=reject_constant, parse_float=finite_float)
+    except WorkflowError:
+        raise
     except json.JSONDecodeError as exc:
         raise WorkflowError(
             f"Invalid JSON at line {exc.lineno}, column {exc.colno}: {exc.msg}."
@@ -724,9 +749,31 @@ def repeat_text(text: str, node: dict) -> dict[str, str]:
 
 
 def escape_text(text: str, node: dict) -> dict[str, str]:
-    """Rewrite characters that break XML or JSON, one pass, character by character."""
+    """Rewrite characters that break XML, JSON or a URL, in one pass."""
+    mode = node.get("escapeMode", "xml")
     count = 0
-    if node.get("escapeMode", "xml") == "json":
+    if mode == "url":
+        if node.get("escapeDecode", False):
+            # Decode runs against the connected text itself, so a percent sign
+            # that is not a complete escape is reported instead of kept as
+            # data. One pass never decodes the result again: %25 stays '%'.
+            stray = PERCENT_STRAY.search(text)
+            if stray:
+                start = stray.start()
+                raise WorkflowError(
+                    f"'{text[start : start + 3]}' is not a complete percent escape."
+                )
+            try:
+                value = unquote(text, errors="strict")
+            except UnicodeDecodeError:
+                raise WorkflowError(
+                    "The escapes form bytes that are not valid UTF-8 text."
+                ) from None
+            return {"text": value, "count": f"{len(PERCENT_ESCAPE.findall(text)):,}"}
+        value = quote(text, safe="")
+        count = sum(1 for ch in text if ch not in URL_UNRESERVED)
+        return {"text": value, "count": f"{count:,}"}
+    if mode == "json":
         out = []
         for ch in text:
             rep = JSON_ESCAPES.get(ch)
@@ -750,3 +797,30 @@ def escape_text(text: str, node: dict) -> dict[str, str]:
             else:
                 out.append(ch)
     return {"text": "".join(out), "count": f"{count:,}"}
+
+
+def hash_text(text: str, node: dict) -> dict[str, str]:
+    """Digest the connected text into a hexadecimal checksum.
+
+    The same text always produces the same digest, so two digests that match
+    prove two texts are identical, and a digest that changes proves the text
+    changed. The digest covers every character, including spaces, line breaks
+    and a final newline. Empty text stops the run, because a hash of nothing
+    is almost always a wire that was meant to carry something.
+    """
+    if not text:
+        raise WorkflowError("Connect text to hash.")
+    algo = node.get("hashAlgo", "sha256")
+    data = text.encode("utf-8")
+    if algo == "md5":
+        try:
+            digest = hashlib.md5(data, usedforsecurity=False)
+        except TypeError:
+            # A hashlib without the keyword argument, outside FIPS mode.
+            digest = hashlib.md5(data)
+    else:
+        digest = hashlib.new(algo, data)
+    value = digest.hexdigest()
+    if node.get("hashUpper", False):
+        value = value.upper()
+    return {"text": value, "count": f"{len(text):,}"}

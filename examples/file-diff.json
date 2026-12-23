@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "id": "file-diff",
+  "name": "File diff",
+  "nodes": [
+    {
+      "id": "original",
+      "kind": "read_text",
+      "label": "A · Original file",
+      "x": 0,
+      "y": 0,
+      "lite": true,
+      "text": "Scene brief — lighthouse keeper\n\nThe keeper climbs the spiral stairs at dusk.\nThe lamp turns once every eight seconds.\nGulls gather on the northern rail.\nFog rolls in from the sound before midnight.\nThe keeper logs the weather every hour.",
+      "nodeWidth": 348,
+      "nodeHeight": 300
+    },
+    {
+      "id": "revised",
+      "kind": "read_text",
+      "label": "B · Revised file",
+      "x": 0,
+      "y": 376,
+      "lite": true,
+      "text": "Scene brief — lighthouse keeper\n\nThe keeper climbs the spiral stairs at dusk.\nThe lamp turns once every six seconds.\nGulls gather on the northern rail.\nFog rolls in from the sound before midnight.\nThe keeper logs the weather and the passing ships.",
+      "nodeWidth": 348,
+      "nodeHeight": 300
+    },
+    {
+      "id": "compare",
+      "kind": "diff",
+      "label": "Compare versions",
+      "x": 470,
+      "y": 120,
+      "lite": true,
+      "context": 1,
+      "nodeWidth": 300
+    },
+    {
+      "id": "report",
+      "kind": "display",
+      "label": "Changes from A to B",
+      "x": 900,
+      "y": 60,
+      "lite": true,
+      "nodeWidth": 430,
+      "nodeHeight": 430
+    }
+  ],
+  "links": [
+    {"from": "original", "port": "text", "to": "compare", "input": "a"},
+    {"from": "revised", "port": "text", "to": "compare", "input": "b"},
+    {"from": "compare", "port": "text", "to": "report", "input": "text"}
+  ]
+}

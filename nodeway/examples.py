@@ -40,6 +40,11 @@ EXAMPLES = {
         "split",
         "Split a copied tag line, drop the unwanted tags, sort and rejoin. Fully offline.",
     ),
+    "file-diff": (
+        "File diff",
+        "diff",
+        "Compare two text files line by line and read every change. Fully offline.",
+    ),
     "wildcards-gardener": (
         "Wildcards gardener",
         "wildcards_read",

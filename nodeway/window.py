@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import logging
+import math
 import time
 from copy import deepcopy
+from datetime import datetime
 from pathlib import Path
 
 from PyQt6.QtCore import QRectF, QSize, Qt, QTimer
-from PyQt6.QtGui import QCursor, QKeySequence, QShortcut
+from PyQt6.QtGui import QColor, QCursor, QImage, QKeySequence, QPainter, QShortcut
 from PyQt6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -62,7 +64,7 @@ from .model import (
 from .radial import RadialMenu
 from .remote import api_base
 from .runs import MAX_OUTSTANDING, RunQueue, compatible
-from .storage import Store, read_json, save_json
+from .storage import Store, directory, read_json, save_json
 from .tasks import TaskPanel
 from .threads import ThreadPanel
 from .visuals import ACCENT, COLORS, button, icon, label, pixmap
@@ -71,7 +73,7 @@ log = logging.getLogger(__name__)
 
 HELP = f"""NodeWay {__version__}   ·   Desktop shortcuts
 
-Open Examples in the Workflow Library for fifteen editable starters.
+Open Examples in the Workflow Library for sixteen editable starters.
 Right-click one to open directly in Lite. Simple Chat opens in Chat.
 Text Input always saves your text. Use blank inputs for templates.
 Drag a lower-right grip to resize, or a right or bottom edge to change
@@ -126,8 +128,12 @@ written when Keep is on. Slice Lines keeps a head, a tail, the rest after
 a skip, or every Nth line, and counts the lines it kept on its Kept port.
 Indent Lines adds or removes leading spaces on every line; blank lines keep
 their place and a line with less indentation loses only what it has. Escape
-Text rewrites the characters that break XML or JSON in one pass, so nothing
-is escaped twice, and counts them on its Characters port.
+Text rewrites the characters that break XML, JSON or a URL in one pass, so
+nothing is escaped twice, and counts them on its Characters port; URL mode
+can also decode every %XX escape back into its character. Hash Text digests
+the text into a hexadecimal checksum — SHA-256, SHA-1 or MD5 — so matching
+digests prove two texts are identical, and its Characters port reports what
+was hashed.
 Split Text cuts the connected text into lines wherever a separator appears
 — comma, semicolon, new line, blank line, space or any custom text — the
 inverse of Join Lines; Trim parts cleans the ends, empty parts are dropped
@@ -148,7 +154,7 @@ aligned lists and tables; blank and long lines pass through, and its Padded
 port counts the widened lines. Interleave Lines weaves two connected texts
 line by line — first line of Text, first line of With, and so on — then
 follows with the rest when one side runs out; its Lines port counts the weave.
-All twenty-six run locally.
+All twenty-seven run locally.
 
 Read Wildcards Bank exports the whole wildcards folder — or one subfolder
 bank chosen with the Bank selector — as one structured text, one ## FILE
@@ -203,12 +209,13 @@ Ctrl+O         Import JSON                  Ctrl+N   New workflow
 Ctrl+Z         Undo                               Ctrl+Y   Redo
 Ctrl+D         Duplicate selection      Ctrl+K   Find a node
 F                 Fit graph                         Esc       Cancel connection
-Ctrl+5         Wildcards Manager
+Ctrl+Shift+E  Export the graph as PNG    Ctrl+5   Wildcards Manager
 
 LLM Request can end with an assistant Prefill for supported models.
 A local System prompt lives in Request settings; a wired System input
 overrides it. Add up to five image inputs with +. Click After text to
-reverse placement.
+reverse placement. A Request seed makes an otherwise random reply
+reproducible; leave it blank for the default.
 Stop sequences — up to four, one per line in Request settings — end the
 reply before the matched text, which is never printed. Text Completion
 sends a raw Prompt to /completions, with an optional Suffix for insertion.
@@ -328,6 +335,7 @@ class Window(QMainWindow, CanvasMenus):
             ("Ctrl+4", self.show_gallery),
             ("Ctrl+5", lambda: self.switch(4)),
             ("Ctrl+F", self.find),
+            ("Ctrl+Shift+E", self.export_graph_image),
             ("Ctrl+Shift+N", self.list.new_folder),
             ("Alt+Left", self.list.travel),
             ("Alt+Right", lambda: self.list.travel(True)),
@@ -531,11 +539,12 @@ class Window(QMainWindow, CanvasMenus):
             "template": "fill template pattern placeholder slots merge assemble form fill prompt builder",
             "slice": "head tail first last top bottom skip stride every nth take sample subset lines",
             "indent": "indentation spaces inset margin nesting block quote code shift outdent dedent lines",
-            "escape": "xml entities json encode markup sanitize characters amp lt gt quotes string",
+            "escape": "xml entities json encode markup sanitize characters amp lt gt quotes string url percent encode decode link query escape",
             "jsonfmt": "json format pretty minify validate check indent sort keys parse object api reply linter",
             "repeat": "duplicate multiply copies batch loop again times clone tile variations same text again",
             "pad": "align columns width fill characters table padding right left justify lines space dash center middle",
             "interleave": "weave merge zip alternate two texts blend zigzag braid pair combine drafts lists weave together merge rows",
+            "hash": "checksum digest sha sha256 sha1 md5 fingerprint verify identical signature compare marker hash",
             "join": "merge combine single line comma tags separator glue flatten flow one row list",
             "dedupe": "unique duplicates remove repeats distinct deduplicate doubles copy lines",
             "reverse": "flip order backwards last first bottom top invert mirror newest lines",
@@ -671,6 +680,14 @@ class Window(QMainWindow, CanvasMenus):
             button(symbol="fit", callback=self.view.fit, tip="Fit canvas (F)", flat=True)
         )
         row.addWidget(self.zoom_controls)
+        self.graph_button = button(
+            "Graph image",
+            "export",
+            self.export_graph_image,
+            "Export the whole graph as a PNG in exports/ (Ctrl+Shift+E)",
+            flat=True,
+        )
+        row.addWidget(self.graph_button)
         row.addWidget(button("Logs", "log", self.show_logs, flat=True))
         self.root.addWidget(panel)
 
@@ -745,6 +762,7 @@ class Window(QMainWindow, CanvasMenus):
             widget.setVisible(mode == 0)
         self.add_button.setVisible(mode == 0)
         self.zoom_controls.setVisible(mode == 0)
+        self.graph_button.setVisible(mode == 0)
         self.run_button.setVisible(mode in (0, 1))
         self.undo_btn.setVisible(mode in (0, 1))
         self.redo_btn.setVisible(mode in (0, 1))
@@ -1114,6 +1132,46 @@ class Window(QMainWindow, CanvasMenus):
             except OSError:
                 self.notify("Cannot export the workflow. Check exports/ permissions.", True)
 
+    def export_graph_image(self):
+        """Render the whole graph into one PNG in exports/, like the other exports."""
+        if not self.view.cards:
+            self.notify("Nothing to export yet. Add a node first.", True)
+            return
+        rect = self.view.scene().itemsBoundingRect().adjusted(-46, -46, 46, 46)
+        width, height = rect.width(), rect.height()
+        # Two times the scene resolution keeps card text crisp; the caps keep
+        # even a sprawling graph inside one allocatable image.
+        scale = min(2.0, 8192 / width, 8192 / height, math.sqrt(33_000_000 / (width * height)))
+        image = QImage(
+            round(width * scale),
+            round(height * scale),
+            QImage.Format.Format_ARGB32,
+        )
+        if image.isNull():
+            self.notify("The graph is too large to export as one image.", True)
+            return
+        image.fill(QColor("#14151d"))
+        painter = QPainter(image)
+        painter.setRenderHints(
+            QPainter.RenderHint.Antialiasing
+            | QPainter.RenderHint.TextAntialiasing
+            | QPainter.RenderHint.SmoothPixmapTransform
+        )
+        # Rendering through the view, not the scene, keeps the grid dots and
+        # the group frames that the view paints behind the cards.
+        self.view.render(painter, QRectF(image.rect()), rect.toRect())
+        painter.end()
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        try:
+            folder = directory(self.store.root, "exports")
+            path = folder / f"Graph-{stamp}-{uid()[:6]}.png"
+            if not image.save(str(path), "PNG"):
+                raise OSError(path.name)
+        except OSError:
+            self.notify("Cannot write to exports/. Check permissions and free space.", True)
+            return
+        self.notify("Graph image saved to exports/" + path.name)
+
     def add_picture(self, value):
         self.switch(0)
         previous = len(self.doc["nodes"])
@@ -1332,6 +1390,7 @@ class Window(QMainWindow, CanvasMenus):
             ("repeat", dialogs.repeat_settings),
             ("pad", dialogs.pad_settings),
             ("interleave", dialogs.interleave_settings),
+            ("hash", dialogs.hash_settings),
             ("join", dialogs.join_settings),
             ("dedupe", dialogs.dedupe_settings),
             ("reverse", dialogs.reverse_settings),

@@ -1,4 +1,4 @@
-"""Offline coverage for the twenty-six local text tools."""
+"""Offline coverage for the twenty-seven local text tools."""
 
 import os
 import unittest
@@ -1160,6 +1160,7 @@ class ToolWorkflows(unittest.TestCase):
                 "repeat",
                 "pad",
                 "interleave",
+                "hash",
             ),
         )
         for kind in TEXT_TOOLS:
@@ -1752,7 +1753,7 @@ class ToolDesktop(unittest.TestCase):
         self.wait_run()
         self.assertEqual(w.results[keys["truncate"]]["text"], "draft")
         w.switch(1)
-        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 28)
+        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 29)
         w.switch(0)
 
     def test_extract_settings_dialog_separator_flow(self):
@@ -1800,6 +1801,7 @@ class ToolDesktop(unittest.TestCase):
             diff_settings,
             escape_settings,
             filter_settings,
+            hash_settings,
             indent_settings,
             interleave_settings,
             join_settings,
@@ -1836,6 +1838,7 @@ class ToolDesktop(unittest.TestCase):
             ("repeat", "again"),
             ("pad", "table"),
             ("interleave", "weave"),
+            ("hash", "seal"),
         ):
             w.add_node(kind)
             QTest.qWait(10)
@@ -1870,7 +1873,7 @@ class ToolDesktop(unittest.TestCase):
             )
             self.assertEqual(
                 escape_settings(w, node_by_id(w.doc, keys["escape"])),
-                {"escapeMode": "xml", "escapeQuotes": False},
+                {"escapeMode": "xml", "escapeQuotes": False, "escapeDecode": None},
             )
             self.assertEqual(
                 join_settings(w, node_by_id(w.doc, keys["join"])),
@@ -1910,6 +1913,10 @@ class ToolDesktop(unittest.TestCase):
             self.assertEqual(
                 interleave_settings(w, node_by_id(w.doc, keys["interleave"])),
                 {"skipEmpty": False},
+            )
+            self.assertEqual(
+                hash_settings(w, node_by_id(w.doc, keys["hash"])),
+                {"hashAlgo": "sha256", "hashUpper": False},
             )
         # Each dialog patches its own node through the Lite Settings button.
         with patch.object(Form, "exec", return_value=True):

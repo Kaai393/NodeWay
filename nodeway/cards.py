@@ -89,6 +89,7 @@ WIDTHS = {
     "repeat": 306,
     "pad": 288,
     "interleave": 288,
+    "hash": 306,
     "display": 310,
     "lora": 316,
     "anima": 326,
@@ -282,6 +283,8 @@ class Card(QFrame):
             height = self.pad_card()
         elif self.kind == "interleave":
             height = self.interleave_card()
+        elif self.kind == "hash":
+            height = self.hash_card()
         elif self.kind == "split":
             height = self.split_card()
         elif self.kind == "filter":
@@ -1536,23 +1539,48 @@ class Card(QFrame):
         return 236
 
     def escape_card(self):
-        """Rewrite characters that break XML or JSON."""
+        """Rewrite characters that break XML, JSON or a URL."""
         self.port(False, "text", 68, "Text")
         self.port(True, "text", 68, "Escaped")
         self.port(True, "count", 98, "Characters")
         self.caption("Mode", 100, muted=False, width=64, anchor="left")
         mode = QComboBox(self)
         mode.setAccessibleName("Escape mode")
-        for text, value in (("XML entities", "xml"), ("JSON string", "json")):
+        for text, value in (("XML entities", "xml"), ("JSON string", "json"), ("URL percent", "url")):
             mode.addItem(text, value)
         mode.setCurrentIndex(max(0, mode.findData(self.n.get("escapeMode", "xml"))))
         mode.setGeometry(86, 84, 132, 32)
         mode.setToolTip(
-            "XML writes &amp; &lt; &gt; for & < >. JSON quotes the text for use inside a string."
+            "XML writes &amp; &lt; &gt; for & < >. JSON quotes the text for use inside "
+            "a string. URL percent-encodes every space, symbol and letter outside A to Z."
         )
-        mode.currentIndexChanged.connect(
-            lambda index: self.app.patch(self.key, {"escapeMode": mode.itemData(index)}, False)
+        decode = QCheckBox("Decode % escapes", self)
+        url_mode = mode.itemData(mode.currentIndex()) == "url"
+        decode.setChecked(self.n.get("escapeDecode", False) and url_mode)
+        decode.setEnabled(url_mode)
+        decode.setToolTip(
+            "URL mode turns every %XX escape back into its character. "
+            "A percent sign that is not a complete escape stops the run."
         )
+        decode.setGeometry(17, 200, self.w - 34, 26)
+        decode.toggled.connect(
+            lambda on: self.app.patch(self.key, {"escapeDecode": on}, False)
+        )
+
+        def change_mode(index):
+            data = mode.itemData(index)
+            values = {"escapeMode": data}
+            if data != "url" and decode.isChecked():
+                # The switch only means something to URL mode; clear it in the
+                # same patch so one undo returns both fields.
+                decode.blockSignals(True)
+                decode.setChecked(False)
+                decode.blockSignals(False)
+                values["escapeDecode"] = False
+            self.app.patch(self.key, values, False)
+            decode.setEnabled(data == "url")
+
+        mode.currentIndexChanged.connect(change_mode)
         quotes = QCheckBox("Escape quotes", self)
         quotes.setChecked(self.n.get("escapeQuotes", False))
         quotes.setToolTip(
@@ -1565,13 +1593,16 @@ class Card(QFrame):
         )
         result = self.app.results.get(self.key, {})
         count = result.get("count")
+        decoded = self.n.get("escapeDecode", False) and self.n.get("escapeMode", "xml") == "url"
         note = (
-            f"Last run: escaped {count} characters"
+            f"Last run: decoded {count} escapes"
+            if count is not None and decoded
+            else f"Last run: escaped {count} characters"
             if count is not None
-            else "Run rewrites characters that break XML or JSON"
+            else "Run rewrites characters that break XML, JSON or a URL"
         )
-        self.caption(note, 212, True).setToolTip(note)
-        return 236
+        self.caption(note, 240, True).setToolTip(note)
+        return 264
 
     def jsonfmt_card(self):
         """Validate JSON and print it again, pretty or compact."""
@@ -1713,6 +1744,40 @@ class Card(QFrame):
         )
         self.caption(note, 140, True).setToolTip(note)
         return 164
+
+    def hash_card(self):
+        """Digest the connected text into a hexadecimal checksum."""
+        self.port(False, "text", 68, "Text")
+        self.port(True, "text", 68, "Digest")
+        self.port(True, "count", 98, "Characters")
+        self.caption("Algorithm", 100, muted=False, width=76, anchor="left")
+        algo = QComboBox(self)
+        algo.setAccessibleName("Hash algorithm")
+        for text, value in (("SHA-256", "sha256"), ("SHA-1", "sha1"), ("MD5", "md5")):
+            algo.addItem(text, value)
+        algo.setCurrentIndex(max(0, algo.findData(self.n.get("hashAlgo", "sha256"))))
+        algo.setGeometry(94, 84, self.w - 110, 32)
+        algo.setToolTip(
+            "SHA-256 is today's default. SHA-1 and MD5 exist for legacy checksums "
+            "and must not guard secrets."
+        )
+        algo.currentIndexChanged.connect(
+            lambda index: self.app.patch(self.key, {"hashAlgo": algo.itemData(index)}, False)
+        )
+        upper = QCheckBox("Uppercase letters", self)
+        upper.setChecked(self.n.get("hashUpper", False))
+        upper.setToolTip("Print the digest with A to F in capitals.")
+        upper.setGeometry(17, 132, self.w - 34, 26)
+        upper.toggled.connect(lambda on: self.app.patch(self.key, {"hashUpper": on}, False))
+        result = self.app.results.get(self.key, {})
+        count = result.get("count")
+        note = (
+            f"Last run: hashed {count} characters"
+            if count is not None
+            else "Run digests every character of the text"
+        )
+        self.caption(note, 172, True).setToolTip(note)
+        return 196
 
     def join_card(self):
         """Merge every line into one assembled string with a separator."""

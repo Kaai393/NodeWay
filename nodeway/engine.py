@@ -43,6 +43,7 @@ from .textops import (
     filter_lines,
     fill_template,
     format_json,
+    hash_text,
     indent_lines,
     interleave_lines,
     join_lines,
@@ -221,6 +222,9 @@ def payload(node: dict, inputs: dict) -> dict:
         data["reasoning_effort"] = node["effort"]
     if node.get("stop"):
         data["stop"] = node["stop"]
+    if "requestSeed" in node:
+        # A locally set seed makes an otherwise random reply reproducible.
+        data["seed"] = node["requestSeed"]
     return data
 
 
@@ -405,6 +409,8 @@ def execute(
                 out = repeat_text(args.get("text", ""), node)
             elif kind == "pad":
                 out = pad_lines(args.get("text", ""), node)
+            elif kind == "hash":
+                out = hash_text(args.get("text", ""), node)
             elif kind == "interleave":
                 if "with" not in args:
                     raise WorkflowError("Connect a second text to weave with.")
@@ -470,9 +476,15 @@ def execute(
                 if not args.get("text", "").strip():
                     raise WorkflowError("Connect a nonempty reply to return to Chat.")
                 out = {"text": args["text"]}
-            else:
+            elif kind == "display":
+                # The display keeps the wired text as its own content, so the
+                # card still shows the result after the run is closed.
                 node["text"] = args.get("text", "")
                 out = {"text": node["text"]}
+            else:
+                # validate() restricts kinds to TITLES, every one of which is
+                # handled above. Reaching this line means a dispatch is missing.
+                raise WorkflowError(f"'{kind}' is not a runnable node kind.")
             if any(
                 isinstance(v, str) and len(v) > LIMIT
                 for port, v in out.items()
