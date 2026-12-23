@@ -86,6 +86,7 @@ WIDTHS = {
     "reverse": 250,
     "escape": 306,
     "jsonfmt": 306,
+    "jsonget": 306,
     "repeat": 306,
     "pad": 288,
     "interleave": 288,
@@ -277,6 +278,8 @@ class Card(QFrame):
             height = self.escape_card()
         elif self.kind == "jsonfmt":
             height = self.jsonfmt_card()
+        elif self.kind == "jsonget":
+            height = self.jsonget_card()
         elif self.kind == "repeat":
             height = self.repeat_card()
         elif self.kind == "pad":
@@ -1636,6 +1639,53 @@ class Card(QFrame):
         )
         self.caption(note, 212, True).setToolTip(note)
         return 236
+
+    def jsonget_card(self):
+        """Read one value out of JSON along a key path."""
+        self.port(False, "text", 68, "JSON text")
+        self.port(True, "text", 68, "Value")
+        self.port(True, "count", 98, "Values")
+        self.caption("Key path", 100, muted=False, width=76, anchor="left")
+        path = QLineEdit(self)
+        path.setAccessibleName("JSON key path")
+        path.setText(self.n.get("jsonPath", ""))
+        path.setPlaceholderText("scenes.0.name")
+        path.setGeometry(94, 84, self.w - 110, 32)
+        path.setToolTip(
+            "Object keys joined by dots, array positions as numbers; an empty "
+            "path hands over the whole document."
+        )
+        path.textChanged.connect(
+            lambda text: self.app.patch(self.key, {"jsonPath": text}, False)
+        )
+        self.caption("If missing", 148, muted=False, width=76, anchor="left")
+        missing = QComboBox(self)
+        missing.setAccessibleName("Missing key behavior")
+        for text, value in (("Stop the run", "stop"), ("Leave empty", "empty")):
+            missing.addItem(text, value)
+        missing.setCurrentIndex(max(0, missing.findData(self.n.get("jsonMissing", "stop"))))
+        missing.setGeometry(94, 132, self.w - 110, 32)
+        missing.setToolTip(
+            "Stop the run reports the missing key; Leave empty returns blank "
+            "text, so an optional field can branch instead of failing."
+        )
+        missing.currentIndexChanged.connect(
+            lambda index: self.app.patch(self.key, {"jsonMissing": missing.itemData(index)}, False)
+        )
+        spread = QCheckBox("Array items as lines", self)
+        spread.setChecked(self.n.get("jsonArrayLines", False))
+        spread.setToolTip("Print every element of an array on its own line.")
+        spread.setGeometry(17, 180, self.w - 34, 26)
+        spread.toggled.connect(lambda on: self.app.patch(self.key, {"jsonArrayLines": on}, False))
+        result = self.app.results.get(self.key, {})
+        count = result.get("count")
+        note = (
+            f"Last run: read {count} value(s)"
+            if count is not None
+            else "Run reads the JSON first, then follows the key path"
+        )
+        self.caption(note, 220, True).setToolTip(note)
+        return 244
 
     def repeat_card(self):
         """Print the connected text again, the chosen number of times."""

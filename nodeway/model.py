@@ -42,6 +42,7 @@ TITLES = {
     "dedupe": "Dedupe Lines",
     "reverse": "Reverse Lines",
     "jsonfmt": "Format JSON",
+    "jsonget": "JSON Extract",
     "repeat": "Repeat Text",
     "pad": "Pad Lines",
     "interleave": "Interleave Lines",
@@ -90,6 +91,7 @@ TEXT_TOOLS = (
     "escape",
     "split",
     "jsonfmt",
+    "jsonget",
     "repeat",
     "pad",
     "interleave",
@@ -118,6 +120,8 @@ JSON_INDENTS = (0, 2, 4)
 PAD_ALIGNS = ("end", "start", "center")
 # Hash Text digests the connected text with one of these algorithms.
 HASH_ALGOS = ("sha256", "sha1", "md5")
+# JSON Extract either stops the run on a missing key or leaves the text empty.
+JSON_MISS_MODES = ("stop", "empty")
 LLM_KINDS = ("llm", "text_completion")
 HORDE_MODELS = {"anima": "Anima-Turbo-v1.1", "krea": "Krea2-Turbo_fp8", "moss": "MOSS-Image-SFT"}
 VISION_PORTS = ("image", "image2", "image3", "image4", "image5")
@@ -297,6 +301,8 @@ def make_node(kind: str, x: int, y: int) -> dict:
         node.update(skipEmpty=False)
     elif kind == "hash":
         node.update(hashAlgo="sha256", hashUpper=False)
+    elif kind == "jsonget":
+        node.update(jsonPath="", jsonMissing="stop", jsonArrayLines=False)
     elif kind == "join":
         node.update(separator=", ", skipEmpty=False, trim=False)
     elif kind == "split":
@@ -383,9 +389,9 @@ def ports(node: dict, output: bool) -> list[str]:
             return ["text", "count"]
         if k == "wildcards_write":
             return ["report", "files", "deleted"]
-        if k in ("replace", "extract", "wordfreq", "diff", "slice", "escape", "split", "filter", "listfilter", "jsonfmt", "repeat", "pad", "interleave", "hash"):
+        if k in ("replace", "extract", "wordfreq", "diff", "slice", "escape", "split", "filter", "listfilter", "jsonfmt", "jsonget", "repeat", "pad", "interleave", "hash"):
             # A counted result as text: matches, joins, kept lines, keys,
-            # copies, padded rows, woven lines or hashed characters.
+            # values, copies, padded rows, woven lines or hashed characters.
             return ["text", "count"]
         if k in ("join", "dedupe", "reverse"):
             # The joined parts, removed repeats or flipped lines as text.
@@ -644,6 +650,9 @@ def validate(doc: dict) -> dict:
                         "escapeDecode",
                         "jsonIndent",
                         "sortKeys",
+                        "jsonPath",
+                        "jsonMissing",
+                        "jsonArrayLines",
                         "times",
                         "rotate",
                         "flipH",
@@ -968,6 +977,12 @@ def validate(doc: dict) -> dict:
                 check(type(n.get("sortKeys", False)) is bool)
             else:
                 check({"jsonIndent", "sortKeys"}.isdisjoint(n))
+            if n["kind"] == "jsonget":
+                string(n.get("jsonPath", ""), 500)
+                check(n.get("jsonMissing", "stop") in JSON_MISS_MODES)
+                check(type(n.get("jsonArrayLines", False)) is bool)
+            else:
+                check({"jsonPath", "jsonMissing", "jsonArrayLines"}.isdisjoint(n))
             if n["kind"] == "repeat":
                 times = n.get("times", 2)
                 check(type(times) is int and 1 <= times <= 1000)

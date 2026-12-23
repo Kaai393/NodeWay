@@ -39,6 +39,7 @@ from .textops import (
     compare_texts,
     dedupe_lines,
     escape_text,
+    extract_json,
     extract_matches,
     filter_lines,
     fill_template,
@@ -405,6 +406,8 @@ def execute(
                 out = escape_text(args.get("text", ""), node)
             elif kind == "jsonfmt":
                 out = format_json(args.get("text", ""), node)
+            elif kind == "jsonget":
+                out = extract_json(args.get("text", ""), node)
             elif kind == "repeat":
                 out = repeat_text(args.get("text", ""), node)
             elif kind == "pad":

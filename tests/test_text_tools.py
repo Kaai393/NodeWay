@@ -1157,6 +1157,7 @@ class ToolWorkflows(unittest.TestCase):
                 "escape",
                 "split",
                 "jsonfmt",
+                "jsonget",
                 "repeat",
                 "pad",
                 "interleave",
@@ -1450,6 +1451,8 @@ class ToolDesktop(unittest.TestCase):
                 w.wire(keys["text"], "text", keys[kind], "with")
             elif kind == "jsonfmt":
                 w.wire(json_source, "text", keys[kind], "text")
+            elif kind == "jsonget":
+                w.wire(json_source, "text", keys[kind], "text")
             else:
                 w.wire(keys["text"], "text", keys[kind], "text")
         QTest.qWait(30)
@@ -1688,6 +1691,28 @@ class ToolDesktop(unittest.TestCase):
         toggle.setChecked(True)
         self.assertTrue(node_by_id(w.doc, keys["interleave"])["skipEmpty"])
         toggle.setChecked(False)
+        # The 1.26 tool patches its inline controls immediately too.
+        jsonget_card = w.view.cards[keys["jsonget"]].widget()
+        field = next(
+            f for f in jsonget_card.findChildren(QLineEdit) if f.accessibleName() == "JSON key path"
+        )
+        field.setText("word")
+        self.assertEqual(node_by_id(w.doc, keys["jsonget"])["jsonPath"], "word")
+        combo = next(
+            c
+            for c in jsonget_card.findChildren(QComboBox)
+            if c.accessibleName() == "Missing key behavior"
+        )
+        combo.setCurrentIndex(1)  # Leave empty
+        self.assertEqual(node_by_id(w.doc, keys["jsonget"])["jsonMissing"], "empty")
+        combo.setCurrentIndex(0)  # the run below stops on a missing key again
+        toggle = next(
+            b for b in jsonget_card.findChildren(QCheckBox) if b.text() == "Array items as lines"
+        )
+        toggle.setChecked(True)
+        self.assertTrue(node_by_id(w.doc, keys["jsonget"])["jsonArrayLines"])
+        toggle.setChecked(False)
+        field.clear()  # the run below keeps the whole-document default path
         # Compare needs both inputs; wire the same source into A and B.
         w.wire(keys["text"], "text", keys["diff"], "a")
         w.wire(keys["text"], "text", keys["diff"], "b")
@@ -1738,6 +1763,11 @@ class ToolDesktop(unittest.TestCase):
             w.results[keys["jsonfmt"]]["text"], '{"word":"draft","z":1,"a":2}'
         )
         self.assertEqual(w.results[keys["jsonfmt"]]["count"], "3")
+        # The empty key path hands the whole JSON document over as one value.
+        self.assertEqual(
+            w.results[keys["jsonget"]]["text"], '{"word":"draft","z":1,"a":2}'
+        )
+        self.assertEqual(w.results[keys["jsonget"]]["count"], "1")
         # Three copies of the one-word draft, separated by new lines.
         self.assertEqual(w.results[keys["repeat"]]["text"], "draft\ndraft\ndraft")
         self.assertEqual(w.results[keys["repeat"]]["count"], "3")
@@ -1753,7 +1783,7 @@ class ToolDesktop(unittest.TestCase):
         self.wait_run()
         self.assertEqual(w.results[keys["truncate"]]["text"], "draft")
         w.switch(1)
-        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 29)
+        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 30)
         w.switch(0)
 
     def test_extract_settings_dialog_separator_flow(self):

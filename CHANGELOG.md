@@ -1,3 +1,11 @@
+# NodeWay 1.26.0
+
+Changes since [1.25.1](https://github.com/LeiLeiMio393/NodeWay/tree/af43f5f):
+
+- Add **JSON Extract**, a twenty-eighth offline text tool. It reads one value out of the connected JSON along a **Key path** — object keys joined by dots, array positions as plain numbers, so `scenes.0.name` reaches the first scene's name and an empty path hands over the whole document. Strings print without quotes, numbers, booleans and null print in their JSON form, and an object prints as compact JSON. **Array items as lines** prints every element of an array on its own line, so a batch of scenes becomes one prompt per row. A key that is not there, or a position past the end of an array, stops the run with the missing part and the place named — or, with **Leave empty**, returns blank text and a zero count, so an optional field can branch instead of failing. Walking into a value that cannot hold the next part — naming a key in an array, or stepping inside a string — always stops the run and names the part, because an empty result would only hide a mistyped path. The document is fully parsed first with the same strict grammar as Format JSON: a broken file stops the run at the line and column of the first mistake, and the JavaScript constants `NaN` and `Infinity` are refused. The **Values** port counts the printed lines. The node lives in the **Chat & models** ring beside Format JSON, now seven petals, and the searchable palette finds it with **extract**, **json** or **path**.
+- Both JSON tools now share one parser. Format JSON keeps its exact behavior and messages; the reading code is no longer written twice.
+- Fix four unused imports the test suite carried since the 1.24 releases. Nothing changes at runtime.
+
 # NodeWay 1.25.1
 
 Changes since [1.25.0](https://github.com/LeiLeiMio393/NodeWay/tree/491aa4b):

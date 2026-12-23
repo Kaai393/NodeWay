@@ -1450,6 +1450,46 @@ def jsonfmt_settings(owner, node):
         }
 
 
+def jsonget_settings(owner, node):
+    form = Form(
+        owner,
+        "JSON Extract",
+        "Read one value out of the connected JSON along a key path. Object "
+        "keys join with dots and array positions are plain numbers, so "
+        "scenes.0.name reaches the first scene's name; an empty path hands "
+        "over the whole document. Strings print without quotes, numbers, "
+        "booleans and null in their JSON form, and an object as compact JSON.",
+    )
+    path = QLineEdit(node.get("jsonPath", ""))
+    path.setAccessibleName("JSON key path")
+    path.setPlaceholderText("scenes.0.name")
+    path.setToolTip(
+        "Object keys joined by dots, array positions as numbers; an empty "
+        "path hands over the whole document."
+    )
+    form.fields.addRow("Key path", path)
+    missing = QComboBox()
+    missing.setAccessibleName("Missing key behavior")
+    for text, value in (("Stop the run", "stop"), ("Leave empty", "empty")):
+        missing.addItem(text, value)
+    missing.setCurrentIndex(max(0, missing.findData(node.get("jsonMissing", "stop"))))
+    missing.setToolTip(
+        "Stop the run reports the missing key; Leave empty returns blank "
+        "text, so an optional field can branch instead of failing."
+    )
+    form.fields.addRow("If missing", missing)
+    spread = QCheckBox("Array items as lines")
+    spread.setChecked(node.get("jsonArrayLines", False))
+    spread.setToolTip("Print every element of an array on its own line.")
+    form.fields.addRow(spread)
+    if form.exec():
+        return {
+            "jsonPath": path.text(),
+            "jsonMissing": missing.itemData(missing.currentIndex()),
+            "jsonArrayLines": spread.isChecked(),
+        }
+
+
 def pad_settings(owner, node):
     form = Form(
         owner,

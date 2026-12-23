@@ -110,7 +110,6 @@ class UrlEscapeDesktopTests(unittest.TestCase):
         from PyQt6.QtWidgets import QApplication
 
         from nodeway.visuals import THEME
-        from nodeway.window import Window
 
         cls.app = QApplication.instance() or QApplication([])
         cls.app.setStyle("Fusion")

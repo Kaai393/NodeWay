@@ -605,26 +605,17 @@ def list_filter(text: str, listing: str, node: dict) -> dict[str, str]:
     return {"text": "\n".join(kept) + tail, "count": f"{len(kept):,}"}
 
 
-def format_json(text: str, node: dict) -> dict[str, str]:
-    """Validate JSON and print it again, pretty or compact, with optional sorting.
+def parse_json_document(text: str):
+    """Read one JSON document with the strict grammar both JSON tools share.
 
-    The rewrite is a full parse, not a cosmetic pass: a document that cannot be
-    read fails the run with the position of the first mistake, and a document
-    that can be read comes back with exactly the same values. Duplicate object
-    keys keep the last value, like every JSON reader. Numbers keep their
-    written value but may be printed in a shorter form, because the standard
-    number grammar has one spelling per value. The two non-numeric constants
-    of JavaScript — NaN and Infinity — are not part of the JSON grammar, so
-    they stop the run like any other syntax mistake, and so does a number so
-    large that it can only be stored as an infinity.
+    The two JavaScript constants NaN and Infinity are not part of the JSON
+    grammar, so they stop the run like any other syntax mistake, and so does
+    a number so large that it can only be stored as an infinity. Duplicate
+    object keys keep the last value, like every JSON reader.
     """
-    if not text.strip():
-        raise WorkflowError("Connect JSON text to format.")
 
     def reject_constant(raw: str):
-        raise WorkflowError(
-            f"'{raw}' is not part of JSON. Replace it with a number or null."
-        )
+        raise WorkflowError(f"'{raw}' is not part of JSON. Replace it with a number or null.")
 
     def finite_float(raw: str):
         value = float(raw)
@@ -633,7 +624,7 @@ def format_json(text: str, node: dict) -> dict[str, str]:
         return value
 
     try:
-        data = json.loads(text, parse_constant=reject_constant, parse_float=finite_float)
+        return json.loads(text, parse_constant=reject_constant, parse_float=finite_float)
     except WorkflowError:
         raise
     except json.JSONDecodeError as exc:
@@ -642,6 +633,20 @@ def format_json(text: str, node: dict) -> dict[str, str]:
         ) from None
     except (ValueError, RecursionError):
         raise WorkflowError("This JSON is too large or too deeply nested to read.") from None
+
+
+def format_json(text: str, node: dict) -> dict[str, str]:
+    """Validate JSON and print it again, pretty or compact, with optional sorting.
+
+    The rewrite is a full parse, not a cosmetic pass: a document that cannot be
+    read fails the run with the position of the first mistake, and a document
+    that can be read comes back with exactly the same values. Numbers keep
+    their written value but may be printed in a shorter form, because the
+    standard number grammar has one spelling per value.
+    """
+    if not text.strip():
+        raise WorkflowError("Connect JSON text to format.")
+    data = parse_json_document(text)
     indent = node.get("jsonIndent", 2)
     try:
         value = json.dumps(
@@ -662,6 +667,90 @@ def format_json(text: str, node: dict) -> dict[str, str]:
     else:
         counted = 1
     return {"text": value, "count": f"{counted:,}"}
+
+
+# A JSON Extract path position: ASCII digits only, so a Unicode numeral in a
+# key path indexes nothing by accident.
+PATH_INDEX = re.compile(r"[0-9]+")
+# The longest key path a node may carry.
+MAX_PATH = 500
+
+
+def extract_json(text: str, node: dict) -> dict[str, str]:
+    """Read one value out of JSON along a key path, completely offline.
+
+    The path reads like the JSON itself: object keys joined by dots, and
+    array positions as plain numbers, so scenes.0.name reaches the first
+    scene's name and an empty path hands over the whole document. Strings
+    print without quotes; numbers, booleans and null print in their JSON
+    form; an object prints as compact JSON. When the path lands on an array
+    and Array items as lines is on, every element takes its own line. A key
+    that is not there, or a position past the end of the array, stops the
+    run — or leaves the text empty when the node asks for it, so an optional
+    field can branch instead of failing. Walking into a value that cannot
+    hold the next part — naming a key in an array, or stepping inside a
+    string — always stops the run and names the part, because an empty
+    result would only hide a mistyped path.
+    """
+    if not text.strip():
+        raise WorkflowError("Connect JSON text to read.")
+    data = parse_json_document(text)
+    raw = node.get("jsonPath", "")
+    if len(raw) > MAX_PATH:
+        raise WorkflowError(f"The key path is longer than {MAX_PATH} characters.")
+    parts = [part.strip() for part in raw.split(".")] if raw.strip() else []
+    if raw.strip() and not all(parts):
+        raise WorkflowError("Write the key path without empty parts, like scenes.0.name.")
+
+    def where(depth):
+        return "the document" if depth == 0 else f"'{parts[depth - 1]}'"
+
+    def missing(depth, detail):
+        if node.get("jsonMissing", "stop") == "empty":
+            return {"text": "", "count": "0"}
+        raise WorkflowError(f"The path found nothing at {where(depth)} — {detail}")
+
+    current = data
+    for depth, part in enumerate(parts):
+        if isinstance(current, dict):
+            # Inside an object every part is a key, so a key that looks like
+            # a number — "0" — still names its entry.
+            if part not in current:
+                return missing(depth, f"no key '{part}' is written there.")
+            current = current[part]
+        elif isinstance(current, list):
+            if not PATH_INDEX.fullmatch(part):
+                raise WorkflowError(
+                    f"'{part}' names a key, but the path reaches an array at "
+                    f"{where(depth)}. Use a position number instead."
+                )
+            index = int(part)
+            if index >= len(current):
+                return missing(
+                    depth,
+                    f"position {part} is past the end — the array holds "
+                    f"{len(current):,} item(s).",
+                )
+            current = current[index]
+        else:
+            raise WorkflowError(
+                f"The path reaches a plain value at {where(depth)}; "
+                f"'{part}' has nothing left to walk into."
+            )
+
+    def render(value):
+        if isinstance(value, str):
+            return value
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+    if node.get("jsonArrayLines", False) and isinstance(current, list):
+        lines = [render(item) for item in current]
+    else:
+        lines = [render(current)]
+    value = "\n".join(lines)
+    if len(value) > LIMIT:
+        raise WorkflowError("The extracted JSON exceeds the text limit.")
+    return {"text": value, "count": f"{len(lines):,}"}
 
 
 def pad_lines(text: str, node: dict) -> dict[str, str]:

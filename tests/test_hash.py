@@ -8,7 +8,7 @@ import unittest.mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from nodeway.engine import execute
-from nodeway.model import WorkflowError, blank, connect, make_node, node_by_id, ports, validate
+from nodeway.model import WorkflowError, blank, make_node, node_by_id, ports, validate
 from nodeway.textops import hash_text
 from tests.helpers import isolated
 
@@ -107,7 +107,6 @@ class HashDesktopTests(unittest.TestCase):
         from PyQt6.QtWidgets import QApplication
 
         from nodeway.visuals import THEME
-        from nodeway.window import Window
 
         cls.app = QApplication.instance() or QApplication([])
         cls.app.setStyle("Fusion")
