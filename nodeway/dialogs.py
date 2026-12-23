@@ -1297,6 +1297,36 @@ def filter_settings(owner, node):
         }
 
 
+def listfilter_settings(owner, node):
+    form = Form(
+        owner,
+        "Filter By List",
+        "Keep the lines that appear in a connected list — or remove exactly "
+        "those lines. The list's blank lines are never entries, and each "
+        "line is compared whole, optionally without case. The Kept port "
+        "carries the number of lines left after the filter.",
+    )
+    mode = QComboBox()
+    mode.setAccessibleName("Mode")
+    for text, value in (("Shared lines", "shared"), ("Not in list", "except")):
+        mode.addItem(text, value)
+    mode.setCurrentIndex(max(0, mode.findData(node.get("mode", "shared"))))
+    mode.setToolTip(
+        "Shared keeps the lines that appear in the list. "
+        "Not in list drops exactly those lines."
+    )
+    form.fields.addRow("Mode", mode)
+    fold = QCheckBox("Ignore case")
+    fold.setChecked(node.get("ignoreCase", False))
+    fold.setToolTip("Compare lines without changing them, so The and the count as one entry.")
+    form.fields.addRow(fold)
+    if form.exec():
+        return {
+            "mode": mode.itemData(mode.currentIndex()),
+            "ignoreCase": fold.isChecked(),
+        }
+
+
 def row_settings(owner, row, name, index, count):
     form = Form(
         owner,

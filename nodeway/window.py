@@ -75,6 +75,8 @@ Right-click one to open directly in Lite. Simple Chat opens in Chat.
 Text Input always saves your text. Use blank inputs for templates.
 Drag a lower-right grip to resize, or a right or bottom edge to change
 one dimension. Esc cancels a drag. Double-click the grip to reset.
+Nudge the selected node — or a whole selection — with the arrow keys;
+Shift slows the step to one unit.
 Right-click the canvas → Nodes for grouped radial menus. Use arrow
 keys and Enter or 1–8 to choose. Center goes back; Esc closes.
 Drag out from the center, hover over a submenu, use the mouse
@@ -101,9 +103,11 @@ optional case folding and per-line ^ and $ — and counts the substitutions
 on its Replaced port. Extract Matches pulls each match out with a separator
 and optional capture group; a group that skipped a match joins nothing.
 Filter Lines keeps the lines that contain a match — or removes exactly
-those with Remove — and counts what it kept on its Kept port. Text
-Statistics measures words, characters, lines, sentences, paragraphs and
-reading time. Sort Lines reorders whole lines, can drop duplicates, can
+those with Remove — and counts what it kept on its Kept port. Filter By
+List does the same against a second connected list: Shared lines keeps
+what the list contains, Not in list drops exactly those. Text
+Statistics measures words, distinct words, characters, lines, sentences,
+paragraphs and reading time. Sort Lines reorders whole lines, can drop duplicates, can
 compare digit runs as numbers, and can rank by line length, shortest or
 longest first; Truncate Text keeps a prefix of whole words or exact
 characters and marks a cut.
@@ -132,7 +136,7 @@ skipping blanks and trimming each line's ends. Dedupe Lines keeps the first
 copy of each line and drops later repeats, optionally ignoring case.
 Reverse Lines flips the line order, newest first for a log. Each counts on
 its Parts, Kept, Removed or Lines port. Combine can skip rows that stayed
-blank. All twenty-one run locally.
+blank. All twenty-two run locally.
 
 Image Input can limit the long edge, short edge or total megapixels.
 Postprocessing → Adjust previews local edits. Run applies them to pixels.
@@ -453,6 +457,7 @@ class Window(QMainWindow, CanvasMenus):
             "replace": "find swap search regex substitute clean",
             "extract": "collect pull filter regex matches grep",
             "filter": "keep remove lines contain match search exclude grep sieve screen blocklist allowlist",
+            "listfilter": "shared except list blocklist allowlist keep remove membership compare lines against intersect",
             "split": "cut break separate comma semicolon csv list lines parts divide chunks tokenize explode",
             "stats": "word count characters words lines sentences paragraphs reading time statistics",
             "sort": "alphabetical order az za unique dedupe duplicate lines arrange natural numbers shortest longest length size",
@@ -1253,6 +1258,7 @@ class Window(QMainWindow, CanvasMenus):
             ("reverse", dialogs.reverse_settings),
             ("split", dialogs.split_settings),
             ("filter", dialogs.filter_settings),
+            ("listfilter", dialogs.listfilter_settings),
         ):
             if node["kind"] == kind:
                 values = editor(self, node)

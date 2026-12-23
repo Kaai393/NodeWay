@@ -6,7 +6,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QImage
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
+from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox, QPlainTextEdit
 
 from nodeway.card_editor import FieldEditor, choose_card
 from nodeway.images import encode
@@ -87,6 +87,56 @@ class DesktopFeatures(unittest.TestCase):
         self.assertEqual(
             node_by_id(self.store.library[w.doc["id"]][0], reader)["stFields"]["name"], "Scout"
         )
+
+    def test_arrow_keys_nudge_the_selection_with_one_undo_step(self):
+        w = self.window
+        w.add_node("text")
+        w.add_node("display")
+        QTest.qWait(25)
+        first, second = (n["id"] for n in w.doc["nodes"])
+        origin = {n["id"]: (n["x"], n["y"]) for n in w.doc["nodes"]}
+        w.view.select(first)
+        # Each expected delta is cumulative over the four presses.
+        for key, dx, dy in (
+            (Qt.Key.Key_Right, 10, 0),
+            (Qt.Key.Key_Down, 10, 10),
+            (Qt.Key.Key_Left, 0, 10),
+            (Qt.Key.Key_Up, 0, 0),
+        ):
+            QTest.keyClick(w.view, key)
+            node = node_by_id(w.doc, first)
+            self.assertEqual(
+                (node["x"], node["y"]), (origin[first][0] + dx, origin[first][1] + dy)
+            )
+        # Shift slows the step to a single unit.
+        QTest.keyClick(w.view, Qt.Key.Key_Right, Qt.KeyboardModifier.ShiftModifier)
+        self.assertEqual(node_by_id(w.doc, first)["x"], origin[first][0] + 1)
+        # The whole selection moves together, and undo restores every nudge.
+        w.view.select(second)
+        w.view.select(first, toggle=True)
+        self.assertEqual(w.view.marked, {first, second})
+        QTest.keyClick(w.view, Qt.Key.Key_Right)
+        # first already took the single Shift step; second starts from rest.
+        self.assertEqual(node_by_id(w.doc, first)["x"], origin[first][0] + 11)
+        self.assertEqual(node_by_id(w.doc, second)["x"], origin[second][0] + 10)
+        for _ in range(8):
+            if all(
+                (node_by_id(w.doc, key)["x"], node_by_id(w.doc, key)["y"]) == origin[key]
+                for key in (first, second)
+            ):
+                break
+            w.undo()
+        else:
+            self.fail("Arrow nudges did not undo to the original positions")
+        # While a text editor has the focus the arrows keep editing text.
+        w.view.select(first)
+        editor = next(
+            f for f in w.view.cards[first].widget().findChildren(QPlainTextEdit) if f.isEnabled()
+        )
+        editor.setFocus()
+        QTest.keyClick(editor, Qt.Key.Key_A)
+        QTest.keyClick(w.view, Qt.Key.Key_Right)
+        self.assertEqual(node_by_id(w.doc, first)["x"], origin[first][0])
 
     def test_search_history_move_and_cancel_switch(self):
         w = self.window

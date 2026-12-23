@@ -365,6 +365,28 @@ class Canvas(QGraphicsView):
         for key, origin in origins.items():
             self.cards[key].setPos(origin + QPointF(dx, dy))
 
+    def nudge(self, key, step):
+        """Move the selected nodes with the keyboard, one undo step per run."""
+        dx = -step if key == Qt.Key.Key_Left else step if key == Qt.Key.Key_Right else 0
+        dy = -step if key == Qt.Key.Key_Up else step if key == Qt.Key.Key_Down else 0
+        moved, nodes = {}, []
+        for n in self.app.doc["nodes"]:
+            if n["id"] in self.marked:
+                n = {
+                    **n,
+                    "x": max(-100000, min(100000, n["x"] + dx)),
+                    "y": max(-100000, min(100000, n["y"] + dy)),
+                }
+                moved[n["id"]] = n
+            nodes.append(n)
+        if moved:
+            # Repeated presses coalesce into one undo entry; the cards move
+            # directly so no rebuild is needed between steps.
+            self.app.apply({**self.app.doc, "nodes": nodes}, redraw=False, group="nudge")
+            for node_id, node in moved.items():
+                self.cards[node_id].setPos(QPointF(node["x"], node["y"]))
+            self.viewport().update()
+
     def finish_connection(self, end):
         start = self.pending
         self.pending = None
@@ -614,6 +636,17 @@ class Canvas(QGraphicsView):
             self.app.notify("Ready")
         elif self.scene().focusItem():
             super().keyPressEvent(event)
+        elif event.key() in (
+            Qt.Key.Key_Left,
+            Qt.Key.Key_Right,
+            Qt.Key.Key_Up,
+            Qt.Key.Key_Down,
+        ) and self.marked:
+            self.nudge(
+                event.key(),
+                1 if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else 10,
+            )
+            event.accept()
         elif event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and self.selected:
             self.app.delete_node(self.selected)
         elif (

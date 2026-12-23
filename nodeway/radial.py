@@ -43,7 +43,7 @@ GROUPS = (
         "sort",
         ("sort", "shuffle", "number", "slice", "indent", "join", "dedupe", "reverse"),
     ),
-    ("Stats & compare", "stats", ("stats", "wordfreq", "diff")),
+    ("Stats & compare", "stats", ("stats", "wordfreq", "diff", "listfilter")),
     ("Chat & models", "llm", ("llm", "text_completion", "chat_input", "history", "return")),
     (
         "Images",

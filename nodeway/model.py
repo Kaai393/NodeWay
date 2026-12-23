@@ -24,6 +24,7 @@ TITLES = {
     "replace": "Replace Text",
     "extract": "Extract Matches",
     "filter": "Filter Lines",
+    "listfilter": "Filter By List",
     "split": "Split Text",
     "stats": "Text Statistics",
     "sort": "Sort Lines",
@@ -62,6 +63,7 @@ TEXT_TOOLS = (
     "replace",
     "extract",
     "filter",
+    "listfilter",
     "stats",
     "sort",
     "truncate",
@@ -94,6 +96,8 @@ RANKS = ("count", "az")
 TEMPLATE_PORTS = ("a", "b", "c", "d")
 # Slice Lines keeps a head, a tail, the rest after a skip, or every Nth line.
 SLICE_MODES = ("first", "last", "skip", "every")
+# Filter By List keeps shared lines or drops the listed ones.
+LIST_MODES = ("shared", "except")
 # Escape Text rewrites characters that break XML or JSON.
 ESCAPE_MODES = ("xml", "json")
 LLM_KINDS = ("llm", "text_completion")
@@ -269,6 +273,8 @@ def make_node(kind: str, x: int, y: int) -> dict:
         node.update(separator=",", trim=True, keepEmpty=False)
     elif kind == "filter":
         node.update(pattern="", invert=False)
+    elif kind == "listfilter":
+        node.update(mode="shared", ignoreCase=False)
     elif kind == "dedupe":
         node.update(ignoreCase=False)
     elif kind == "reverse":
@@ -339,7 +345,7 @@ def ports(node: dict, output: bool) -> list[str]:
             return ["image"]
         if k == "history":
             return ["history"]
-        if k in ("replace", "extract", "wordfreq", "diff", "slice", "escape", "split", "filter"):
+        if k in ("replace", "extract", "wordfreq", "diff", "slice", "escape", "split", "filter", "listfilter"):
             # A counted result as text: matches, joins, kept lines or parts.
             return ["text", "count"]
         if k in ("join", "dedupe", "reverse"):
@@ -348,6 +354,8 @@ def ports(node: dict, output: bool) -> list[str]:
         return [] if k in ("display", "return") else ["text"]
     if k == "diff":
         return ["a", "b"]
+    if k == "listfilter":
+        return ["text", "list"]
     if k == "template":
         return list(TEMPLATE_PORTS)
     if k == "write_st_card":
@@ -706,9 +714,9 @@ def validate(doc: dict) -> dict:
                 check("multiline" not in n)
             else:
                 check(not {"pattern", "isRegex", "multiline"}.intersection(n))
-                if n["kind"] in ("sort", "wordfreq", "dedupe"):
-                    # Case folding also serves the line sorter, the counter and
-                    # the duplicate remover.
+                if n["kind"] in ("sort", "wordfreq", "dedupe", "listfilter"):
+                    # Case folding also serves the line sorter, the counter,
+                    # the duplicate remover and the list filter.
                     check(type(n.get("ignoreCase", False)) is bool)
                 else:
                     check("ignoreCase" not in n)
@@ -841,6 +849,9 @@ def validate(doc: dict) -> dict:
                 check(n.get("mode", "first") in SLICE_MODES)
                 number = n.get("sliceCount", 5)
                 check(type(number) is int and 0 <= number <= 1_000_000)
+            elif n["kind"] == "listfilter":
+                check(n.get("mode", "shared") in LIST_MODES)
+                check("sliceCount" not in n)
             else:
                 check({"mode", "sliceCount"}.isdisjoint(n))
             if n["kind"] == "indent":

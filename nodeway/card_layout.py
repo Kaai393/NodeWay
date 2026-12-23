@@ -19,6 +19,7 @@ MIN_WIDTHS = {
     "replace": 278,
     "extract": 278,
     "filter": 278,
+    "listfilter": 278,
     "split": 250,
     "stats": 252,
     "sort": 250,

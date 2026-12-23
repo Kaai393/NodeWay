@@ -1,4 +1,4 @@
-"""Offline coverage for the twenty-one local text tools."""
+"""Offline coverage for the twenty-two local text tools."""
 
 import os
 import unittest
@@ -31,6 +31,7 @@ from nodeway.textops import (
     fill_template,
     indent_lines,
     join_lines,
+    list_filter,
     normalize_text,
     number_lines,
     replace_text,
@@ -373,6 +374,7 @@ class TextOperations(unittest.TestCase):
             "Characters: 43",
             "Without whitespace: 35",
             "Words: 8",
+            "Distinct words: 8",
             "Lines: 4",
             "Sentences: 3",
             "Paragraphs: 2",
@@ -385,6 +387,11 @@ class TextOperations(unittest.TestCase):
         empty = text_stats("")
         self.assertIn("Words: 0", empty)
         self.assertIn("Lines: 0", empty)
+        self.assertIn("Distinct words: 0", empty)
+        # Distinct words fold case, so The, the and CAT, cat count once.
+        folded = text_stats("The cat and the dog met a CAT")
+        self.assertIn("Words: 8", folded)
+        self.assertIn("Distinct words: 6", folded)
 
     def test_wrap_folds_long_lines_only(self):
         node = make_node("wrap", 0, 0)
@@ -661,6 +668,61 @@ class TextOperations(unittest.TestCase):
             {"text": "c\nb\na\n", "count": "3"},
         )
         self.assertEqual(reverse_lines("\n \n", node), {"text": "", "count": "0"})
+
+    def test_wrap_keeps_whitespace_only_lines_in_place(self):
+        node = make_node("wrap", 0, 0)
+        node.update(wrapWidth=10)
+        # A whitespace-only line longer than the width is blank spacing with
+        # no words to fold: it keeps its place instead of vanishing.
+        self.assertEqual(
+            wrap_text("a\n" + " " * 30 + "\nb\n", node),
+            {"text": "a\n" + " " * 30 + "\nb\n"},
+        )
+        # A line with words still folds, exactly as before.
+        self.assertEqual(
+            wrap_text("one two three\n" + " " * 30 + "\nfour", node)["text"].splitlines()[0],
+            "one two",
+        )
+
+    def test_list_filter_shared_except_and_case(self):
+        node = make_node("listfilter", 0, 0)
+        self.assertEqual(
+            list_filter("red\ngreen\nblue\nred\n", "green\nblue\n", node),
+            {"text": "green\nblue\n", "count": "2"},
+        )
+        # Except drops exactly the listed lines and keeps everything else.
+        node.update(mode="except")
+        self.assertEqual(
+            list_filter("red\ngreen\nblue\nred\n", "green\nblue\n", node),
+            {"text": "red\nred\n", "count": "2"},
+        )
+        # Ignore case compares without changing the kept lines.
+        node.update(mode="shared", ignoreCase=True)
+        self.assertEqual(
+            list_filter("Red\nGREEN\nblue\n", "red\ngreen\n", node),
+            {"text": "Red\nGREEN\n", "count": "2"},
+        )
+        # The list's blank lines are never entries, but the text's blanks are
+        # ordinary lines: they cannot be listed, so Shared drops them and
+        # Except keeps them.
+        node.update(ignoreCase=False)
+        self.assertEqual(
+            list_filter("a\n\nb\n", "\na\n \n", node), {"text": "a\n", "count": "1"}
+        )
+        node.update(mode="except")
+        self.assertEqual(
+            list_filter("a\n\nb\n", "a\n", node), {"text": "\nb\n", "count": "2"}
+        )
+        # An empty list keeps nothing in Shared mode and everything in Except.
+        node.update(mode="shared")
+        self.assertEqual(list_filter("a\nb\n", "", node), {"text": "", "count": "0"})
+        node.update(mode="except")
+        self.assertEqual(list_filter("a\nb\n", "", node), {"text": "a\nb\n", "count": "2"})
+        # No trailing newline in, no trailing newline out. Repeated lines of
+        # the text are each tested, so both copies survive a shared match.
+        node.update(mode="shared")
+        self.assertEqual(list_filter("x\nx", "x", node), {"text": "x\nx", "count": "2"})
+        self.assertEqual(list_filter("x\ny", "x", node), {"text": "x", "count": "1"})
 
     def test_split_text_separator_trim_and_empties(self):
         node = make_node("split", 0, 0)
@@ -948,6 +1010,29 @@ class ToolWorkflows(unittest.TestCase):
         with self.assertRaises(WorkflowError):
             self.run_doc(doc)
 
+    def test_list_filter_two_inputs_and_count_port(self):
+        doc = blank()
+        append(doc, "text", "tags", text="red\ngreen\nblue\nred\n")
+        append(doc, "text", "blocklist", x=0, y=300, text="red")
+        append(doc, "listfilter", "sift", 400, 0, mode="except")
+        append(doc, "display", "out", 700, 0)
+        append(doc, "display", "counted", 700, 300)
+        connect(doc, "tags", "text", "sift", "text")
+        connect(doc, "blocklist", "text", "sift", "list")
+        connect(doc, "sift", "text", "out", "text")
+        connect(doc, "sift", "count", "counted", "text")
+        _, values = self.run_doc(doc)
+        self.assertEqual(values["sift"]["text"], "green\nblue\n")
+        self.assertEqual(values["sift"]["count"], "2")
+        self.assertEqual(values["counted"]["text"], "2")
+        sift = node_by_id(doc, "sift")
+        self.assertEqual(ports(sift, True), ["text", "count"])
+        self.assertEqual(ports(sift, False), ["text", "list"])
+        # An unwired list stops the run locally before any other work.
+        doc["links"] = [e for e in doc["links"] if e["to"] != "sift" or e["input"] != "list"]
+        with self.assertRaises(WorkflowError):
+            self.run_doc(doc)
+
     def test_sort_length_chain(self):
         doc = blank()
         append(doc, "text", "notes", text="elephant\ncat\ndog\nhippopotamus")
@@ -1052,6 +1137,7 @@ class ToolWorkflows(unittest.TestCase):
                 "replace",
                 "extract",
                 "filter",
+                "listfilter",
                 "stats",
                 "sort",
                 "truncate",
@@ -1122,6 +1208,7 @@ class ToolWorkflows(unittest.TestCase):
             ignoreCase=True,
             invert=True,
         )
+        append(doc, "listfilter", "sift", mode="except", ignoreCase=True)
         append(doc, "dedupe", "unique", ignoreCase=True)
         append(doc, "reverse", "flip", skipEmpty=True)
         append(doc, "sort", "natural", order="az", natural=True)
@@ -1249,6 +1336,11 @@ class ToolWorkflows(unittest.TestCase):
             ("filter", {"keepEmpty": True}),
             ("filter", {"skipEmpty": True}),
             ("filter", {"capture": 1}),
+            ("slice", {"mode": "shared"}),
+            ("listfilter", {"mode": "both"}),
+            ("listfilter", {"sliceCount": 2}),
+            ("listfilter", {"pattern": "a"}),
+            ("listfilter", {"invert": True}),
             ("text", {"invert": True}),
             ("text", {"keepEmpty": True}),
             ("join", {"keepUnused": True}),
@@ -1294,8 +1386,15 @@ class ToolDesktop(unittest.TestCase):
         keys = {n["kind"]: n["id"] for n in w.doc["nodes"]}
         w.input_text(keys["text"], "draft")
         for kind in TEXT_TOOLS:
-            # Fill Template takes a, b, c and d instead of a single text input.
-            w.wire(keys["text"], "text", keys[kind], "a" if kind == "template" else "text")
+            # Fill Template takes a, b, c and d instead of a single text input;
+            # Filter By List also reads a second connected list.
+            if kind == "template":
+                w.wire(keys["text"], "text", keys[kind], "a")
+            elif kind == "listfilter":
+                w.wire(keys["text"], "text", keys[kind], "text")
+                w.wire(keys["text"], "text", keys[kind], "list")
+            else:
+                w.wire(keys["text"], "text", keys[kind], "text")
         QTest.qWait(30)
         replace_card = w.view.cards[keys["replace"]].widget()
         by_name = {
@@ -1478,6 +1577,15 @@ class ToolDesktop(unittest.TestCase):
         self.assertTrue(node_by_id(w.doc, keys["filter"])["invert"])
         toggle.setChecked(False)
         self.assertFalse(node_by_id(w.doc, keys["filter"])["invert"])
+        sift_card = w.view.cards[keys["listfilter"]].widget()
+        combo = next(
+            c for c in sift_card.findChildren(QComboBox) if c.accessibleName() == "List filter mode"
+        )
+        combo.setCurrentIndex(1)  # Not in list
+        self.assertEqual(node_by_id(w.doc, keys["listfilter"])["mode"], "except")
+        toggle = next(b for b in sift_card.findChildren(QCheckBox) if b.text() == "Ignore case")
+        toggle.setChecked(True)
+        self.assertTrue(node_by_id(w.doc, keys["listfilter"])["ignoreCase"])
         # Compare needs both inputs; wire the same source into A and B.
         w.wire(keys["text"], "text", keys["diff"], "a")
         w.wire(keys["text"], "text", keys["diff"], "b")
@@ -1520,13 +1628,16 @@ class ToolDesktop(unittest.TestCase):
         self.assertEqual(w.results[keys["split"]]["count"], "1")
         self.assertEqual(w.results[keys["filter"]]["text"], "draft")
         self.assertEqual(w.results[keys["filter"]]["count"], "1")
+        # The list is the draft itself, so Not-in-list drops the only line.
+        self.assertEqual(w.results[keys["listfilter"]]["text"], "")
+        self.assertEqual(w.results[keys["listfilter"]]["count"], "0")
         w.patch(keys["truncate"], {"limit": 1})  # "draft" has one word: no cut
         QTest.qWait(20)
         w.run()
         self.wait_run()
         self.assertEqual(w.results[keys["truncate"]]["text"], "draft")
         w.switch(1)
-        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 22)
+        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 23)
         w.switch(0)
 
     def test_extract_settings_dialog_separator_flow(self):
@@ -1576,6 +1687,7 @@ class ToolDesktop(unittest.TestCase):
             filter_settings,
             indent_settings,
             join_settings,
+            listfilter_settings,
             number_settings,
             reverse_settings,
             slice_settings,
@@ -1600,6 +1712,7 @@ class ToolDesktop(unittest.TestCase):
             ("reverse", "flip"),
             ("split", "cut"),
             ("filter", "pick"),
+            ("listfilter", "sift"),
         ):
             w.add_node(kind)
             QTest.qWait(10)
@@ -1655,6 +1768,10 @@ class ToolDesktop(unittest.TestCase):
                 filter_settings(w, node_by_id(w.doc, keys["filter"])),
                 {"pattern": "", "isRegex": False, "ignoreCase": False, "invert": False},
             )
+            self.assertEqual(
+                listfilter_settings(w, node_by_id(w.doc, keys["listfilter"])),
+                {"mode": "shared", "ignoreCase": False},
+            )
         # Each dialog patches its own node through the Lite Settings button.
         with patch.object(Form, "exec", return_value=True):
             w.text_options(keys["number"])
@@ -1672,6 +1789,9 @@ class ToolDesktop(unittest.TestCase):
         with patch.object(Form, "exec", return_value=True):
             w.text_options(keys["filter"])
         self.assertEqual(node_by_id(w.doc, keys["filter"])["invert"], False)
+        with patch.object(Form, "exec", return_value=True):
+            w.text_options(keys["listfilter"])
+        self.assertEqual(node_by_id(w.doc, keys["listfilter"])["mode"], "shared")
 
     def test_example_opens_runs_and_reports(self):
         from nodeway.examples import open_example

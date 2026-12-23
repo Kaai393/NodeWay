@@ -291,10 +291,13 @@ def text_stats(text: str) -> str:
     paragraphs = sum(1 for part in PARAGRAPH_SPLIT.split(text) if part.strip())
     minutes = words / WORDS_PER_MINUTE
     reading = "under a minute" if minutes < 1 else f"{round(minutes):,} min"
+    # Distinct words fold case, so The and the count once.
+    distinct = len({word.casefold() for word in text.split()})
     return (
         f"Characters: {len(text):,}\n"
         f"Without whitespace: {len(''.join(text.split())):,}\n"
         f"Words: {words:,}\n"
+        f"Distinct words: {distinct:,}\n"
         f"Lines: {len(text.splitlines()):,}\n"
         f"Sentences: {sentences:,}\n"
         f"Paragraphs: {paragraphs:,}\n"
@@ -329,6 +332,10 @@ def wrap_text(text: str, node: dict) -> dict[str, str]:
 
     def wrap_line(line: str) -> list[str]:
         if len(line) <= width:
+            return [line]
+        if not line.strip():
+            # A whitespace-only line is blank spacing with no words to fold:
+            # it keeps its place unchanged instead of vanishing.
             return [line]
         rows, current = [], ""
         for word in line.split():
@@ -566,6 +573,23 @@ def filter_lines(text: str, node: dict) -> dict[str, str]:
     engine = search_pattern(node)
     remove = node.get("invert", False)
     kept = [line for line in text.splitlines() if bool(engine.search(line)) != remove]
+    tail = "\n" if kept and text.endswith(("\n", "\r\n")) else ""
+    return {"text": "\n".join(kept) + tail, "count": f"{len(kept):,}"}
+
+
+def list_filter(text: str, listing: str, node: dict) -> dict[str, str]:
+    """Keep the lines that appear in a second list — or remove exactly those.
+
+    The list's blank lines are never entries. A line of the text is tested
+    whole, optionally without case, so blank lines of the text are ordinary
+    lines: they cannot appear in the list, so Shared drops them and Except
+    keeps them. When every line is dropped there is nothing to terminate,
+    so no lone trailing newline survives.
+    """
+    fold = str.casefold if node.get("ignoreCase") else str
+    entries = {fold(line) for line in listing.splitlines() if line.strip()}
+    shared = node.get("mode", "shared") == "shared"
+    kept = [line for line in text.splitlines() if (fold(line) in entries) == shared]
     tail = "\n" if kept and text.endswith(("\n", "\r\n")) else ""
     return {"text": "\n".join(kept) + tail, "count": f"{len(kept):,}"}
 

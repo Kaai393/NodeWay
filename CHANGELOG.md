@@ -1,3 +1,14 @@
+# NodeWay 1.19.0
+
+Changes since [1.18.0](https://github.com/LeiLeiMio393/NodeWay/tree/be60044e523503e4d0a84347d5a4f10a1c726ad1):
+
+- Add **Filter By List**: connect a text and a second **List** input, then keep the lines that appear in the list — **Shared lines** — or remove exactly those lines — **Not in list**. Each line is compared whole, optionally without case with **Ignore case**, and the list's blank lines are never entries. Blank lines of the text are ordinary lines: they cannot be listed, so Shared drops them and Not in list keeps them. A missing list input stops the run locally with a clear message, the **Kept** port carries the number of lines left after the filter, and a trailing newline survives when any line does. Point it at a blocklist to strip unwanted tags, or at an allowlist to keep only approved entries.
+- Add **Distinct words** to **Text Statistics**: the report now counts how many different words the text contains, compared without case, so The and the count once. The figure sits between Words and Lines, and existing tests and examples keep working.
+- Add **arrow-key nudging**: the selected node — or a whole Ctrl-clicked selection, group included — moves by ten units with the arrow keys, and **Shift+arrow** slows the step to a single unit. Repeated presses coalesce into one undo entry, the cards glide without rebuilding, and the arrows keep editing text whenever a field has the focus.
+- Fix **Wrap Text**: a whitespace-only line longer than the width vanished from the output entirely. A line with no words is blank spacing: it now keeps its place unchanged, exactly like a blank line, instead of disappearing.
+- The **Stats & compare** ring gains its fourth petal with Filter By List, beside Text Statistics, Word Frequency and Compare Texts. The new tool also appears in the searchable palette with aliases (list, blocklist, allowlist, intersect, membership…), on the canvas with inline controls, and in Lite with a Settings dialog. No new runtime dependencies. Existing version 1 workflows and chats remain readable; older releases cannot open the new node kind.
+- Extend help, the README and the offline suite (189 tests, up from 185), including operation, engine, wiring, validation, card, Lite and dialog coverage for the new node, the distinct-words figure, the fixed whitespace-only wrap corner, and keyboard nudging with multi-selection and grouped undo.
+
 # NodeWay 1.18.0
 
 Changes since [1.17.0](https://github.com/LeiLeiMio393/NodeWay/tree/543faf844a20c5853050b1f6b0629db449f316b9):

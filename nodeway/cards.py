@@ -65,6 +65,7 @@ WIDTHS = {
     "replace": 306,
     "extract": 306,
     "filter": 306,
+    "listfilter": 306,
     "split": 278,
     "stats": 288,
     "sort": 288,
@@ -246,6 +247,8 @@ class Card(QFrame):
             height = self.split_card()
         elif self.kind == "filter":
             height = self.filter_card()
+        elif self.kind == "listfilter":
+            height = self.listfilter_card()
         elif self.kind == "join":
             height = self.join_card()
         elif self.kind == "dedupe":
@@ -1639,6 +1642,43 @@ class Card(QFrame):
         )
         self.caption(note, 288, True).setToolTip(note)
         return 312
+
+    def listfilter_card(self):
+        """Keep or drop the lines that appear in a connected list."""
+        self.port(False, "text", 68, "Text")
+        self.port(False, "list", 98, "List")
+        self.port(True, "text", 68, "Text")
+        self.port(True, "count", 98, "Kept")
+        self.caption("Mode", 146, muted=False, width=64, anchor="left")
+        mode = QComboBox(self)
+        mode.setAccessibleName("List filter mode")
+        for text, value in (("Shared lines", "shared"), ("Not in list", "except")):
+            mode.addItem(text, value)
+        mode.setCurrentIndex(max(0, mode.findData(self.n.get("mode", "shared"))))
+        mode.setGeometry(86, 130, 140, 32)
+        mode.setToolTip(
+            "Shared keeps the lines that appear in the list. "
+            "Not in list drops exactly those lines."
+        )
+        mode.currentIndexChanged.connect(
+            lambda index: self.app.patch(self.key, {"mode": mode.itemData(index)}, False)
+        )
+        fold = QCheckBox("Ignore case", self)
+        fold.setChecked(self.n.get("ignoreCase", False))
+        fold.setToolTip(
+            "Compare lines without changing them, so The and the count as one entry."
+        )
+        fold.setGeometry(17, 172, self.w - 34, 26)
+        fold.toggled.connect(lambda on: self.app.patch(self.key, {"ignoreCase": on}, False))
+        result = self.app.results.get(self.key, {})
+        kept = result.get("count")
+        note = (
+            f"Last run: kept {kept} lines"
+            if kept is not None
+            else "Run keeps or drops the lines listed in the second input"
+        )
+        self.caption(note, 212, True).setToolTip(note)
+        return 236
 
     def metadata_card(self):
         self.port(False, "image", 68, "Image")

@@ -44,6 +44,7 @@ from .textops import (
     fill_template,
     indent_lines,
     join_lines,
+    list_filter,
     normalize_text,
     number_lines,
     replace_text,
@@ -385,6 +386,10 @@ def execute(
                 out = split_text(args.get("text", ""), node)
             elif kind == "filter":
                 out = filter_lines(args.get("text", ""), node)
+            elif kind == "listfilter":
+                if "list" not in args:
+                    raise WorkflowError("Connect a list of lines to compare against.")
+                out = list_filter(args.get("text", ""), args["list"], node)
             elif kind == "join":
                 out = join_lines(args.get("text", ""), node)
             elif kind == "dedupe":
