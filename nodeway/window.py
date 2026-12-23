@@ -37,6 +37,7 @@ from .gallery_tab import GalleryTab
 from .horde import ANONYMOUS, horde_key
 from .images import copy_pixels, input_value, save_images
 from .library import EXAMPLE_ROLE, FOLDER_ROLE, ID_ROLE, LibraryTree
+from .manager import Manager
 from .menus import CanvasMenus
 from .model import (
     HORDE_MODELS,
@@ -70,7 +71,7 @@ log = logging.getLogger(__name__)
 
 HELP = f"""NodeWay {__version__}   ·   Desktop shortcuts
 
-Open Examples in the Workflow Library for twelve editable starters.
+Open Examples in the Workflow Library for thirteen editable starters.
 Right-click one to open directly in Lite. Simple Chat opens in Chat.
 Text Input always saves your text. Use blank inputs for templates.
 Drag a lower-right grip to resize, or a right or bottom edge to change
@@ -173,11 +174,22 @@ Reply path shows the real nodes used by Send. Choose one to edit it.
 Context previews chat sources including your draft. History settings
 changes the turn limit on the wired node, not the saved transcript.
 
+The Wildcards tab (Ctrl+5) maps the wildcards folder — or one subfolder
+bank — as editable nodes: composite wildcards that other wildcards
+refer to sit in the left columns, inner leaves on the right, and wires
+grow more opaque the more often a wildcard refers to its target. Edit
+entries on a card; __links__ and {{random|spans}} are highlighted, broken
+references wave in red. Save commits every edit through the same strict
+checks as Write Wildcards Bank; folders left empty are removed too.
+Right-click a card header for its radial menu, empty space for the bank
+menu, and use the filter to dim everything that does not match.
+
 Ctrl+Enter   Run workflow               Ctrl+S   Save
 Ctrl+O         Import JSON                  Ctrl+N   New workflow
 Ctrl+Z         Undo                               Ctrl+Y   Redo
 Ctrl+D         Duplicate selection      Ctrl+K   Find a node
 F                 Fit graph                         Esc       Cancel connection
+Ctrl+5         Wildcards Manager
 
 LLM Request can end with an assistant Prefill for supported models.
 Add up to five image inputs with +. Click After text to reverse placement.
@@ -265,6 +277,8 @@ class Window(QMainWindow, CanvasMenus):
         self.sidebar.layout().addWidget(self.thread_panel, 5)
         self.gallery_tab = GalleryTab(self)
         self.stack.addWidget(self.gallery_tab)
+        self.manager = Manager(self)
+        self.stack.addWidget(self.manager)
         workspace.addWidget(self.stack, 1)
         self.tasks = TaskPanel(self)
         body.addWidget(self.tasks)
@@ -294,11 +308,12 @@ class Window(QMainWindow, CanvasMenus):
             ("Ctrl+2", lambda: self.switch(1)),
             ("Ctrl+3", lambda: self.switch(2)),
             ("Ctrl+4", self.show_gallery),
+            ("Ctrl+5", lambda: self.switch(4)),
             ("Ctrl+F", self.find),
             ("Ctrl+Shift+N", self.list.new_folder),
             ("Alt+Left", self.list.travel),
             ("Alt+Right", lambda: self.list.travel(True)),
-            ("F5", lambda: self.gallery_tab.refresh() if self.mode == 3 else self.list.reload()),
+            ("F5", self.f5),
             ("F1", self.help),
         ]:
             QShortcut(QKeySequence(keys), self).activated.connect(action)
@@ -320,7 +335,13 @@ class Window(QMainWindow, CanvasMenus):
         row.addWidget(brand)
         self.tabs = []
         for i, (name, symbol) in enumerate(
-            [("Editor", "graph"), ("Lite", "lite"), ("Chat", "chat"), ("Gallery", "gallery")]
+            [
+                ("Editor", "graph"),
+                ("Lite", "lite"),
+                ("Chat", "chat"),
+                ("Gallery", "gallery"),
+                ("Wildcards", "wildmap"),
+            ]
         ):
             b = button(name, symbol, lambda k=i: self.switch(k), flat=True)
             b.setObjectName("tab")
@@ -353,6 +374,19 @@ class Window(QMainWindow, CanvasMenus):
 
     def show_gallery(self):
         self.switch(3)
+
+    def show_manager(self, bank=""):
+        """Open the Wildcards tab on one bank, e.g. from a bank node card."""
+        self.switch(4)
+        self.manager.select_bank(bank or "")
+
+    def f5(self):
+        if self.mode == 3:
+            self.gallery_tab.refresh()
+        elif self.mode == 4:
+            self.manager.reload()
+        else:
+            self.list.reload()
 
     def toggle_tasks(self):
         self.show_tasks(self.tasks.isHidden())
@@ -502,8 +536,8 @@ class Window(QMainWindow, CanvasMenus):
             "chat_input": "latest user message send prompt",
             "history": "conversation turns transcript context window",
             "return": "assistant reply send chat response",
-            "wildcards_read": "wildcards bank dump export folder hierarchy structured text review llm",
-            "wildcards_write": "wildcards bank rewrite update save folder apply deletions import",
+            "wildcards_read": "wildcards bank dump export folder hierarchy structured text review llm manager",
+            "wildcards_write": "wildcards bank rewrite update save folder apply deletions import manager",
         }
         matched = False
         for kind, btn in self.node_buttons.items():
@@ -532,6 +566,9 @@ class Window(QMainWindow, CanvasMenus):
             return
         if self.mode == 2:
             self.chat.find()
+            return
+        if self.mode == 4:
+            self.manager.focus_search()
             return
         self.set_library(True)
         self.search.setFocus()
@@ -678,6 +715,8 @@ class Window(QMainWindow, CanvasMenus):
             self.lite.rebuild()
         if mode == 2:
             self.chat.rebuild()
+        if mode == 4:
+            self.manager.open()
         self.stack.setCurrentIndex(mode)
         self.thread_panel.setVisible(mode == 2)
         for widget in self.palette_controls:
@@ -691,6 +730,8 @@ class Window(QMainWindow, CanvasMenus):
             self.chat.field.setFocus()
         elif mode == 3:
             self.gallery_tab.grid.setFocus()
+        elif mode == 4:
+            self.manager.map.setFocus()
         elif mode == 0:
             self.view.setFocus()
 

@@ -35,6 +35,11 @@ EXAMPLES = {
         "split",
         "Split a copied tag line, drop the unwanted tags, sort and rejoin. Fully offline.",
     ),
+    "wildcards-gardener": (
+        "Wildcards gardener",
+        "wildcards_read",
+        "Send the wildcards bank to an LLM with the full update protocol, then write the reply back and apply deletions.",
+    ),
     "simple-chat": (
         "Simple Chat",
         "chat",

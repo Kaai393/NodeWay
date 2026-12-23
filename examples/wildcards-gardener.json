@@ -1,0 +1,127 @@
+{
+ "version": 1,
+ "id": "wildcards-gardener",
+ "name": "Wildcards gardener",
+ "nodes": [
+  {
+   "id": "instructions",
+   "kind": "text",
+   "label": "Update protocol",
+   "x": 0,
+   "y": 0,
+   "lite": true,
+   "dynamicPrompts": false,
+   "text": "You are maintaining a NodeWay wildcards bank: a folder of .txt files used for procedural prompt generation. You will receive the complete bank as one structured text, followed by the user's task notes. Rewrite the bank so it is better organized, better written and free of obsolete material, following every rule below exactly.\n\nBANK TEXT FORMAT\n- The first line is a header naming the bank. Keep it exactly as received.\n- Every wildcard file is one \"## FILE: name\" section, closed by \"## END FILE\".\n- \"name\" is the file's relative path without the .txt suffix, folders joined with forward slashes: colors/warm is colors/warm.txt. Keep names stable unless the task asks to rename; references use these names.\n- Between the markers each line is one entry: a short prompt fragment, tag or phrase, one per line. No numbering, no bullet characters, no blank entries.\n- A line that would start with # or \\ must be escaped with one leading backslash, like \\#tag. The backslash is removed when the bank is written.\n\nREFERENCES\n- An entry may refer to another wildcard as __name__, for example __colors/warm__. Names may omit the folder when unambiguous.\n- Every reference must point to a wildcard that exists in the same bank. When you rename or remove a file, update every reference to it.\n- Do not create circular chains of references.\n\nRANDOMIZATION\n- {a|b|c} picks one option at random; options may nest, like {a|{b|c}}. Use randomization when variety inside one entry is useful.\n- Weighted choices (a::2|b) are not supported; do not use them.\n\nCLEANING AND IMPROVING\n- Remove duplicates and near-duplicates inside a file; merge them into the strongest phrasing.\n- Fix typos, casing and grammar; keep each file's existing style and language.\n- Group related entries together; do not leave stray blank lines in the middle of a file.\n- Adding new wildcard files is allowed when the task benefits: write them as new ## FILE sections.\n\nDELETING\n- When a whole wildcard file is obsolete — replaced by a better alternative, or no longer referenced and no longer wanted — do not include its ## FILE section. Instead add \"## DELETE FILE: name\".\n- When a whole folder of wildcards is obsolete, add \"## DELETE FOLDER: folder\".\n- Never combine a DELETE marker with a rewritten file of the same name, and never mark a file for deletion that you also keep. Delete only when the task notes justify it or the file is clearly broken or duplicated; when unsure, keep it.\n\nWHAT NOT TO DO\n- Reply with the complete updated bank text and nothing else: no explanations before or after, no code fences, no commentary.\n- Keep the header and the ## FILE / ## END FILE structure intact. Never invent new directive kinds.\n- Preserve every file you were given unless you are deleting it, and do not move entries between files unless the task asks for it."
+  },
+  {
+   "id": "notes",
+   "kind": "text",
+   "label": "Task notes",
+   "x": 0,
+   "y": 560,
+   "lite": true,
+   "dynamicPrompts": false,
+   "text": "Merge the two color palettes into one colors/warm file, and remove any wildcard that is no longer referenced.\nAdd a small lighting/night wildcard with three entries."
+  },
+  {
+   "id": "read",
+   "kind": "wildcards_read",
+   "label": "Parse the bank",
+   "x": 0,
+   "y": 980,
+   "lite": true,
+   "bank": ""
+  },
+  {
+   "id": "ask",
+   "kind": "combine",
+   "label": "Bank + task",
+   "x": 430,
+   "y": 300,
+   "lite": true,
+   "entries": [
+    {
+     "id": "a",
+     "prefix": "",
+     "postfix": ""
+    },
+    {
+     "id": "b",
+     "prefix": "\n\n# Current task\n\n",
+     "postfix": ""
+    }
+   ],
+   "separator": "",
+   "skipEmpty": false
+  },
+  {
+   "id": "model",
+   "kind": "llm",
+   "label": "Rewrite model",
+   "x": 850,
+   "y": 300,
+   "lite": true,
+   "provider": "Custom",
+   "model": "",
+   "maxTokens": 8192,
+   "imageCount": 1,
+   "imagesFirst": false
+  },
+  {
+   "id": "review",
+   "kind": "display",
+   "label": "Review the reply",
+   "x": 1270,
+   "y": 20,
+   "lite": true
+  },
+  {
+   "id": "write",
+   "kind": "wildcards_write",
+   "label": "Rewrite the bank",
+   "x": 1270,
+   "y": 420,
+   "lite": true,
+   "bank": "",
+   "allowDelete": true
+  }
+ ],
+ "links": [
+  {
+   "from": "read",
+   "port": "text",
+   "to": "ask",
+   "input": "a"
+  },
+  {
+   "from": "notes",
+   "port": "text",
+   "to": "ask",
+   "input": "b"
+  },
+  {
+   "from": "instructions",
+   "port": "text",
+   "to": "model",
+   "input": "system"
+  },
+  {
+   "from": "ask",
+   "port": "text",
+   "to": "model",
+   "input": "user"
+  },
+  {
+   "from": "model",
+   "port": "reply",
+   "to": "review",
+   "input": "text"
+  },
+  {
+   "from": "model",
+   "port": "reply",
+   "to": "write",
+   "input": "text"
+  }
+ ]
+}

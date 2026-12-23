@@ -473,6 +473,15 @@ class Card(QFrame):
             allow.toggled.connect(
                 lambda on: self.app.patch(self.key, {"allowDelete": on}, False)
             )
+            self.action(
+                17,
+                220,
+                self.w - 96,
+                "Open Manager",
+                lambda: self.app.show_manager(bank),
+                "wildmap",
+                tip="Edit this bank as a graph in the Wildcards tab (Ctrl+5)",
+            )
             result = self.app.results.get(self.key, {})
             note = result.get("report") or "Run rewrites this bank after a successful check"
             self.caption(note, 296, True).setToolTip(note)
@@ -484,7 +493,16 @@ class Card(QFrame):
         except Exception as exc:  # never block drawing on a broken folder
             stats = str(exc)
         self.caption(stats, 168, True).setToolTip(stats)
-        return 190
+        self.action(
+            17,
+            214,
+            self.w - 96,
+            "Open Manager",
+            lambda: self.app.show_manager(bank),
+            "wildmap",
+            tip="Edit this bank as a graph in the Wildcards tab (Ctrl+5)",
+        )
+        return 244
 
     def combine_card(self):
         y = 79
