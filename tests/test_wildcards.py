@@ -126,6 +126,14 @@ class FormatTests(unittest.TestCase):
         plan.delete_files.append("a")
         with self.assertRaises(WorkflowError):
             apply_bank(self.store.root, "", plan)
+        # A file written inside a folder marked for deletion names that folder
+        # in the error, instead of tripping over an undefined loop variable.
+        nested = (
+            "# NodeWay wildcards bank: wildcards\n\n"
+            "## FILE: colors/deep\nx\n## END FILE\n\n## DELETE FOLDER: colors\n"
+        )
+        with self.assertRaisesRegex(WorkflowError, "inside folder 'colors'"):
+            apply_bank(self.store.root, "", nested and parse_bank(nested))
 
     def test_delete_without_permission_is_refused(self):
         plan = parse_bank(

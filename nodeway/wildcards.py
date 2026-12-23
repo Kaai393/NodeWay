@@ -434,9 +434,15 @@ def check_plan(root: Path, bank: str, plan: BankPlan, allow_delete: bool = True)
         if any(name.startswith(folder + "/") for folder in plan.delete_folders):
             raise WorkflowError("A deleted file is inside a folder marked for deletion.")
     for name in plan.files:
-        if any(name == folder or name.startswith(folder + "/") for folder in plan.delete_folders):
+        # Name the matching folder outside the generator: the loop variable of
+        # an any(...) comprehension is not visible to the raising expression.
+        hit = next(
+            (folder for folder in plan.delete_folders if name == folder or name.startswith(folder + "/")),
+            None,
+        )
+        if hit:
             raise WorkflowError(
-                f"'{name}' is written inside folder '{folder}', which is marked for deletion."
+                f"'{name}' is written inside folder '{hit}', which is marked for deletion."
             )
         _check_target(base, _target(base, name), name)
     for name in plan.delete_files:

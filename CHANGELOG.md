@@ -1,3 +1,9 @@
+# NodeWay 1.24.1
+
+Changes since [1.24.0](https://github.com/LeiLeiMio393/NodeWay/tree/61fc512):
+
+- Fix **Write Wildcards Bank**: a bank text that writes a wildcard inside a folder marked with `## DELETE FOLDER` crashed the run with an internal NameError instead of the intended message. The check now names the folder — `'name' is written inside folder 'colors', which is marked for deletion.` — and nothing is written, exactly as the other path conflicts behave. A regression test covers the message, and the sweep for the same scoping mistake elsewhere came up empty.
+
 # NodeWay 1.24.0
 
 Changes since [1.23.0](https://github.com/LeiLeiMio393/NodeWay/tree/0b30266):

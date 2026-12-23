@@ -1,4 +1,4 @@
-# NodeWay 1.24.0
+# NodeWay 1.24.1
 
 A portable, node-based text editor and LLM client for **Python 3.10 and PyQt6**. Compose a document, extract XML, search and replace, collect matches, filter, split, sort, shuffle, re-case, trim, wrap, number, count, compare, template, slice, indent, join, dedupe, reverse, escape or repeat text, check and reformat JSON, pad lines into aligned columns, interleave two texts, load and save text files, or resize, rotate and flip an image offline. Connect an OpenAI-compatible HTTPS endpoint or Stable Horde when you want generation. There are no local model backends.
 
