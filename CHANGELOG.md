@@ -1,3 +1,12 @@
+# NodeWay 1.24.0
+
+Changes since [1.23.0](https://github.com/LeiLeiMio393/NodeWay/tree/0b30266):
+
+- Add **Interleave Lines**, a twenty-sixth offline text tool. It weaves two connected texts line by line: the first line of **Text**, then the first line of **With**, then the second of Text, and so on — and when one side runs out, the remaining lines of the other follow, so nothing is ever dropped. **Skip empty lines** leaves the blank rows of both sides out of the weave first, the **Lines** port counts the woven lines, and a final newline on the first input terminates the result, exactly as in the other line tools. A run without a second wire stops locally with a clear message, and the field stays off every other node kind because the second text always travels on a wire. The **Utilities** radial ring fills to eight petals with the new node beside Pad Lines.
+- Add **Center** to Pad Lines. The third alignment splits the fill around the text so a short line sits in the middle of the width, and a gap that cannot split evenly puts the extra character on the right, so columns keep lining up on the left edge. Long lines and blank lines still pass through untouched, and the Padded port counts centered rows like any other. Both new alignments live on the card, in the Lite Settings dialog and in validation.
+- Add the **Alternating drafts** example, a fifteenth starter that runs fully offline: a title is centered with Pad Lines in dots, two drafts — scenes and moods — are woven line by line with Interleave Lines, Combine assembles the header and the weave, and Text Statistics measures the result.
+- Extend help, the README and the offline suite (252 tests, up from 245) with alternation, remainders, blank-line skipping and terminators, missing-wire errors, centered padding with odd gaps, field-leak rejections for the new port name, and the new starter graph.
+
 # NodeWay 1.23.0
 
 Changes since [1.22.0](https://github.com/LeiLeiMio393/NodeWay/tree/f28e62f):

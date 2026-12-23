@@ -44,6 +44,7 @@ TITLES = {
     "jsonfmt": "Format JSON",
     "repeat": "Repeat Text",
     "pad": "Pad Lines",
+    "interleave": "Interleave Lines",
     "read_st_card": "Read ST card",
     "write_st_card": "Write ST card",
     "size": "Size Pick",
@@ -90,6 +91,7 @@ TEXT_TOOLS = (
     "jsonfmt",
     "repeat",
     "pad",
+    "interleave",
 )
 # Replace Text and Extract Matches share the search fields.
 SEARCHERS = ("replace", "extract")
@@ -110,8 +112,8 @@ LIST_MODES = ("shared", "except")
 ESCAPE_MODES = ("xml", "json")
 # Format JSON indents by 0 (compact), 2 or 4 spaces.
 JSON_INDENTS = (0, 2, 4)
-# Pad Lines widens short lines from one side.
-PAD_ALIGNS = ("end", "start")
+# Pad Lines widens short lines from one side or centers them.
+PAD_ALIGNS = ("end", "start", "center")
 LLM_KINDS = ("llm", "text_completion")
 HORDE_MODELS = {"anima": "Anima-Turbo-v1.1", "krea": "Krea2-Turbo_fp8", "moss": "MOSS-Image-SFT"}
 VISION_PORTS = ("image", "image2", "image3", "image4", "image5")
@@ -287,6 +289,8 @@ def make_node(kind: str, x: int, y: int) -> dict:
         node.update(times=2, separator="\n")
     elif kind == "pad":
         node.update(padWidth=24, padAlign="end", padChar=" ")
+    elif kind == "interleave":
+        node.update(skipEmpty=False)
     elif kind == "join":
         node.update(separator=", ", skipEmpty=False, trim=False)
     elif kind == "split":
@@ -373,7 +377,7 @@ def ports(node: dict, output: bool) -> list[str]:
             return ["text", "count"]
         if k == "wildcards_write":
             return ["report", "files", "deleted"]
-        if k in ("replace", "extract", "wordfreq", "diff", "slice", "escape", "split", "filter", "listfilter", "jsonfmt", "repeat", "pad"):
+        if k in ("replace", "extract", "wordfreq", "diff", "slice", "escape", "split", "filter", "listfilter", "jsonfmt", "repeat", "pad", "interleave"):
             # A counted result as text: matches, joins, kept lines, keys or copies.
             return ["text", "count"]
         if k in ("join", "dedupe", "reverse"):
@@ -384,6 +388,8 @@ def ports(node: dict, output: bool) -> list[str]:
         return ["a", "b"]
     if k == "listfilter":
         return ["text", "list"]
+    if k == "interleave":
+        return ["text", "with"]
     if k == "template":
         return list(TEMPLATE_PORTS)
     if k == "write_st_card":
@@ -817,9 +823,10 @@ def validate(doc: dict) -> dict:
                 pick = n.get("pick", 0)
                 check(type(pick) is int and 0 <= pick <= 1_000_000)
                 check(type(n.get("skipEmpty", False)) is bool)
-            elif n["kind"] in ("combine", "slice", "join", "reverse"):
-                # Combine omits blank rows; the slicer, joiner and flipper can
-                # leave blank lines out first. The draw fields stay on Shuffle.
+            elif n["kind"] in ("combine", "slice", "join", "reverse", "interleave"):
+                # Combine omits blank rows; the slicer, joiner, flipper and
+                # weaver can leave blank lines out first. The draw fields stay
+                # on Shuffle.
                 check(type(n.get("skipEmpty", False)) is bool)
                 check({"seed", "pick"}.isdisjoint(n))
             elif n["kind"] not in HORDE_MODELS:

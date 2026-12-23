@@ -44,6 +44,7 @@ from .textops import (
     fill_template,
     format_json,
     indent_lines,
+    interleave_lines,
     join_lines,
     list_filter,
     normalize_text,
@@ -404,6 +405,10 @@ def execute(
                 out = repeat_text(args.get("text", ""), node)
             elif kind == "pad":
                 out = pad_lines(args.get("text", ""), node)
+            elif kind == "interleave":
+                if "with" not in args:
+                    raise WorkflowError("Connect a second text to weave with.")
+                out = interleave_lines(args.get("text", ""), args["with"], node)
             elif kind == "split":
                 out = split_text(args.get("text", ""), node)
             elif kind == "filter":

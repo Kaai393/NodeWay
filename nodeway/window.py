@@ -71,7 +71,7 @@ log = logging.getLogger(__name__)
 
 HELP = f"""NodeWay {__version__}   ·   Desktop shortcuts
 
-Open Examples in the Workflow Library for fourteen editable starters.
+Open Examples in the Workflow Library for fifteen editable starters.
 Right-click one to open directly in Lite. Simple Chat opens in Chat.
 Text Input always saves your text. Use blank inputs for templates.
 Drag a lower-right grip to resize, or a right or bottom edge to change
@@ -143,9 +143,12 @@ again pretty or compact, with optional A → Z key order; its Keys port
 counts the top-level keys or items. Repeat Text prints the connected text
 again the chosen number of times, joined by the separator, for quick
 batches of scene prompts. Pad Lines widens short lines to a width with one
-fill character, from the end or the start, for aligned lists and tables;
-blank and long lines pass through, and its Padded port counts the widened
-lines. All twenty-five run locally.
+fill character, from the end, the start or centered around the text, for
+aligned lists and tables; blank and long lines pass through, and its Padded
+port counts the widened lines. Interleave Lines weaves two connected texts
+line by line — first line of Text, first line of With, and so on — then
+follows with the rest when one side runs out; its Lines port counts the weave.
+All twenty-six run locally.
 
 Read Wildcards Bank exports the whole wildcards folder — or one subfolder
 bank chosen with the Bank selector — as one structured text, one ## FILE
@@ -531,7 +534,8 @@ class Window(QMainWindow, CanvasMenus):
             "escape": "xml entities json encode markup sanitize characters amp lt gt quotes string",
             "jsonfmt": "json format pretty minify validate check indent sort keys parse object api reply linter",
             "repeat": "duplicate multiply copies batch loop again times clone tile variations same text again",
-            "pad": "align columns width fill characters table padding right left justify lines space dash",
+            "pad": "align columns width fill characters table padding right left justify lines space dash center middle",
+            "interleave": "weave merge zip alternate two texts blend zigzag braid pair combine drafts lists weave together merge rows",
             "join": "merge combine single line comma tags separator glue flatten flow one row list",
             "dedupe": "unique duplicates remove repeats distinct deduplicate doubles copy lines",
             "reverse": "flip order backwards last first bottom top invert mirror newest lines",
@@ -1327,6 +1331,7 @@ class Window(QMainWindow, CanvasMenus):
             ("jsonfmt", dialogs.jsonfmt_settings),
             ("repeat", dialogs.repeat_settings),
             ("pad", dialogs.pad_settings),
+            ("interleave", dialogs.interleave_settings),
             ("join", dialogs.join_settings),
             ("dedupe", dialogs.dedupe_settings),
             ("reverse", dialogs.reverse_settings),

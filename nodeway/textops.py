@@ -644,8 +644,10 @@ def pad_lines(text: str, node: dict) -> dict[str, str]:
 
     Padding goes to the end of the line by default — text stays left-aligned
     and the gap closes on the right — or to the start for right-aligned
-    columns. Lines already at or beyond the width and blank lines pass
-    through untouched, so nothing is ever cut and spacing keeps its place.
+    columns, or splits around the text so it sits in the middle. A center gap
+    that cannot split evenly puts the extra character on the right. Lines
+    already at or beyond the width and blank lines pass through untouched, so
+    nothing is ever cut and spacing keeps its place.
     The Padded port counts the lines that actually received fill characters.
     """
     width = node.get("padWidth", 24)
@@ -662,12 +664,44 @@ def pad_lines(text: str, node: dict) -> dict[str, str]:
             rows.append(line)
         elif len(line) < width:
             padded += 1
-            gap = fill * (width - len(line))
-            rows.append(line + gap if align == "end" else gap + line)
+            gap = width - len(line)
+            if align == "end":
+                rows.append(line + fill * gap)
+            elif align == "start":
+                rows.append(fill * gap + line)
+            else:
+                left = gap // 2
+                rows.append(fill * left + line + fill * (gap - left))
         else:
             rows.append(line)
     tail = "\n" if text.endswith(("\n", "\r\n")) else ""
     return {"text": "\n".join(rows) + tail, "count": f"{padded:,}"}
+
+
+def interleave_lines(text: str, other: str, node: dict) -> dict[str, str]:
+    """Weave two texts line by line, alternating, then follow with the rest.
+
+    The first line of Text comes first, then the first line of With, then the
+    second of Text, and so on; when one side runs out, the remaining lines of
+    the other follow, so nothing is ever dropped. Blank lines are spacing and
+    stay out of the weave when Skip empty is on. The Lines port counts the
+    woven lines. As in the other line tools, a final newline on the first
+    input terminates the result.
+    """
+    first = text.splitlines()
+    second = other.splitlines()
+    if node.get("skipEmpty", False):
+        # Blank lines are spacing; weave only the rows that carry content.
+        first = [line for line in first if line.strip()]
+        second = [line for line in second if line.strip()]
+    woven = []
+    for index in range(max(len(first), len(second))):
+        if index < len(first):
+            woven.append(first[index])
+        if index < len(second):
+            woven.append(second[index])
+    tail = "\n" if woven and text.endswith(("\n", "\r\n")) else ""
+    return {"text": "\n".join(woven) + tail, "count": f"{len(woven):,}"}
 
 
 def repeat_text(text: str, node: dict) -> dict[str, str]:

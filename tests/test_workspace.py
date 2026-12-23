@@ -52,7 +52,7 @@ class Workspace(unittest.TestCase):
     def test_library_search_copy_and_recovery_preserve_text(self):
         w = self.w
         self.assertFalse(w.store.library)
-        self.assertEqual(len(w.list.by_example), 14)
+        self.assertEqual(len(w.list.by_example), 15)
         w.search.setText("prompt builder")
         self.assertEqual(list(w.list.by_example), ["prompt-builder"])
         w.list.first_match()

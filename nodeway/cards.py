@@ -88,6 +88,7 @@ WIDTHS = {
     "jsonfmt": 306,
     "repeat": 306,
     "pad": 288,
+    "interleave": 288,
     "display": 310,
     "lora": 316,
     "anima": 326,
@@ -279,6 +280,8 @@ class Card(QFrame):
             height = self.repeat_card()
         elif self.kind == "pad":
             height = self.pad_card()
+        elif self.kind == "interleave":
+            height = self.interleave_card()
         elif self.kind == "split":
             height = self.split_card()
         elif self.kind == "filter":
@@ -1656,13 +1659,14 @@ class Card(QFrame):
         self.caption("Align", 140, muted=False, width=64, anchor="left")
         align = QComboBox(self)
         align.setAccessibleName("Pad align")
-        for text, value in (("Pad end", "end"), ("Pad start", "start")):
+        for text, value in (("Pad end", "end"), ("Pad start", "start"), ("Center", "center")):
             align.addItem(text, value)
         align.setCurrentIndex(max(0, align.findData(self.n.get("padAlign", "end"))))
         align.setGeometry(86, 124, 130, 32)
         align.setToolTip(
             "Pad end keeps the text at the left and fills the right; "
-            "Pad start fills the left for right-aligned columns."
+            "Pad start fills the left for right-aligned columns; Center "
+            "splits the fill around the text, extra character to the right."
         )
         align.currentIndexChanged.connect(
             lambda index: self.app.patch(self.key, {"padAlign": align.itemData(index)}, False)
@@ -1686,6 +1690,29 @@ class Card(QFrame):
         )
         self.caption(note, 216, True).setToolTip(note)
         return 240
+
+    def interleave_card(self):
+        """Weave two connected texts line by line, alternating."""
+        self.port(False, "text", 68, "Text")
+        self.port(False, "with", 98, "With")
+        self.port(True, "text", 68, "Text")
+        self.port(True, "count", 98, "Lines")
+        blanks = QCheckBox("Skip empty lines", self)
+        blanks.setChecked(self.n.get("skipEmpty", False))
+        blanks.setToolTip(
+            "Leave blank lines out of the weave on both sides; they are spacing, not rows."
+        )
+        blanks.setGeometry(17, 100, self.w - 34, 26)
+        blanks.toggled.connect(lambda on: self.app.patch(self.key, {"skipEmpty": on}, False))
+        result = self.app.results.get(self.key, {})
+        count = result.get("count")
+        note = (
+            f"Last run: wove {count} lines"
+            if count is not None
+            else "Run alternates the two texts line by line"
+        )
+        self.caption(note, 140, True).setToolTip(note)
+        return 164
 
     def join_card(self):
         """Merge every line into one assembled string with a separator."""

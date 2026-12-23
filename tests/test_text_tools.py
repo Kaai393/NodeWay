@@ -1,4 +1,4 @@
-"""Offline coverage for the twenty-two local text tools."""
+"""Offline coverage for the twenty-six local text tools."""
 
 import os
 import unittest
@@ -1159,6 +1159,7 @@ class ToolWorkflows(unittest.TestCase):
                 "jsonfmt",
                 "repeat",
                 "pad",
+                "interleave",
             ),
         )
         for kind in TEXT_TOOLS:
@@ -1296,6 +1297,9 @@ class ToolWorkflows(unittest.TestCase):
             ("pad", {"padChar": "ab"}),
             ("pad", {"padChar": "\n"}),
             ("pad", {"padChar": None}),
+            ("interleave", {"skipEmpty": 1}),
+            ("interleave", {"seed": "13"}),
+            ("interleave", {"with": "typed text"}),
             ("join", {"trim": 1}),
             ("join", {"skipEmpty": "yes"}),
             ("dedupe", {"ignoreCase": 1}),
@@ -1366,6 +1370,11 @@ class ToolWorkflows(unittest.TestCase):
             ("listfilter", {"invert": True}),
             ("text", {"invert": True}),
             ("text", {"keepEmpty": True}),
+            ("text", {"with": "leak"}),
+            ("repeat", {"with": "leak"}),
+            ("pad", {"with": "leak"}),
+            ("listfilter", {"with": "leak"}),
+            ("diff", {"with": "leak"}),
             ("join", {"keepUnused": True}),
             ("join", {"jsonIndent": 2}),
             ("join", {"sortKeys": True}),
@@ -1427,13 +1436,17 @@ class ToolDesktop(unittest.TestCase):
         w.input_text(json_source, '{"word":"draft","z":1,"a":2}')
         for kind in TEXT_TOOLS:
             # Fill Template takes a, b, c and d instead of a single text input;
-            # Filter By List also reads a second connected list; Format JSON
-            # reads the JSON source instead of the plain draft.
+            # Filter By List also reads a second connected list; Interleave
+            # Lines weaves against a second text; Format JSON reads the JSON
+            # source instead of the plain draft.
             if kind == "template":
                 w.wire(keys["text"], "text", keys[kind], "a")
             elif kind == "listfilter":
                 w.wire(keys["text"], "text", keys[kind], "text")
                 w.wire(keys["text"], "text", keys[kind], "list")
+            elif kind == "interleave":
+                w.wire(keys["text"], "text", keys[kind], "text")
+                w.wire(keys["text"], "text", keys[kind], "with")
             elif kind == "jsonfmt":
                 w.wire(json_source, "text", keys[kind], "text")
             else:
@@ -1658,11 +1671,22 @@ class ToolDesktop(unittest.TestCase):
         )
         combo.setCurrentIndex(1)  # Pad start
         self.assertEqual(node_by_id(w.doc, keys["pad"])["padAlign"], "start")
+        combo.setCurrentIndex(2)  # Center
+        self.assertEqual(node_by_id(w.doc, keys["pad"])["padAlign"], "center")
+        combo.setCurrentIndex(1)  # the run below keeps padding from the start
         field = next(
             f for f in pad_card.findChildren(QLineEdit) if f.accessibleName() == "Pad character"
         )
         field.setText(".")
         self.assertEqual(node_by_id(w.doc, keys["pad"])["padChar"], ".")
+        # The 1.24 tool patches its inline control immediately too.
+        weave_card = w.view.cards[keys["interleave"]].widget()
+        toggle = next(
+            b for b in weave_card.findChildren(QCheckBox) if b.text() == "Skip empty lines"
+        )
+        toggle.setChecked(True)
+        self.assertTrue(node_by_id(w.doc, keys["interleave"])["skipEmpty"])
+        toggle.setChecked(False)
         # Compare needs both inputs; wire the same source into A and B.
         w.wire(keys["text"], "text", keys["diff"], "a")
         w.wire(keys["text"], "text", keys["diff"], "b")
@@ -1719,13 +1743,16 @@ class ToolDesktop(unittest.TestCase):
         # The one-word draft is padded to width 10 from the start with dots.
         self.assertEqual(w.results[keys["pad"]]["text"], ".....draft")
         self.assertEqual(w.results[keys["pad"]]["count"], "1")
+        # The draft woven against itself alternates into two identical rows.
+        self.assertEqual(w.results[keys["interleave"]]["text"], "draft\ndraft")
+        self.assertEqual(w.results[keys["interleave"]]["count"], "2")
         w.patch(keys["truncate"], {"limit": 1})  # "draft" has one word: no cut
         QTest.qWait(20)
         w.run()
         self.wait_run()
         self.assertEqual(w.results[keys["truncate"]]["text"], "draft")
         w.switch(1)
-        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 27)
+        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 28)
         w.switch(0)
 
     def test_extract_settings_dialog_separator_flow(self):
@@ -1774,6 +1801,7 @@ class ToolDesktop(unittest.TestCase):
             escape_settings,
             filter_settings,
             indent_settings,
+            interleave_settings,
             join_settings,
             jsonfmt_settings,
             listfilter_settings,
@@ -1807,6 +1835,7 @@ class ToolDesktop(unittest.TestCase):
             ("jsonfmt", "pretty"),
             ("repeat", "again"),
             ("pad", "table"),
+            ("interleave", "weave"),
         ):
             w.add_node(kind)
             QTest.qWait(10)
@@ -1877,6 +1906,10 @@ class ToolDesktop(unittest.TestCase):
             self.assertEqual(
                 pad_settings(w, node_by_id(w.doc, keys["pad"])),
                 {"padWidth": 24, "padAlign": "end", "padChar": " "},
+            )
+            self.assertEqual(
+                interleave_settings(w, node_by_id(w.doc, keys["interleave"])),
+                {"skipEmpty": False},
             )
         # Each dialog patches its own node through the Lite Settings button.
         with patch.object(Form, "exec", return_value=True):

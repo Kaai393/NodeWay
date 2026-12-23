@@ -30,6 +30,11 @@ EXAMPLES = {
         "template",
         "Assemble a brief from three inputs, then keep the top lines. Fully offline.",
     ),
+    "interleave-drafts": (
+        "Alternating drafts",
+        "interleave",
+        "Center a title, weave two drafts line by line and measure the result. Fully offline.",
+    ),
     "tag-cleanup": (
         "Tag cleanup",
         "split",

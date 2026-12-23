@@ -1392,10 +1392,12 @@ def pad_settings(owner, node):
         owner,
         "Pad Lines",
         "Widen every short line to the width with one fill character. Padding "
-        "goes to the end of the line by default — text stays left-aligned — or "
-        "to the start for right-aligned columns. Lines already at or beyond the "
-        "width and blank lines pass through untouched, and the Padded port "
-        "counts the lines that received fill characters.",
+        "goes to the end of the line by default — text stays left-aligned — "
+        "to the start for right-aligned columns, or splits around the text so "
+        "it sits in the middle, extra character to the right when the gap is "
+        "odd. Lines already at or beyond the width and blank lines pass "
+        "through untouched, and the Padded port counts the lines that "
+        "received fill characters.",
     )
     width = QSpinBox()
     width.setAccessibleName("Pad width")
@@ -1405,12 +1407,13 @@ def pad_settings(owner, node):
     form.fields.addRow("Width", width)
     align = QComboBox()
     align.setAccessibleName("Pad align")
-    for text, value in (("Pad end", "end"), ("Pad start", "start")):
+    for text, value in (("Pad end", "end"), ("Pad start", "start"), ("Center", "center")):
         align.addItem(text, value)
     align.setCurrentIndex(max(0, align.findData(node.get("padAlign", "end"))))
     align.setToolTip(
         "Pad end keeps the text at the left and fills the right; "
-        "Pad start fills the left for right-aligned columns."
+        "Pad start fills the left for right-aligned columns; Center "
+        "splits the fill around the text, extra character to the right."
     )
     form.fields.addRow("Align", align)
     fill = QLineEdit()
@@ -1425,6 +1428,25 @@ def pad_settings(owner, node):
             "padAlign": align.itemData(align.currentIndex()),
             "padChar": fill.text() or " ",
         }
+
+
+def interleave_settings(owner, node):
+    form = Form(
+        owner,
+        "Interleave Lines",
+        "Weave two connected texts line by line: the first line of Text, then "
+        "the first line of With, then the second of Text, and so on. When one "
+        "side runs out, the remaining lines of the other follow, so nothing "
+        "is ever dropped. The Lines port counts the woven lines.",
+    )
+    blanks = QCheckBox("Skip empty lines")
+    blanks.setChecked(node.get("skipEmpty", False))
+    blanks.setToolTip(
+        "Leave blank lines out of the weave on both sides; they are spacing, not rows."
+    )
+    form.fields.addRow(blanks)
+    if form.exec():
+        return {"skipEmpty": blanks.isChecked()}
 
 
 def repeat_settings(owner, node):

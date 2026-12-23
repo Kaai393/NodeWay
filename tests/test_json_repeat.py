@@ -305,6 +305,11 @@ class PadTests(unittest.TestCase):
         self.assertEqual(out["count"], "1")
         node["padChar"] = "."
         self.assertEqual(pad_lines("ab", node)["text"], "......ab")
+        # Center splits the fill around the text; an odd gap puts the extra
+        # character on the right, so columns still line up on the left edge.
+        node["padAlign"] = "center"
+        self.assertEqual(pad_lines("ab", node)["text"], "...ab...")
+        self.assertEqual(pad_lines("abcd", {**node, "padWidth": 9})["text"], "..abcd...")
         # Width 1 widens nothing; a fill that is not one character stops the run.
         node["padWidth"] = 1
         self.assertEqual(pad_lines("a\nbb\n", node)["text"], "a\nbb\n")
@@ -447,7 +452,7 @@ class RegistrationTests(unittest.TestCase):
         self.assertNotIn("Stats & compare", names)
         self.assertEqual(
             names["Utilities"],
-            ("stats", "wordfreq", "diff", "listfilter", "jsonfmt", "repeat", "pad"),
+            ("stats", "wordfreq", "diff", "listfilter", "jsonfmt", "repeat", "pad", "interleave"),
         )
         kinds = [k for _, _, group in GROUPS for k in group]
         self.assertEqual(len(kinds), len(set(kinds)))
