@@ -440,6 +440,12 @@ def request_settings(owner, node):
         json_mode = QCheckBox("Request JSON object")
         json_mode.setChecked(node.get("jsonMode", False))
         form.fields.addRow("Response format", json_mode)
+        stops = QPlainTextEdit(stop_lines(node.get("stop", [])))
+        stops.setAccessibleName("Stop sequences")
+        stops.setFixedHeight(96)
+        stops.setPlaceholderText("Up to 4, one per line. Use \\n for a line break.")
+        stops.setToolTip("The reply stops before any of these texts and they are not printed.")
+        form.fields.addRow("Stop sequences", stops)
     while form.exec():
         ending = tail.toPlainText()
         patch = {
@@ -480,6 +486,11 @@ def request_settings(owner, node):
                 effort=effort.currentText() if effort.currentIndex() else None,
                 jsonMode=json_mode.isChecked(),
             )
+            try:
+                patch["stop"] = parse_stops(stops.toPlainText()) or None
+            except WorkflowError as exc:
+                QMessageBox.warning(owner, "Stop sequences", str(exc))
+                continue
         form.deleteLater()
         return patch
     form.deleteLater()
@@ -1325,6 +1336,66 @@ def listfilter_settings(owner, node):
             "mode": mode.itemData(mode.currentIndex()),
             "ignoreCase": fold.isChecked(),
         }
+
+
+def jsonfmt_settings(owner, node):
+    form = Form(
+        owner,
+        "Format JSON",
+        "Check the connected JSON and print it again. A document that cannot be "
+        "read stops the run with the position of the first mistake; one that can "
+        "be read comes back with the same values. The Keys port counts the "
+        "top-level keys of an object, or the items of an array.",
+    )
+    style = QComboBox()
+    style.setAccessibleName("JSON style")
+    for text, value in (("Compact", 0), ("2 spaces", 2), ("4 spaces", 4)):
+        style.addItem(text, value)
+    style.setCurrentIndex(max(0, style.findData(node.get("jsonIndent", 2))))
+    style.setToolTip(
+        "Compact prints one line; the indents print every key on its own row."
+    )
+    form.fields.addRow("Style", style)
+    sort = QCheckBox("Sort keys")
+    sort.setChecked(node.get("sortKeys", False))
+    sort.setToolTip("Print object keys in A → Z order instead of the original order.")
+    form.fields.addRow(sort)
+    if form.exec():
+        return {
+            "jsonIndent": style.itemData(style.currentIndex()),
+            "sortKeys": sort.isChecked(),
+        }
+
+
+def repeat_settings(owner, node):
+    form = Form(
+        owner,
+        "Repeat Text",
+        "Print the connected text again, the chosen number of times, joined by "
+        "the separator. The separator stands between the copies, so the result "
+        "never ends with a dangling separator. Two million characters is the limit.",
+    )
+    times = QSpinBox()
+    times.setAccessibleName("Repeat times")
+    times.setRange(1, 1000)
+    times.setValue(node.get("times", 2))
+    times.setToolTip("How many copies to print. One copy passes the text through.")
+    form.fields.addRow("Times", times)
+    value = node.get("separator", "\n")
+    separator = QComboBox()
+    separator.setAccessibleName("Separator")
+    separator.addItems([*SEPARATORS, "Custom…"])
+    separator.setCurrentText(next((k for k, v in SEPARATORS.items() if v == value), "Custom…"))
+    separator.textActivated.connect(lambda text: _pick_separator(owner, separator, text, value))
+    form.fields.addRow("Separator", separator)
+    if form.exec():
+        custom = separator.property("custom")
+        chosen = (
+            custom
+            if custom is not None
+            else SEPARATORS.get(separator.currentText(), node.get("separator", "\n"))
+        )
+        return {"times": times.value(), "separator": chosen}
 
 
 def row_settings(owner, row, name, index, count):

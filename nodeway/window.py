@@ -71,7 +71,7 @@ log = logging.getLogger(__name__)
 
 HELP = f"""NodeWay {__version__}   ·   Desktop shortcuts
 
-Open Examples in the Workflow Library for thirteen editable starters.
+Open Examples in the Workflow Library for fourteen editable starters.
 Right-click one to open directly in Lite. Simple Chat opens in Chat.
 Text Input always saves your text. Use blank inputs for templates.
 Drag a lower-right grip to resize, or a right or bottom edge to change
@@ -137,7 +137,12 @@ skipping blanks and trimming each line's ends. Dedupe Lines keeps the first
 copy of each line and drops later repeats, optionally ignoring case.
 Reverse Lines flips the line order, newest first for a log. Each counts on
 its Parts, Kept, Removed or Lines port. Combine can skip rows that stayed
-blank. All twenty-two run locally.
+blank. Format JSON checks the connected JSON first — a broken document
+stops the run at the line and column of the first mistake — then prints it
+again pretty or compact, with optional A → Z key order; its Keys port
+counts the top-level keys or items. Repeat Text prints the connected text
+again the chosen number of times, joined by the separator, for quick
+batches of scene prompts. All twenty-four run locally.
 
 Read Wildcards Bank exports the whole wildcards folder — or one subfolder
 bank chosen with the Bank selector — as one structured text, one ## FILE
@@ -147,7 +152,8 @@ FILE and ## DELETE FOLDER markers remove obsolete items while Allow
 deleting is on, and every path is checked before the first byte is written.
 
 Image Input can limit the long edge, short edge or total megapixels.
-Postprocessing → Adjust previews local edits. Run applies them to pixels.
+Postprocessing → Adjust previews local edits, including a quarter-turn
+rotation and horizontal or vertical flips. Run applies them to pixels.
 Compare style needs two different images. Illustrate a card needs a PNG
 with definitions and a portrait. Use a model supporting vision for both.
 Size Pick supplies dimensions to all three Stable Horde models.
@@ -173,6 +179,8 @@ Use Local text to wire Chat Input → Combine → Return Chat Response.
 Reply path shows the real nodes used by Send. Choose one to edit it.
 Context previews chat sources including your draft. History settings
 changes the turn limit on the wired node, not the saved transcript.
+The export button saves the whole conversation as Markdown in exports/,
+one file per export, older files are kept.
 
 The Wildcards tab (Ctrl+5) maps the wildcards folder — or one subfolder
 bank — as editable nodes: composite wildcards that other wildcards
@@ -193,8 +201,10 @@ Ctrl+5         Wildcards Manager
 
 LLM Request can end with an assistant Prefill for supported models.
 Add up to five image inputs with +. Click After text to reverse placement.
-Text Completion sends a raw Prompt to /completions, with an optional
-Suffix for insertion. Wires override typed Prefill and Suffix values.
+Stop sequences — up to four, one per line in Request settings — end the
+reply before the matched text, which is never printed. Text Completion
+sends a raw Prompt to /completions, with an optional Suffix for insertion.
+Wires override typed Prefill and Suffix values.
 
 Set a hosted HTTPS API base URL in API settings. Only the URL
 and Stable Horde key are saved to config/settings.json. The LLM key
@@ -514,6 +524,8 @@ class Window(QMainWindow, CanvasMenus):
             "slice": "head tail first last top bottom skip stride every nth take sample subset lines",
             "indent": "indentation spaces inset margin nesting block quote code shift outdent dedent lines",
             "escape": "xml entities json encode markup sanitize characters amp lt gt quotes string",
+            "jsonfmt": "json format pretty minify validate check indent sort keys parse object api reply linter",
+            "repeat": "duplicate multiply copies batch loop again times clone tile variations same text again",
             "join": "merge combine single line comma tags separator glue flatten flow one row list",
             "dedupe": "unique duplicates remove repeats distinct deduplicate doubles copy lines",
             "reverse": "flip order backwards last first bottom top invert mirror newest lines",
@@ -885,6 +897,9 @@ class Window(QMainWindow, CanvasMenus):
             "image",
             "stFields",
             "adjustments",
+            "rotate",
+            "flipH",
+            "flipV",
             "resize",
             "resizePixels",
             "resizeMP",
@@ -1303,6 +1318,8 @@ class Window(QMainWindow, CanvasMenus):
             ("slice", dialogs.slice_settings),
             ("indent", dialogs.indent_settings),
             ("escape", dialogs.escape_settings),
+            ("jsonfmt", dialogs.jsonfmt_settings),
+            ("repeat", dialogs.repeat_settings),
             ("join", dialogs.join_settings),
             ("dedupe", dialogs.dedupe_settings),
             ("reverse", dialogs.reverse_settings),

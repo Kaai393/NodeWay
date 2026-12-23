@@ -80,7 +80,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(wheel.stack[-1][0], "Lines")
         QTest.mouseClick(wheel.hub, Qt.MouseButton.LeftButton)
         QTest.mouseClick(wheel.petals[3], Qt.MouseButton.LeftButton)
-        self.assertEqual(wheel.stack[-1][0], "Stats & compare")
+        self.assertEqual(wheel.stack[-1][0], "Utilities")
         QTest.mouseClick(wheel.hub, Qt.MouseButton.LeftButton)
         QTest.mouseClick(wheel.petals[4], Qt.MouseButton.LeftButton)
         self.assertEqual(wheel.stack[-1][0], "Chat & models")

@@ -1156,6 +1156,8 @@ class ToolWorkflows(unittest.TestCase):
                 "reverse",
                 "escape",
                 "split",
+                "jsonfmt",
+                "repeat",
             ),
         )
         for kind in TEXT_TOOLS:
@@ -1211,6 +1213,8 @@ class ToolWorkflows(unittest.TestCase):
         append(doc, "listfilter", "sift", mode="except", ignoreCase=True)
         append(doc, "dedupe", "unique", ignoreCase=True)
         append(doc, "reverse", "flip", skipEmpty=True)
+        append(doc, "jsonfmt", "tidy-json", jsonIndent=0, sortKeys=True)
+        append(doc, "repeat", "again", times=5, separator=" ")
         append(doc, "sort", "natural", order="az", natural=True)
         append(doc, "combine", "join", skipEmpty=True)
         validate(doc)
@@ -1273,6 +1277,15 @@ class ToolWorkflows(unittest.TestCase):
             ("indent", {"dedent": 1}),
             ("escape", {"escapeMode": "csv"}),
             ("escape", {"escapeQuotes": "yes"}),
+            ("jsonfmt", {"jsonIndent": 3}),
+            ("jsonfmt", {"jsonIndent": "2"}),
+            ("jsonfmt", {"jsonIndent": -2}),
+            ("jsonfmt", {"sortKeys": "yes"}),
+            ("repeat", {"times": 0}),
+            ("repeat", {"times": -2}),
+            ("repeat", {"times": 1001}),
+            ("repeat", {"times": 1.5}),
+            ("repeat", {"separator": "x" * 10001}),
             ("join", {"trim": 1}),
             ("join", {"skipEmpty": "yes"}),
             ("dedupe", {"ignoreCase": 1}),
@@ -1344,6 +1357,14 @@ class ToolWorkflows(unittest.TestCase):
             ("text", {"invert": True}),
             ("text", {"keepEmpty": True}),
             ("join", {"keepUnused": True}),
+            ("join", {"jsonIndent": 2}),
+            ("join", {"sortKeys": True}),
+            ("escape", {"jsonIndent": 0}),
+            ("text", {"sortKeys": True}),
+            ("sort", {"times": 3}),
+            ("escape", {"times": 2}),
+            ("jsonfmt", {"escapeMode": "json"}),
+            ("repeat", {"escapeQuotes": True}),
         ):
             with self.subTest(kind=kind, leak=leak):
                 doc = blank()
@@ -1382,17 +1403,24 @@ class ToolDesktop(unittest.TestCase):
         w.add_node("text")
         for kind in TEXT_TOOLS:
             w.add_node(kind)
+        w.add_node("text")  # a second source, holding real JSON for Format JSON
         QTest.qWait(30)
-        keys = {n["kind"]: n["id"] for n in w.doc["nodes"]}
+        nodes = w.doc["nodes"]
+        json_source = nodes[-1]["id"]
+        keys = {n["kind"]: n["id"] for n in nodes if n["id"] != json_source}
         w.input_text(keys["text"], "draft")
+        w.input_text(json_source, '{"word":"draft","z":1,"a":2}')
         for kind in TEXT_TOOLS:
             # Fill Template takes a, b, c and d instead of a single text input;
-            # Filter By List also reads a second connected list.
+            # Filter By List also reads a second connected list; Format JSON
+            # reads the JSON source instead of the plain draft.
             if kind == "template":
                 w.wire(keys["text"], "text", keys[kind], "a")
             elif kind == "listfilter":
                 w.wire(keys["text"], "text", keys[kind], "text")
                 w.wire(keys["text"], "text", keys[kind], "list")
+            elif kind == "jsonfmt":
+                w.wire(json_source, "text", keys[kind], "text")
             else:
                 w.wire(keys["text"], "text", keys[kind], "text")
         QTest.qWait(30)
@@ -1586,6 +1614,23 @@ class ToolDesktop(unittest.TestCase):
         toggle = next(b for b in sift_card.findChildren(QCheckBox) if b.text() == "Ignore case")
         toggle.setChecked(True)
         self.assertTrue(node_by_id(w.doc, keys["listfilter"])["ignoreCase"])
+        # The two 1.22 tools patch their inline controls immediately too.
+        json_card = w.view.cards[keys["jsonfmt"]].widget()
+        combo = next(
+            c for c in json_card.findChildren(QComboBox) if c.accessibleName() == "JSON style"
+        )
+        combo.setCurrentIndex(0)  # Compact
+        self.assertEqual(node_by_id(w.doc, keys["jsonfmt"])["jsonIndent"], 0)
+        toggle = next(b for b in json_card.findChildren(QCheckBox) if b.text() == "Sort keys")
+        toggle.setChecked(True)
+        self.assertTrue(node_by_id(w.doc, keys["jsonfmt"])["sortKeys"])
+        toggle.setChecked(False)
+        repeat_card = w.view.cards[keys["repeat"]].widget()
+        spin = next(
+            b for b in repeat_card.findChildren(QSpinBox) if b.accessibleName() == "Repeat times"
+        )
+        spin.setValue(3)
+        self.assertEqual(node_by_id(w.doc, keys["repeat"])["times"], 3)
         # Compare needs both inputs; wire the same source into A and B.
         w.wire(keys["text"], "text", keys["diff"], "a")
         w.wire(keys["text"], "text", keys["diff"], "b")
@@ -1631,13 +1676,21 @@ class ToolDesktop(unittest.TestCase):
         # The list is the draft itself, so Not-in-list drops the only line.
         self.assertEqual(w.results[keys["listfilter"]]["text"], "")
         self.assertEqual(w.results[keys["listfilter"]]["count"], "0")
+        # The JSON source is minified after the inline style change to Compact.
+        self.assertEqual(
+            w.results[keys["jsonfmt"]]["text"], '{"word":"draft","z":1,"a":2}'
+        )
+        self.assertEqual(w.results[keys["jsonfmt"]]["count"], "3")
+        # Three copies of the one-word draft, separated by new lines.
+        self.assertEqual(w.results[keys["repeat"]]["text"], "draft\ndraft\ndraft")
+        self.assertEqual(w.results[keys["repeat"]]["count"], "3")
         w.patch(keys["truncate"], {"limit": 1})  # "draft" has one word: no cut
         QTest.qWait(20)
         w.run()
         self.wait_run()
         self.assertEqual(w.results[keys["truncate"]]["text"], "draft")
         w.switch(1)
-        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 23)
+        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 26)
         w.switch(0)
 
     def test_extract_settings_dialog_separator_flow(self):
@@ -1687,8 +1740,10 @@ class ToolDesktop(unittest.TestCase):
             filter_settings,
             indent_settings,
             join_settings,
+            jsonfmt_settings,
             listfilter_settings,
             number_settings,
+            repeat_settings,
             reverse_settings,
             slice_settings,
             split_settings,
@@ -1713,6 +1768,8 @@ class ToolDesktop(unittest.TestCase):
             ("split", "cut"),
             ("filter", "pick"),
             ("listfilter", "sift"),
+            ("jsonfmt", "pretty"),
+            ("repeat", "again"),
         ):
             w.add_node(kind)
             QTest.qWait(10)
@@ -1771,6 +1828,14 @@ class ToolDesktop(unittest.TestCase):
             self.assertEqual(
                 listfilter_settings(w, node_by_id(w.doc, keys["listfilter"])),
                 {"mode": "shared", "ignoreCase": False},
+            )
+            self.assertEqual(
+                jsonfmt_settings(w, node_by_id(w.doc, keys["jsonfmt"])),
+                {"jsonIndent": 2, "sortKeys": False},
+            )
+            self.assertEqual(
+                repeat_settings(w, node_by_id(w.doc, keys["repeat"])),
+                {"times": 2, "separator": "\n"},
             )
         # Each dialog patches its own node through the Lite Settings button.
         with patch.object(Form, "exec", return_value=True):

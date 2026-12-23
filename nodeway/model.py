@@ -41,6 +41,8 @@ TITLES = {
     "join": "Join Lines",
     "dedupe": "Dedupe Lines",
     "reverse": "Reverse Lines",
+    "jsonfmt": "Format JSON",
+    "repeat": "Repeat Text",
     "read_st_card": "Read ST card",
     "write_st_card": "Write ST card",
     "size": "Size Pick",
@@ -84,6 +86,8 @@ TEXT_TOOLS = (
     "reverse",
     "escape",
     "split",
+    "jsonfmt",
+    "repeat",
 )
 # Replace Text and Extract Matches share the search fields.
 SEARCHERS = ("replace", "extract")
@@ -102,6 +106,8 @@ SLICE_MODES = ("first", "last", "skip", "every")
 LIST_MODES = ("shared", "except")
 # Escape Text rewrites characters that break XML or JSON.
 ESCAPE_MODES = ("xml", "json")
+# Format JSON indents by 0 (compact), 2 or 4 spaces.
+JSON_INDENTS = (0, 2, 4)
 LLM_KINDS = ("llm", "text_completion")
 HORDE_MODELS = {"anima": "Anima-Turbo-v1.1", "krea": "Krea2-Turbo_fp8", "moss": "MOSS-Image-SFT"}
 VISION_PORTS = ("image", "image2", "image3", "image4", "image5")
@@ -271,6 +277,10 @@ def make_node(kind: str, x: int, y: int) -> dict:
         node.update(indentWidth=4, dedent=False)
     elif kind == "escape":
         node.update(escapeMode="xml", escapeQuotes=False)
+    elif kind == "jsonfmt":
+        node.update(jsonIndent=2, sortKeys=False)
+    elif kind == "repeat":
+        node.update(times=2, separator="\n")
     elif kind == "join":
         node.update(separator=", ", skipEmpty=False, trim=False)
     elif kind == "split":
@@ -357,8 +367,8 @@ def ports(node: dict, output: bool) -> list[str]:
             return ["text", "count"]
         if k == "wildcards_write":
             return ["report", "files", "deleted"]
-        if k in ("replace", "extract", "wordfreq", "diff", "slice", "escape", "split", "filter", "listfilter"):
-            # A counted result as text: matches, joins, kept lines or parts.
+        if k in ("replace", "extract", "wordfreq", "diff", "slice", "escape", "split", "filter", "listfilter", "jsonfmt", "repeat"):
+            # A counted result as text: matches, joins, kept lines, keys or copies.
             return ["text", "count"]
         if k in ("join", "dedupe", "reverse"):
             # The joined parts, removed repeats or flipped lines as text.
@@ -612,6 +622,12 @@ def validate(doc: dict) -> dict:
                         "dedent",
                         "escapeMode",
                         "escapeQuotes",
+                        "jsonIndent",
+                        "sortKeys",
+                        "times",
+                        "rotate",
+                        "flipH",
+                        "flipV",
                         "completionTokens",
                         "prefill",
                         "imageCount",
@@ -696,8 +712,12 @@ def validate(doc: dict) -> dict:
                 for key, value in settings.items():
                     _, low, high = ADJUSTMENTS[key]
                     check(type(value) is int and low <= value <= high)
+                check(n.get("rotate", 0) in (0, 1, 2, 3))
+                for key in ("flipH", "flipV"):
+                    check(type(n.get(key, False)) is bool)
             else:
                 check("adjustments" not in n)
+                check({"rotate", "flipH", "flipV"}.isdisjoint(n))
             for key in ("collapsed", "firstLevel", "jsonMode", "dynamicPrompts", "resize"):
                 check(type(n.get(key, False)) is bool)
             if n["kind"] in ST_KINDS:
@@ -909,6 +929,16 @@ def validate(doc: dict) -> dict:
                 check(type(n.get("escapeQuotes", False)) is bool)
             else:
                 check({"escapeMode", "escapeQuotes"}.isdisjoint(n))
+            if n["kind"] == "jsonfmt":
+                check(n.get("jsonIndent", 2) in JSON_INDENTS)
+                check(type(n.get("sortKeys", False)) is bool)
+            else:
+                check({"jsonIndent", "sortKeys"}.isdisjoint(n))
+            if n["kind"] == "repeat":
+                times = n.get("times", 2)
+                check(type(times) is int and 1 <= times <= 1000)
+            else:
+                check("times" not in n)
             if n["kind"] == "sort":
                 check(type(n.get("natural", False)) is bool)
             else:
@@ -973,6 +1003,15 @@ def validate(doc: dict) -> dict:
                 for stop in stops:
                     string(stop, 1024)
                     check(stop)
+            elif n["kind"] == "llm":
+                # The chat request accepts the same stop sequences as the
+                # completion endpoint; the other completion fields stay there.
+                stops = n.get("stop", [])
+                check(isinstance(stops, list) and len(stops) <= 4)
+                for stop in stops:
+                    string(stop, 1024)
+                    check(stop)
+                check((TEXT_FIELDS - {"stop"}).isdisjoint(n))
             else:
                 check(TEXT_FIELDS.isdisjoint(n))
         for link in doc["links"]:

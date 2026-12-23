@@ -222,8 +222,6 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(len(w.chat.turns), 1)
         w.chat.change_thread("rename", "Short branch")
         self.assertEqual(w.chat.thread_name, "Short branch")
-        path = self.store.export_chat(w.chat.transcript_text())
-        self.assertEqual(path.read_text(), "You:\nFirst")
         w.chat.change_thread("delete")
         self.assertEqual(len(self.store.conversations("chat")["threads"]), 2)
 

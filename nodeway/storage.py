@@ -98,6 +98,26 @@ def save_texts(root: Path, outputs: dict[str, str]) -> dict[str, str]:
         ) from None
 
 
+def save_chat_export(root: Path, name: str, text: str) -> str:
+    """Write one chat transcript to exports/ as Markdown, next to nw.py.
+
+    The thread name is reduced to letters for the file name and a timestamp
+    keeps every export: an export never replaces an older one.
+    """
+    folder = directory(root, "exports")
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    safe = "".join(c for c in name if c.isalnum() or c in "- _").strip() or "Chat"
+    path = folder / f"Chat-{safe[:40].rstrip()}-{stamp}-{uid()[:6]}.md"
+    try:
+        with path.open("x", encoding="utf-8") as stream:
+            stream.write(text)
+    except OSError:
+        raise WorkflowError(
+            "Could not export the chat. Check exports/ permissions and free space."
+        ) from None
+    return path.name
+
+
 class Store:
     def __init__(self, root: Path = ROOT):
         self.root = Path(root).resolve()
@@ -185,12 +205,6 @@ class Store:
             raise WorkflowError("This conversation is no longer available.")
         obj["threads"][thread]["turns"] = validate_turns(turns)
         self.save_conversations(key, obj)
-
-    def export_chat(self, text):
-        target = directory(self.root, "exports") / f"Chat-{uid()[:12]}.txt"
-        with target.open("x", encoding="utf-8") as stream:
-            stream.write(text)
-        return target
 
     def export(self, doc, name):
         if name.lower().endswith(".json"):

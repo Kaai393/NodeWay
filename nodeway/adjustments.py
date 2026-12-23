@@ -63,7 +63,7 @@ class Number(_FocusWheel, QSpinBox):
 
 
 class AdjustmentDialog(QDialog):
-    def __init__(self, owner, settings, source=None):
+    def __init__(self, owner, settings, source=None, rotate=0, flip_h=False, flip_v=False):
         super().__init__(owner)
         self.setWindowTitle("Postprocessing")
         self.source = source if source is not None else QImage()
@@ -82,7 +82,7 @@ class AdjustmentDialog(QDialog):
         self.preset.setAccessibleName("Look")
         self.preset.addItems(["Custom", *PRESETS])
         top.addWidget(self.preset)
-        top.addWidget(button("Reset", "undo", lambda: self.set_values({})))
+        top.addWidget(button("Reset", "undo", lambda: self.set_values({}, {"rotate": 0, "flipH": False, "flipV": False})))
         outer.addLayout(top)
         content = QHBoxLayout()
         content.setSpacing(12)
@@ -133,6 +133,32 @@ class AdjustmentDialog(QDialog):
             spin.valueChanged.connect(self.changed)
             self.inputs[key] = spin
         grid.setRowStretch(len(ADJUSTMENTS), 1)
+        divider = label("Orientation", name="eyebrow")
+        grid.addWidget(divider, len(ADJUSTMENTS) + 1, 0, 1, 3)
+        turn = QComboBox()
+        turn.setAccessibleName("Rotation")
+        for text, value in (("None", 0), ("90° clockwise", 1), ("180°", 2), ("270° clockwise", 3)):
+            turn.addItem(text, value)
+        turn.setCurrentIndex(max(0, turn.findData(int(rotate or 0))))
+        turn.setToolTip("Turn the result in quarter-turns, after the tonal changes.")
+        turn.currentIndexChanged.connect(self.changed)
+        grid.addWidget(label("Rotate"), len(ADJUSTMENTS) + 2, 0)
+        grid.addWidget(turn, len(ADJUSTMENTS) + 2, 1, 1, 2)
+        self.turn = turn
+        flips = QHBoxLayout()
+        flips.setSpacing(10)
+        self.flip_h = QCheckBox("Flip horizontal")
+        self.flip_h.setChecked(bool(flip_h))
+        self.flip_h.setToolTip("Mirror the result left to right, after the tonal changes.")
+        self.flip_v = QCheckBox("Flip vertical")
+        self.flip_v.setChecked(bool(flip_v))
+        self.flip_v.setToolTip("Mirror the result top to bottom, after the tonal changes.")
+        self.flip_h.toggled.connect(self.changed)
+        self.flip_v.toggled.connect(self.changed)
+        flips.addWidget(self.flip_h)
+        flips.addWidget(self.flip_v)
+        flips.addStretch()
+        grid.addLayout(flips, len(ADJUSTMENTS) + 3, 0, 1, 3)
         area.setWidget(panel)
         content.addWidget(area, 1)
         outer.addLayout(content, 1)
@@ -156,12 +182,28 @@ class AdjustmentDialog(QDialog):
 
     def choose(self, name):
         if name in PRESETS:
-            self.set_values(PRESETS[name])
+            # A preset rewrites only the tonal values; the orientation stays.
+            self.loading = True
+            for key, spin in self.inputs.items():
+                spin.setValue(PRESETS[name].get(key, 0))
+            self.loading = False
+            self.changed()
 
-    def set_values(self, options):
+    def orientation(self):
+        return {
+            "rotate": self.turn.itemData(self.turn.currentIndex()),
+            "flipH": self.flip_h.isChecked(),
+            "flipV": self.flip_v.isChecked(),
+        }
+
+    def set_values(self, options, orientation=None):
         self.loading = True
         for key, spin in self.inputs.items():
             spin.setValue(options.get(key, 0))
+        if orientation is not None:
+            self.turn.setCurrentIndex(max(0, self.turn.findData(orientation["rotate"])))
+            self.flip_h.setChecked(orientation["flipH"])
+            self.flip_v.setChecked(orientation["flipV"])
         self.loading = False
         self.changed()
 
@@ -184,10 +226,14 @@ class AdjustmentDialog(QDialog):
         if self.source.isNull():
             return
         try:
+            look = self.values()
+            turn = self.orientation()
             image = (
                 self.source
                 if self.original.isChecked()
-                else adjusted_image(self.source, self.values())
+                else adjusted_image(
+                    self.source, look, turn["rotate"], turn["flipH"], turn["flipV"]
+                )
             )
             self.preview.setPixmap(
                 QPixmap.fromImage(image).scaled(
@@ -224,8 +270,24 @@ def edit_adjustments(app, key):
         except WorkflowError as exc:
             log.warning("Cannot load postprocessing preview: %s", exc)
             app.notify(str(exc), True)
-    dialog = AdjustmentDialog(app, node.get("adjustments", {}), source)
-    if dialog.exec() and dialog.values() != node.get("adjustments", {}):
-        app.patch(key, {"adjustments": dialog.values()})
-        app.notify("Adjustments updated. Run to apply at full resolution.")
+    dialog = AdjustmentDialog(
+        app,
+        node.get("adjustments", {}),
+        source,
+        node.get("rotate", 0),
+        node.get("flipH", False),
+        node.get("flipV", False),
+    )
+    if dialog.exec():
+        look = dialog.values()
+        turn = dialog.orientation()
+        previous = {
+            "rotate": node.get("rotate", 0),
+            "flipH": node.get("flipH", False),
+            "flipV": node.get("flipV", False),
+        }
+        if turn != previous or look != node.get("adjustments", {}):
+            patch = {**turn, **({"adjustments": look} if look != node.get("adjustments", {}) else {})}
+            app.patch(key, patch)
+            app.notify("Adjustments updated. Run to apply at full resolution.")
     dialog.deleteLater()

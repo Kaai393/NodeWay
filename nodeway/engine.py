@@ -42,11 +42,13 @@ from .textops import (
     extract_matches,
     filter_lines,
     fill_template,
+    format_json,
     indent_lines,
     join_lines,
     list_filter,
     normalize_text,
     number_lines,
+    repeat_text,
     replace_text,
     reverse_lines,
     shuffle_lines,
@@ -214,6 +216,8 @@ def payload(node: dict, inputs: dict) -> dict:
         data["response_format"] = {"type": "json_object"}
     if node.get("effort"):
         data["reasoning_effort"] = node["effort"]
+    if node.get("stop"):
+        data["stop"] = node["stop"]
     return data
 
 
@@ -320,7 +324,15 @@ def execute(
                 if kind == "read_metadata":
                     out = read_metadata(value)
                 elif kind == "postprocessing":
-                    out = {"image": process_image(value, node["adjustments"])}
+                    out = {
+                        "image": process_image(
+                            value,
+                            node["adjustments"],
+                            node.get("rotate", 0),
+                            node.get("flipH", False),
+                            node.get("flipV", False),
+                        )
+                    }
                 elif kind == "strip_metadata":
                     out = {"image": strip_metadata(value)}
                 else:
@@ -384,6 +396,10 @@ def execute(
                 out = indent_lines(args.get("text", ""), node)
             elif kind == "escape":
                 out = escape_text(args.get("text", ""), node)
+            elif kind == "jsonfmt":
+                out = format_json(args.get("text", ""), node)
+            elif kind == "repeat":
+                out = repeat_text(args.get("text", ""), node)
             elif kind == "split":
                 out = split_text(args.get("text", ""), node)
             elif kind == "filter":

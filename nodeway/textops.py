@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import difflib
 import hashlib
+import json
 import random
 import re
 
@@ -14,6 +15,8 @@ from .model import WorkflowError
 
 # Bound the join so a pattern cannot build an unbounded result list in memory.
 MAX_MATCHES = 100_000
+# The offline tools never return more text than the workflow editor accepts.
+LIMIT = 2_000_000
 WORDS_PER_MINUTE = 200
 SENTENCE_SPLIT = re.compile(r"(?<=[.!?。！？])\s+")
 PARAGRAPH_SPLIT = re.compile(r"\n[ \t]*\n")
@@ -592,6 +595,67 @@ def list_filter(text: str, listing: str, node: dict) -> dict[str, str]:
     kept = [line for line in text.splitlines() if (fold(line) in entries) == shared]
     tail = "\n" if kept and text.endswith(("\n", "\r\n")) else ""
     return {"text": "\n".join(kept) + tail, "count": f"{len(kept):,}"}
+
+
+def format_json(text: str, node: dict) -> dict[str, str]:
+    """Validate JSON and print it again, pretty or compact, with optional sorting.
+
+    The rewrite is a full parse, not a cosmetic pass: a document that cannot be
+    read fails the run with the position of the first mistake, and a document
+    that can be read comes back with exactly the same values. Duplicate object
+    keys keep the last value, like every JSON reader. Numbers keep their
+    written value but may be printed in a shorter form, because the standard
+    number grammar has one spelling per value.
+    """
+    if not text.strip():
+        raise WorkflowError("Connect JSON text to format.")
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise WorkflowError(
+            f"Invalid JSON at line {exc.lineno}, column {exc.colno}: {exc.msg}."
+        ) from None
+    except (ValueError, RecursionError):
+        raise WorkflowError("This JSON is too large or too deeply nested to read.") from None
+    indent = node.get("jsonIndent", 2)
+    try:
+        value = json.dumps(
+            data,
+            ensure_ascii=False,
+            indent=indent or None,
+            separators=(",", ": ") if indent else (",", ":"),
+            sort_keys=node.get("sortKeys", False),
+        )
+    except (ValueError, TypeError, RecursionError):
+        raise WorkflowError("This JSON cannot be written back. Check circular data.") from None
+    if len(value) > LIMIT:
+        raise WorkflowError("Formatted JSON exceeds the text limit.")
+    if isinstance(data, dict):
+        counted = len(data)
+    elif isinstance(data, list):
+        counted = len(data)
+    else:
+        counted = 1
+    return {"text": value, "count": f"{counted:,}"}
+
+
+def repeat_text(text: str, node: dict) -> dict[str, str]:
+    """Print the connected text again, the chosen number of times, joined.
+
+    The separator stands between the copies, so two copies are joined once
+    and the result never ends with a dangling separator. Useful for building
+    a batch of scene prompts from one draft, or for padding a test with a
+    known block.
+    """
+    times = node.get("times", 2)
+    if not times or times < 1:
+        raise WorkflowError("Repeat the text at least once.")
+    if not text:
+        raise WorkflowError("Connect text to repeat.")
+    result = node.get("separator", "\n").join([text] * times)
+    if len(result) > LIMIT:
+        raise WorkflowError("Repeated text exceeds the text limit.")
+    return {"text": result, "count": f"{times:,}"}
 
 
 def escape_text(text: str, node: dict) -> dict[str, str]:

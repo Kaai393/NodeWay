@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "id": "json-reply",
+  "name": "JSON Reply",
+  "nodes": [
+    {
+      "id": "task",
+      "kind": "text",
+      "label": "Task",
+      "x": 0,
+      "y": 0,
+      "lite": true,
+      "dynamicPrompts": false,
+      "text": "Describe a small scene as one JSON object. Reply with ONLY the JSON object, no other words. Use exactly these keys: \"title\" (a short name), \"subject\" (the main figure), \"setting\" (the place and time of day) and \"mood\" (three comma-separated adjectives)."
+    },
+    {
+      "id": "model",
+      "kind": "llm",
+      "label": "Chat model",
+      "x": 405,
+      "y": 0,
+      "lite": true,
+      "provider": "Custom",
+      "model": "gpt-4o-mini",
+      "maxTokens": 900,
+      "imageCount": 1,
+      "imagesFirst": false,
+      "jsonMode": true
+    },
+    {
+      "id": "tidy",
+      "kind": "jsonfmt",
+      "label": "Format JSON",
+      "x": 812,
+      "y": 0,
+      "lite": true,
+      "jsonIndent": 2,
+      "sortKeys": false
+    },
+    {
+      "id": "report",
+      "kind": "stats",
+      "label": "Text Statistics",
+      "x": 812,
+      "y": 280,
+      "lite": true
+    },
+    {
+      "id": "show",
+      "kind": "display",
+      "label": "Text Display",
+      "x": 1120,
+      "y": 0,
+      "lite": true
+    }
+  ],
+  "links": [
+    {
+      "from": "task",
+      "port": "text",
+      "to": "model",
+      "input": "user"
+    },
+    {
+      "from": "model",
+      "port": "reply",
+      "to": "tidy",
+      "input": "text"
+    },
+    {
+      "from": "tidy",
+      "port": "text",
+      "to": "show",
+      "input": "text"
+    },
+    {
+      "from": "tidy",
+      "port": "text",
+      "to": "report",
+      "input": "text"
+    }
+  ]
+}

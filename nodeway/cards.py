@@ -85,6 +85,8 @@ WIDTHS = {
     "dedupe": 250,
     "reverse": 250,
     "escape": 306,
+    "jsonfmt": 306,
+    "repeat": 306,
     "display": 310,
     "lora": 316,
     "anima": 326,
@@ -270,6 +272,10 @@ class Card(QFrame):
             height = self.indent_card()
         elif self.kind == "escape":
             height = self.escape_card()
+        elif self.kind == "jsonfmt":
+            height = self.jsonfmt_card()
+        elif self.kind == "repeat":
+            height = self.repeat_card()
         elif self.kind == "split":
             height = self.split_card()
         elif self.kind == "filter":
@@ -1557,6 +1563,74 @@ class Card(QFrame):
         self.caption(note, 212, True).setToolTip(note)
         return 236
 
+    def jsonfmt_card(self):
+        """Validate JSON and print it again, pretty or compact."""
+        self.port(False, "text", 68, "JSON text")
+        self.port(True, "text", 68, "Formatted")
+        self.port(True, "count", 98, "Keys")
+        self.caption("Style", 100, muted=False, width=64, anchor="left")
+        style = QComboBox(self)
+        style.setAccessibleName("JSON style")
+        for text, value in (("Compact", 0), ("2 spaces", 2), ("4 spaces", 4)):
+            style.addItem(text, value)
+        style.setCurrentIndex(max(0, style.findData(self.n.get("jsonIndent", 2))))
+        style.setGeometry(86, 84, 132, 32)
+        style.setToolTip(
+            "Compact prints one line; the indents print every key on its own row."
+        )
+        style.currentIndexChanged.connect(
+            lambda index: self.app.patch(self.key, {"jsonIndent": style.itemData(index)}, False)
+        )
+        sort = QCheckBox("Sort keys", self)
+        sort.setChecked(self.n.get("sortKeys", False))
+        sort.setToolTip("Print object keys in A → Z order instead of the original order.")
+        sort.setGeometry(17, 172, self.w - 34, 26)
+        sort.toggled.connect(lambda on: self.app.patch(self.key, {"sortKeys": on}, False))
+        result = self.app.results.get(self.key, {})
+        count = result.get("count")
+        note = (
+            f"Last run: {count} top-level keys"
+            if count is not None
+            else "Run checks the JSON first, then prints it again"
+        )
+        self.caption(note, 212, True).setToolTip(note)
+        return 236
+
+    def repeat_card(self):
+        """Print the connected text again, the chosen number of times."""
+        self.port(False, "text", 68, "Text")
+        self.port(True, "text", 68, "Text")
+        self.port(True, "count", 98, "Copies")
+        self.caption("Times", 100, muted=False, width=64, anchor="left")
+        times = QSpinBox(self)
+        times.setAccessibleName("Repeat times")
+        times.setRange(1, 1000)
+        times.setValue(self.n.get("times", 2))
+        times.setGeometry(86, 84, 96, 32)
+        times.setToolTip("How many copies to print. One copy passes the text through.")
+        times.valueChanged.connect(
+            lambda value: self.app.patch(self.key, {"times": value}, False, (self.key, "times"))
+        )
+        self.caption("Separator", 140, muted=False, width=83, anchor="left")
+        separator = QComboBox(self)
+        separator.setAccessibleName("Repeat separator")
+        value = self.n.get("separator", "\n")
+        selected = next((k for k, v in SEPARATORS.items() if v == value), "Custom…")
+        separator.addItems([*SEPARATORS, "Custom…"])
+        separator.setCurrentText(selected)
+        separator.setGeometry(105, 124, self.w - 121, 32)
+        separator.setToolTip("Printed between the copies. Custom… asks for any text.")
+        separator.textActivated.connect(lambda text: self.app.separator(self.key, text, value))
+        result = self.app.results.get(self.key, {})
+        count = result.get("count")
+        note = (
+            f"Last run: {count} copies"
+            if count is not None
+            else "Run joins the copies with the separator"
+        )
+        self.caption(note, 196, True).setToolTip(note)
+        return 220
+
     def join_card(self):
         """Merge every line into one assembled string with a separator."""
         self.port(False, "text", 68, "Text")
@@ -1806,6 +1880,11 @@ class Card(QFrame):
         if grading:
             count = sum(bool(v) for v in self.n.get("adjustments", {}).values())
             note = f"{count} active · Local processing" if count else "Neutral · Original pixels"
+            turn = self.n.get("rotate", 0) * 90
+            if turn:
+                note += f" · {turn}°"
+            if self.n.get("flipH") or self.n.get("flipV"):
+                note += " · flipped"
         if result.get("filename"):
             note = "images/" + result["filename"]
         self.caption(note, 338).setToolTip(note)

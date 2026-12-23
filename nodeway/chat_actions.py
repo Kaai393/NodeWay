@@ -188,11 +188,8 @@ class ChatActions:
             if name:
                 self.change_thread("rename", name)
         elif action == export:
-            try:
-                path = self.app.store.export_chat(self.transcript_text())
-                self.app.notify("Exported to exports/" + path.name)
-            except (OSError, WorkflowError):
-                self.app.notify("Cannot export chat. Check exports/.", True)
+            # One export path for both entry points: readable Markdown in exports/.
+            self.export_chat()
         elif (
             action == remove
             and QMessageBox.question(

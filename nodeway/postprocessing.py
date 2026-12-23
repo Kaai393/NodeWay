@@ -91,10 +91,31 @@ def _grade(rgb, alpha, options):
     return rgb
 
 
-def adjusted_image(image: QImage, options: dict) -> QImage:
+# Quarter-turns clockwise, as stored on the node. PIL names its transposes by
+# the counter-clockwise angle, so 90° clockwise is ROTATE_270.
+TURNS = {
+    1: Image.Transpose.ROTATE_270,
+    2: Image.Transpose.ROTATE_180,
+    3: Image.Transpose.ROTATE_90,
+}
+
+
+def _orient(image, rotate, flip_h, flip_v):
+    if flip_h:
+        image = image.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    if flip_v:
+        image = image.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+    if rotate:
+        image = image.transpose(TURNS[rotate])
+    return image
+
+
+def adjusted_image(
+    image: QImage, options: dict, rotate: int = 0, flip_h: bool = False, flip_v: bool = False
+) -> QImage:
     if image.isNull():
         raise WorkflowError("No readable image to adjust.")
-    if not any(options.values()):
+    if not any(options.values()) and not rotate and not flip_h and not flip_v:
         return image
     width, height = image.width(), image.height()
     if width * height > MAX_PIXELS:
@@ -111,13 +132,17 @@ def adjusted_image(image: QImage, options: dict) -> QImage:
         rgb = source.convert("RGB")
         del source
         rgb = _grade(rgb, alpha, options)
+        # Orientation applies after grading, to the pixels and the alpha alike,
+        # so a flipped or turned image keeps its transparency in place.
+        rgb = _orient(rgb, rotate, flip_h, flip_v)
         if alpha is not None:
+            alpha = _orient(alpha, rotate, flip_h, flip_v)
             rgb.putalpha(alpha)
             fmt = QImage.Format.Format_RGBA8888
         else:
             fmt = QImage.Format.Format_RGB888
         pixels = rgb.tobytes()
-        result = QImage(pixels, width, height, width * len(rgb.getbands()), fmt).copy()
+        result = QImage(pixels, rgb.width, rgb.height, rgb.width * len(rgb.getbands()), fmt).copy()
         if result.isNull():
             raise MemoryError
         return result
@@ -126,10 +151,13 @@ def adjusted_image(image: QImage, options: dict) -> QImage:
         raise WorkflowError("Unable to adjust the image. Try a smaller input.") from None
 
 
-def process_image(value: str, options: dict) -> str:
+def process_image(
+    value: str, options: dict, rotate: int = 0, flip_h: bool = False, flip_v: bool = False
+) -> str:
     original = decode(value)
-    adjusted = adjusted_image(original, options)
-    # Neutral grade is a lossless bypass, including any card or prompt metadata.
+    adjusted = adjusted_image(original, options, rotate, flip_h, flip_v)
+    # A neutral grade with no orientation is a lossless bypass, including any
+    # card or prompt metadata.
     if adjusted is original:
         return value
     log.info("Processed %d × %d image locally", adjusted.width(), adjusted.height())

@@ -40,6 +40,11 @@ EXAMPLES = {
         "wildcards_read",
         "Send the wildcards bank to an LLM with the full update protocol, then write the reply back and apply deletions.",
     ),
+    "json-reply": (
+        "JSON reply",
+        "jsonfmt",
+        "Ask for a strict JSON object, check the reply and print it pretty. Connect your API to run.",
+    ),
     "simple-chat": (
         "Simple Chat",
         "chat",

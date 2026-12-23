@@ -36,6 +36,7 @@ from .model import (
     validate,
     wired_images,
 )
+from .storage import save_chat_export
 from .visuals import ACCENT, COLORS, button, icon, label, pixmap
 
 log = logging.getLogger(__name__)
@@ -91,6 +92,12 @@ class Chat(QWidget, ChatActions):
         top.addWidget(button(symbol="search", callback=self.find, tip="Find messages (Ctrl+F)"))
         self.copy_all = button(symbol="copy", callback=self.transcript, tip="Copy conversation")
         top.addWidget(self.copy_all)
+        self.export_btn = button(
+            symbol="export",
+            callback=self.export_chat,
+            tip="Save the conversation as Markdown in exports/",
+        )
+        top.addWidget(self.export_btn)
         self.clear = button("Clear chat", "delete", self.clear_chat, tip="Clear chat")
         top.addWidget(self.clear)
         body.addLayout(top)
@@ -337,10 +344,31 @@ class Chat(QWidget, ChatActions):
 
     def transcript_text(self):
         speakers = {"user": "You", "assistant": "Assistant"}
-        return "\n\n".join(f"{speakers[m['role']]}:\n{m['content']}" for m in history(self.turns))
+        return "\n\n".join(
+            f"{speakers.get(m['role'], m['role'].title())}:\n{m['content']}"
+            for m in history(self.turns)
+        )
 
     def transcript(self):
         self.app.copy(self.transcript_text())
+
+    def export_chat(self):
+        """Write the whole conversation to exports/ as readable Markdown."""
+        if not self.turns:
+            return
+        parts = [f"# {self.app.doc['name']} — {self.thread_name}", ""]
+        speakers = {"user": "You", "assistant": "Assistant"}
+        for message in history(self.turns):
+            who = speakers.get(message["role"], message["role"].title())
+            parts += [f"## {who}", "", str(message["content"]), ""]
+        try:
+            name = save_chat_export(
+                self.app.store.root, self.thread_name, "\n".join(parts)
+            )
+        except WorkflowError as exc:
+            self.app.notify(str(exc), True)
+            return
+        self.app.notify("Exported to exports/" + name)
 
     def find(self):
         self.context.setChecked(False)
@@ -444,6 +472,7 @@ class Chat(QWidget, ChatActions):
         self.check_draft()
         self.clear.setEnabled(bool(self.turns) and not self.busy)
         self.copy_all.setEnabled(bool(self.turns))
+        self.export_btn.setEnabled(bool(self.turns))
         remote = [n for n in branch if n["kind"] in (*LLM_KINDS, *HORDE_MODELS)]
         if self.read_error:
             note = "Cannot read this transcript. Check chats/ and reopen the workflow."
