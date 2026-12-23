@@ -87,6 +87,7 @@ WIDTHS = {
     "escape": 306,
     "jsonfmt": 306,
     "repeat": 306,
+    "pad": 288,
     "display": 310,
     "lora": 316,
     "anima": 326,
@@ -276,6 +277,8 @@ class Card(QFrame):
             height = self.jsonfmt_card()
         elif self.kind == "repeat":
             height = self.repeat_card()
+        elif self.kind == "pad":
+            height = self.pad_card()
         elif self.kind == "split":
             height = self.split_card()
         elif self.kind == "filter":
@@ -659,6 +662,10 @@ class Card(QFrame):
             )
             y += 92
         model = self.n["model"] or "Choose a model in settings"
+        if self.kind == "llm" and self.n.get("system") and not incoming(self.app.doc, self.n, "system"):
+            note = "System prompt set locally · Request settings"
+            self.caption(note, y, True).setToolTip(self.n["system"][:200])
+            y += 30
         self.caption(model, y, muted=False).setToolTip(model)
         self.action(
             16,
@@ -1630,6 +1637,55 @@ class Card(QFrame):
         )
         self.caption(note, 196, True).setToolTip(note)
         return 220
+
+    def pad_card(self):
+        """Widen short lines to a width with a fill character."""
+        self.port(False, "text", 68, "Text")
+        self.port(True, "text", 68, "Text")
+        self.port(True, "count", 98, "Padded")
+        self.caption("Width", 100, muted=False, width=64, anchor="left")
+        width = QSpinBox(self)
+        width.setAccessibleName("Pad width")
+        width.setRange(1, 200)
+        width.setValue(self.n.get("padWidth", 24))
+        width.setGeometry(86, 84, 96, 32)
+        width.setToolTip("Shorter lines gain fill characters up to this width.")
+        width.valueChanged.connect(
+            lambda value: self.app.patch(self.key, {"padWidth": value}, False, (self.key, "pad"))
+        )
+        self.caption("Align", 140, muted=False, width=64, anchor="left")
+        align = QComboBox(self)
+        align.setAccessibleName("Pad align")
+        for text, value in (("Pad end", "end"), ("Pad start", "start")):
+            align.addItem(text, value)
+        align.setCurrentIndex(max(0, align.findData(self.n.get("padAlign", "end"))))
+        align.setGeometry(86, 124, 130, 32)
+        align.setToolTip(
+            "Pad end keeps the text at the left and fills the right; "
+            "Pad start fills the left for right-aligned columns."
+        )
+        align.currentIndexChanged.connect(
+            lambda index: self.app.patch(self.key, {"padAlign": align.itemData(index)}, False)
+        )
+        self.caption("Fill", 182, muted=False, width=64, anchor="left")
+        fill = QLineEdit(self)
+        fill.setAccessibleName("Pad character")
+        fill.setMaxLength(1)
+        fill.setText(self.n.get("padChar", " "))
+        fill.setGeometry(86, 166, 64, 30)
+        fill.setToolTip("One character placed in every gap. A new line is not allowed.")
+        fill.textChanged.connect(
+            lambda text: self.app.patch(self.key, {"padChar": text or " "}, False, (self.key, "fill"))
+        )
+        result = self.app.results.get(self.key, {})
+        count = result.get("count")
+        note = (
+            f"Last run: padded {count} lines"
+            if count is not None
+            else "Run widens short lines; blanks and long lines pass through"
+        )
+        self.caption(note, 216, True).setToolTip(note)
+        return 240
 
     def join_card(self):
         """Merge every line into one assembled string with a separator."""

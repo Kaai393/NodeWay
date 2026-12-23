@@ -412,6 +412,18 @@ def request_settings(owner, node):
     form.fields.addRow(option.title() + (" (wired)" if wired else ""), tail)
     if wired:
         form.fields.addRow(label("The connected input overrides this local value.", name="hint"))
+    system_field = None
+    if not text_mode:
+        system_field = QPlainTextEdit(node.get("system", ""))
+        system_field.setFixedHeight(78)
+        system_field.setAccessibleName("System prompt")
+        system_field.setPlaceholderText("Optional local system prompt")
+        wired_system = incoming(owner.doc, node, "system")
+        form.fields.addRow("System" + (" (wired)" if wired_system else ""), system_field)
+        if wired_system:
+            form.fields.addRow(
+                label("The connected input overrides this local value.", name="hint")
+            )
     sampling = {}
     sampling_controls(form, node, COMMON, sampling)
     if text_mode:
@@ -458,6 +470,14 @@ def request_settings(owner, node):
                 owner, option.title(), "Use up to two million characters, without NUL."
             )
             continue
+        if system_field is not None:
+            local_system = system_field.toPlainText()
+            if len(local_system) > 2_000_000 or "\0" in local_system:
+                QMessageBox.warning(
+                    owner, "System", "Use up to two million characters, without NUL."
+                )
+                continue
+            patch["system"] = local_system or None
         for param, box in sampling.items():
             patch[param.field] = box.value() if param.accepts(box.value()) else None
         if text_mode:
@@ -1364,6 +1384,46 @@ def jsonfmt_settings(owner, node):
         return {
             "jsonIndent": style.itemData(style.currentIndex()),
             "sortKeys": sort.isChecked(),
+        }
+
+
+def pad_settings(owner, node):
+    form = Form(
+        owner,
+        "Pad Lines",
+        "Widen every short line to the width with one fill character. Padding "
+        "goes to the end of the line by default — text stays left-aligned — or "
+        "to the start for right-aligned columns. Lines already at or beyond the "
+        "width and blank lines pass through untouched, and the Padded port "
+        "counts the lines that received fill characters.",
+    )
+    width = QSpinBox()
+    width.setAccessibleName("Pad width")
+    width.setRange(1, 200)
+    width.setValue(node.get("padWidth", 24))
+    width.setToolTip("Shorter lines gain fill characters up to this width.")
+    form.fields.addRow("Width", width)
+    align = QComboBox()
+    align.setAccessibleName("Pad align")
+    for text, value in (("Pad end", "end"), ("Pad start", "start")):
+        align.addItem(text, value)
+    align.setCurrentIndex(max(0, align.findData(node.get("padAlign", "end"))))
+    align.setToolTip(
+        "Pad end keeps the text at the left and fills the right; "
+        "Pad start fills the left for right-aligned columns."
+    )
+    form.fields.addRow("Align", align)
+    fill = QLineEdit()
+    fill.setAccessibleName("Pad character")
+    fill.setMaxLength(1)
+    fill.setText(node.get("padChar", " "))
+    fill.setToolTip("One character placed in every gap. A new line is not allowed.")
+    form.fields.addRow("Fill", fill)
+    if form.exec():
+        return {
+            "padWidth": width.value(),
+            "padAlign": align.itemData(align.currentIndex()),
+            "padChar": fill.text() or " ",
         }
 
 

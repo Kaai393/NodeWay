@@ -142,7 +142,10 @@ stops the run at the line and column of the first mistake — then prints it
 again pretty or compact, with optional A → Z key order; its Keys port
 counts the top-level keys or items. Repeat Text prints the connected text
 again the chosen number of times, joined by the separator, for quick
-batches of scene prompts. All twenty-four run locally.
+batches of scene prompts. Pad Lines widens short lines to a width with one
+fill character, from the end or the start, for aligned lists and tables;
+blank and long lines pass through, and its Padded port counts the widened
+lines. All twenty-five run locally.
 
 Read Wildcards Bank exports the whole wildcards folder — or one subfolder
 bank chosen with the Bank selector — as one structured text, one ## FILE
@@ -200,7 +203,9 @@ F                 Fit graph                         Esc       Cancel connection
 Ctrl+5         Wildcards Manager
 
 LLM Request can end with an assistant Prefill for supported models.
-Add up to five image inputs with +. Click After text to reverse placement.
+A local System prompt lives in Request settings; a wired System input
+overrides it. Add up to five image inputs with +. Click After text to
+reverse placement.
 Stop sequences — up to four, one per line in Request settings — end the
 reply before the matched text, which is never printed. Text Completion
 sends a raw Prompt to /completions, with an optional Suffix for insertion.
@@ -526,6 +531,7 @@ class Window(QMainWindow, CanvasMenus):
             "escape": "xml entities json encode markup sanitize characters amp lt gt quotes string",
             "jsonfmt": "json format pretty minify validate check indent sort keys parse object api reply linter",
             "repeat": "duplicate multiply copies batch loop again times clone tile variations same text again",
+            "pad": "align columns width fill characters table padding right left justify lines space dash",
             "join": "merge combine single line comma tags separator glue flatten flow one row list",
             "dedupe": "unique duplicates remove repeats distinct deduplicate doubles copy lines",
             "reverse": "flip order backwards last first bottom top invert mirror newest lines",
@@ -1320,6 +1326,7 @@ class Window(QMainWindow, CanvasMenus):
             ("escape", dialogs.escape_settings),
             ("jsonfmt", dialogs.jsonfmt_settings),
             ("repeat", dialogs.repeat_settings),
+            ("pad", dialogs.pad_settings),
             ("join", dialogs.join_settings),
             ("dedupe", dialogs.dedupe_settings),
             ("reverse", dialogs.reverse_settings),

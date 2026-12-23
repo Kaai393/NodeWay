@@ -1158,6 +1158,7 @@ class ToolWorkflows(unittest.TestCase):
                 "split",
                 "jsonfmt",
                 "repeat",
+                "pad",
             ),
         )
         for kind in TEXT_TOOLS:
@@ -1215,6 +1216,7 @@ class ToolWorkflows(unittest.TestCase):
         append(doc, "reverse", "flip", skipEmpty=True)
         append(doc, "jsonfmt", "tidy-json", jsonIndent=0, sortKeys=True)
         append(doc, "repeat", "again", times=5, separator=" ")
+        append(doc, "pad", "table", padWidth=12, padAlign="start", padChar=".")
         append(doc, "sort", "natural", order="az", natural=True)
         append(doc, "combine", "join", skipEmpty=True)
         validate(doc)
@@ -1286,6 +1288,14 @@ class ToolWorkflows(unittest.TestCase):
             ("repeat", {"times": 1001}),
             ("repeat", {"times": 1.5}),
             ("repeat", {"separator": "x" * 10001}),
+            ("pad", {"padWidth": 0}),
+            ("pad", {"padWidth": 201}),
+            ("pad", {"padWidth": 1.5}),
+            ("pad", {"padAlign": "middle"}),
+            ("pad", {"padChar": ""}),
+            ("pad", {"padChar": "ab"}),
+            ("pad", {"padChar": "\n"}),
+            ("pad", {"padChar": None}),
             ("join", {"trim": 1}),
             ("join", {"skipEmpty": "yes"}),
             ("dedupe", {"ignoreCase": 1}),
@@ -1365,6 +1375,11 @@ class ToolWorkflows(unittest.TestCase):
             ("escape", {"times": 2}),
             ("jsonfmt", {"escapeMode": "json"}),
             ("repeat", {"escapeQuotes": True}),
+            ("join", {"padWidth": 10}),
+            ("join", {"padAlign": "end"}),
+            ("join", {"padChar": "."}),
+            ("pad", {"escapeMode": "xml"}),
+            ("sort", {"padWidth": 10}),
         ):
             with self.subTest(kind=kind, leak=leak):
                 doc = blank()
@@ -1631,6 +1646,23 @@ class ToolDesktop(unittest.TestCase):
         )
         spin.setValue(3)
         self.assertEqual(node_by_id(w.doc, keys["repeat"])["times"], 3)
+        # The 1.23 tool patches its inline controls immediately too.
+        pad_card = w.view.cards[keys["pad"]].widget()
+        spin = next(
+            b for b in pad_card.findChildren(QSpinBox) if b.accessibleName() == "Pad width"
+        )
+        spin.setValue(10)
+        self.assertEqual(node_by_id(w.doc, keys["pad"])["padWidth"], 10)
+        combo = next(
+            c for c in pad_card.findChildren(QComboBox) if c.accessibleName() == "Pad align"
+        )
+        combo.setCurrentIndex(1)  # Pad start
+        self.assertEqual(node_by_id(w.doc, keys["pad"])["padAlign"], "start")
+        field = next(
+            f for f in pad_card.findChildren(QLineEdit) if f.accessibleName() == "Pad character"
+        )
+        field.setText(".")
+        self.assertEqual(node_by_id(w.doc, keys["pad"])["padChar"], ".")
         # Compare needs both inputs; wire the same source into A and B.
         w.wire(keys["text"], "text", keys["diff"], "a")
         w.wire(keys["text"], "text", keys["diff"], "b")
@@ -1684,13 +1716,16 @@ class ToolDesktop(unittest.TestCase):
         # Three copies of the one-word draft, separated by new lines.
         self.assertEqual(w.results[keys["repeat"]]["text"], "draft\ndraft\ndraft")
         self.assertEqual(w.results[keys["repeat"]]["count"], "3")
+        # The one-word draft is padded to width 10 from the start with dots.
+        self.assertEqual(w.results[keys["pad"]]["text"], ".....draft")
+        self.assertEqual(w.results[keys["pad"]]["count"], "1")
         w.patch(keys["truncate"], {"limit": 1})  # "draft" has one word: no cut
         QTest.qWait(20)
         w.run()
         self.wait_run()
         self.assertEqual(w.results[keys["truncate"]]["text"], "draft")
         w.switch(1)
-        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 26)
+        self.assertEqual(len(w.lite.widget().findChildren(QPlainTextEdit)), 27)
         w.switch(0)
 
     def test_extract_settings_dialog_separator_flow(self):
@@ -1743,6 +1778,7 @@ class ToolDesktop(unittest.TestCase):
             jsonfmt_settings,
             listfilter_settings,
             number_settings,
+            pad_settings,
             repeat_settings,
             reverse_settings,
             slice_settings,
@@ -1770,6 +1806,7 @@ class ToolDesktop(unittest.TestCase):
             ("listfilter", "sift"),
             ("jsonfmt", "pretty"),
             ("repeat", "again"),
+            ("pad", "table"),
         ):
             w.add_node(kind)
             QTest.qWait(10)
@@ -1836,6 +1873,10 @@ class ToolDesktop(unittest.TestCase):
             self.assertEqual(
                 repeat_settings(w, node_by_id(w.doc, keys["repeat"])),
                 {"times": 2, "separator": "\n"},
+            )
+            self.assertEqual(
+                pad_settings(w, node_by_id(w.doc, keys["pad"])),
+                {"padWidth": 24, "padAlign": "end", "padChar": " "},
             )
         # Each dialog patches its own node through the Lite Settings button.
         with patch.object(Form, "exec", return_value=True):

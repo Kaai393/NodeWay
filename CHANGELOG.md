@@ -1,3 +1,11 @@
+# NodeWay 1.23.0
+
+Changes since [1.22.0](https://github.com/LeiLeiMio393/NodeWay/tree/f28e62f):
+
+- Add **Pad Lines**, a twenty-fifth offline text tool. It widens every short line to a **Width** of 1–200 columns with one **Fill** character: **Pad end** keeps the text at the left and closes the gap on the right, **Pad start** fills the left for right-aligned number columns. Lines already at or beyond the width pass through untouched, blank lines stay blank so they never gain trailing spaces, nothing is ever cut, a trailing newline survives, and the **Padded** port counts the lines that actually received fill characters. A fill that is not exactly one printable character (a new line or empty text) stops the run locally with a clear message. The **Utilities** radial ring grows to seven petals with the new node beside Format JSON and Repeat Text.
+- Add a **local System prompt to LLM Request**: type standing instructions in Request settings instead of wiring a Text Input. A connected System input overrides the local value — even when the wire carries an empty string, exactly like Prefill — the card notes a locally set prompt with its text in the tooltip, the message stays the first system entry in the payload, and the field is validated to two million characters. Text Completion and every other node kind reject the field, so older files keep their meaning.
+- Extend help, the README and the offline suite (245 tests, up from 240) with both padding alignments and fill characters, validation bounds and field leaks, the local system prompt in the payload, override and validation paths, and the seven-petal Utilities ring.
+
 # NodeWay 1.22.0
 
 Changes since [1.21.0](https://github.com/LeiLeiMio393/NodeWay/tree/d415623):

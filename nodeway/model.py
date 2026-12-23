@@ -43,6 +43,7 @@ TITLES = {
     "reverse": "Reverse Lines",
     "jsonfmt": "Format JSON",
     "repeat": "Repeat Text",
+    "pad": "Pad Lines",
     "read_st_card": "Read ST card",
     "write_st_card": "Write ST card",
     "size": "Size Pick",
@@ -88,6 +89,7 @@ TEXT_TOOLS = (
     "split",
     "jsonfmt",
     "repeat",
+    "pad",
 )
 # Replace Text and Extract Matches share the search fields.
 SEARCHERS = ("replace", "extract")
@@ -108,6 +110,8 @@ LIST_MODES = ("shared", "except")
 ESCAPE_MODES = ("xml", "json")
 # Format JSON indents by 0 (compact), 2 or 4 spaces.
 JSON_INDENTS = (0, 2, 4)
+# Pad Lines widens short lines from one side.
+PAD_ALIGNS = ("end", "start")
 LLM_KINDS = ("llm", "text_completion")
 HORDE_MODELS = {"anima": "Anima-Turbo-v1.1", "krea": "Krea2-Turbo_fp8", "moss": "MOSS-Image-SFT"}
 VISION_PORTS = ("image", "image2", "image3", "image4", "image5")
@@ -281,6 +285,8 @@ def make_node(kind: str, x: int, y: int) -> dict:
         node.update(jsonIndent=2, sortKeys=False)
     elif kind == "repeat":
         node.update(times=2, separator="\n")
+    elif kind == "pad":
+        node.update(padWidth=24, padAlign="end", padChar=" ")
     elif kind == "join":
         node.update(separator=", ", skipEmpty=False, trim=False)
     elif kind == "split":
@@ -367,7 +373,7 @@ def ports(node: dict, output: bool) -> list[str]:
             return ["text", "count"]
         if k == "wildcards_write":
             return ["report", "files", "deleted"]
-        if k in ("replace", "extract", "wordfreq", "diff", "slice", "escape", "split", "filter", "listfilter", "jsonfmt", "repeat"):
+        if k in ("replace", "extract", "wordfreq", "diff", "slice", "escape", "split", "filter", "listfilter", "jsonfmt", "repeat", "pad"):
             # A counted result as text: matches, joins, kept lines, keys or copies.
             return ["text", "count"]
         if k in ("join", "dedupe", "reverse"):
@@ -628,8 +634,12 @@ def validate(doc: dict) -> dict:
                         "rotate",
                         "flipH",
                         "flipV",
+                        "padWidth",
+                        "padAlign",
+                        "padChar",
                         "completionTokens",
                         "prefill",
+                        "system",
                         "imageCount",
                         "imagesFirst",
                         *TEXT_FIELDS,
@@ -939,6 +949,14 @@ def validate(doc: dict) -> dict:
                 check(type(times) is int and 1 <= times <= 1000)
             else:
                 check("times" not in n)
+            if n["kind"] == "pad":
+                width = n.get("padWidth", 24)
+                check(type(width) is int and 1 <= width <= 200)
+                check(n.get("padAlign", "end") in PAD_ALIGNS)
+                fill = n.get("padChar", " ")
+                check(isinstance(fill, str) and len(fill) == 1 and fill not in "\n\r\0")
+            else:
+                check({"padWidth", "padAlign", "padChar"}.isdisjoint(n))
             if n["kind"] == "sort":
                 check(type(n.get("natural", False)) is bool)
             else:
@@ -988,10 +1006,11 @@ def validate(doc: dict) -> dict:
                 check(type(n.get("imagesFirst", False)) is bool)
                 check(n.get("imageRule", "optional") in IMAGE_RULES)
                 string(n.get("prefill", ""), 2_000_000)
+                string(n.get("system", ""), 2_000_000)
                 check(type(n.get("completionTokens", False)) is bool)
                 check(n.get("effort", "") in ("", "none", "low", "medium", "high"))
             else:
-                check({"prefill", "imageCount", "imagesFirst", "imageRule"}.isdisjoint(n))
+                check({"system", "prefill", "imageCount", "imagesFirst", "imageRule"}.isdisjoint(n))
             if n["kind"] == "text_completion":
                 check({"jsonMode", "effort", "completionTokens"}.isdisjoint(n))
                 string(n.get("suffix", ""), 2_000_000)

@@ -14,7 +14,7 @@ from nodeway.model import TEXT_TOOLS, TITLES, WorkflowError, blank, make_node, v
 from nodeway.postprocessing import adjusted_image
 from nodeway.radial import GROUPS
 from nodeway.storage import save_chat_export
-from nodeway.textops import format_json, repeat_text
+from nodeway.textops import format_json, pad_lines, repeat_text
 from tests.helpers import isolated
 
 
@@ -292,6 +292,106 @@ class OrientationTests(unittest.TestCase):
                     validate(other)
 
 
+class PadTests(unittest.TestCase):
+    def test_alignment_fill_and_counts(self):
+        node = make_node("pad", 0, 0)
+        node["padWidth"] = 8
+        out = pad_lines("ab\nabcdef\n\nabc", node)
+        self.assertEqual(out["text"], "ab      \nabcdef  \n\nabc     ")
+        self.assertEqual(out["count"], "3")  # the blank line never gains trailing spaces
+        node["padAlign"] = "start"
+        out = pad_lines("ab\ntoolongline", node)
+        self.assertEqual(out["text"], "      ab\ntoolongline")
+        self.assertEqual(out["count"], "1")
+        node["padChar"] = "."
+        self.assertEqual(pad_lines("ab", node)["text"], "......ab")
+        # Width 1 widens nothing; a fill that is not one character stops the run.
+        node["padWidth"] = 1
+        self.assertEqual(pad_lines("a\nbb\n", node)["text"], "a\nbb\n")
+        self.assertEqual(pad_lines("a\nbb\n", node)["count"], "0")
+        with self.assertRaisesRegex(WorkflowError, "exactly one"):
+            pad_lines("a", {**node, "padChar": "ab"})
+        with self.assertRaisesRegex(WorkflowError, "exactly one"):
+            pad_lines("a", {**node, "padChar": ""})
+
+    def test_engine_wiring_and_validation(self):
+        store = isolated(self)
+        doc = blank()
+        append(doc, "text", "source", text="name\nrow")
+        append(doc, "pad", "table", padWidth=6)
+        append(doc, "display", "show")
+        link(doc, "source", "text", "table", "text")
+        link(doc, "table", "text", "show", "text")
+        validate(doc)
+        _, results = execute(doc, root=store.root)
+        self.assertEqual(results["table"]["text"], "name  \nrow   ")
+        self.assertEqual(results["show"]["text"], "name  \nrow   ")
+        for bad in (
+            {"padWidth": 0},
+            {"padWidth": 201},
+            {"padAlign": "middle"},
+            {"padChar": "ab"},
+            {"padChar": 3},
+        ):
+            with self.subTest(bad=bad):
+                other = blank()
+                append(other, "pad", "n", **bad)
+                with self.assertRaises(WorkflowError):
+                    validate(other)
+
+
+class SystemTests(unittest.TestCase):
+    def setUp(self):
+        self.store = isolated(self)
+
+    def test_payload_uses_local_system_when_unwired(self):
+        node = make_node("llm", 0, 0)
+        node["system"] = "Be brief."
+        data = payload(node, {"user": "hi"})
+        self.assertEqual(data["messages"][0], {"role": "system", "content": "Be brief."})
+        # A wired value replaces the local one, even when it is empty.
+        data = payload(node, {"user": "hi", "system": ""})
+        self.assertNotIn("system", [m["role"] for m in data["messages"]])
+        data = payload(node, {"user": "hi", "system": "Wired rules."})
+        self.assertEqual(data["messages"][0]["content"], "Wired rules.")
+        # Without any system there is no system message, as before.
+        bare = make_node("llm", 0, 0)
+        self.assertNotIn("system", [m["role"] for m in payload(bare, {"user": "hi"})["messages"]])
+
+    def test_system_stays_on_the_chat_node(self):
+        doc = blank()
+        append(doc, "llm", "model", system="Local rules.")
+        validate(doc)
+        for kind, leak in (
+            ("text_completion", {"system": "x"}),
+            ("text", {"system": "x"}),
+            ("history", {"system": "x"}),
+        ):
+            with self.subTest(kind=kind):
+                other = blank()
+                append(other, kind, "n", **leak)
+                with self.assertRaises(WorkflowError):
+                    validate(other)
+
+    def test_execute_places_local_system_first(self):
+        doc = blank()
+        append(doc, "text", "ask", text="Hello")
+        append(doc, "llm", "model", system="Be polite.")
+        append(doc, "return", "reply")
+        link(doc, "ask", "text", "model", "user")
+        link(doc, "model", "reply", "reply", "text")
+        validate(doc)
+        seen = {}
+
+        def request(node, inputs, _):
+            seen.update(payload(node, inputs))
+            return {"reply": "done", "thinking": ""}
+
+        _, results = execute(doc, request=request, root=self.store.root)
+        self.assertEqual(results["reply"]["text"], "done")
+        self.assertEqual(seen["messages"][0], {"role": "system", "content": "Be polite."})
+
+
 class ChatExportTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -347,7 +447,7 @@ class RegistrationTests(unittest.TestCase):
         self.assertNotIn("Stats & compare", names)
         self.assertEqual(
             names["Utilities"],
-            ("stats", "wordfreq", "diff", "listfilter", "jsonfmt", "repeat"),
+            ("stats", "wordfreq", "diff", "listfilter", "jsonfmt", "repeat", "pad"),
         )
         kinds = [k for _, _, group in GROUPS for k in group]
         self.assertEqual(len(kinds), len(set(kinds)))

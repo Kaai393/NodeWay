@@ -639,6 +639,37 @@ def format_json(text: str, node: dict) -> dict[str, str]:
     return {"text": value, "count": f"{counted:,}"}
 
 
+def pad_lines(text: str, node: dict) -> dict[str, str]:
+    """Widen every short line to the width with a fill character.
+
+    Padding goes to the end of the line by default — text stays left-aligned
+    and the gap closes on the right — or to the start for right-aligned
+    columns. Lines already at or beyond the width and blank lines pass
+    through untouched, so nothing is ever cut and spacing keeps its place.
+    The Padded port counts the lines that actually received fill characters.
+    """
+    width = node.get("padWidth", 24)
+    align = node.get("padAlign", "end")
+    fill = node.get("padChar", " ")
+    if fill is None:
+        fill = " "
+    if len(fill) != 1:
+        raise WorkflowError("Pad with exactly one character.")
+    rows, padded = [], 0
+    for line in text.splitlines():
+        if not line.strip():
+            # Blank lines are spacing; they never gain trailing characters.
+            rows.append(line)
+        elif len(line) < width:
+            padded += 1
+            gap = fill * (width - len(line))
+            rows.append(line + gap if align == "end" else gap + line)
+        else:
+            rows.append(line)
+    tail = "\n" if text.endswith(("\n", "\r\n")) else ""
+    return {"text": "\n".join(rows) + tail, "count": f"{padded:,}"}
+
+
 def repeat_text(text: str, node: dict) -> dict[str, str]:
     """Print the connected text again, the chosen number of times, joined.
 

@@ -48,6 +48,7 @@ from .textops import (
     list_filter,
     normalize_text,
     number_lines,
+    pad_lines,
     repeat_text,
     replace_text,
     reverse_lines,
@@ -182,8 +183,9 @@ def payload(node: dict, inputs: dict) -> dict:
         return data
 
     messages = []
-    if inputs.get("system"):
-        messages.append({"role": "system", "content": inputs["system"]})
+    system = inputs.get("system", node.get("system", ""))
+    if system:
+        messages.append({"role": "system", "content": system})
     messages.extend(inputs.get("history", []))
     prompt = inputs.get("user", "")
     pictures = [
@@ -400,6 +402,8 @@ def execute(
                 out = format_json(args.get("text", ""), node)
             elif kind == "repeat":
                 out = repeat_text(args.get("text", ""), node)
+            elif kind == "pad":
+                out = pad_lines(args.get("text", ""), node)
             elif kind == "split":
                 out = split_text(args.get("text", ""), node)
             elif kind == "filter":
