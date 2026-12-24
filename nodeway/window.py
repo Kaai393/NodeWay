@@ -87,7 +87,9 @@ wheel, or type the first letter to move between choices.
 Ctrl-click headers, then right-click → Selection → Group nodes.
 Drag a member to move the group. Selection → Ungroup releases it.
 Double-click the canvas to add a Text Input. Use Ctrl+K to find any
-node by name. Move a node by its header, drag empty space to pan,
+node by name. Ctrl+Shift+F searches the text every node carries —
+inputs, patterns, separators, prompts — and Enter centers a match.
+Move a node by its header, drag empty space to pan,
 and scroll to zoom. Ctrl+0 returns the zoom to exactly 100%. Double-click a
 header to focus that node, F to fit.
 Click or drag between compatible dots to connect.
@@ -347,6 +349,7 @@ class Window(QMainWindow, CanvasMenus):
             ("Ctrl+4", self.show_gallery),
             ("Ctrl+5", lambda: self.switch(4)),
             ("Ctrl+F", self.find),
+            ("Ctrl+Shift+F", self.find_nodes),
             ("Ctrl+0", self.view.reset_zoom),
             ("Ctrl+Shift+E", self.export_graph_image),
             ("Ctrl+Shift+N", self.list.new_folder),
@@ -620,6 +623,14 @@ class Window(QMainWindow, CanvasMenus):
         self.search.setFocus()
         self.search.selectAll()
 
+    def find_nodes(self):
+        """Search every node's content and center the chosen match."""
+        if self.mode != 0:
+            self.switch(0)
+        key = dialogs.search_nodes(self, self.doc)
+        if key:
+            self.view.focus_node(key)
+
     def toolbar(self):
         panel, row = bar("strip", 57)
         self.strip = panel
@@ -696,6 +707,14 @@ class Window(QMainWindow, CanvasMenus):
         )
         self.zoom_label.setToolTip("Ctrl+0 returns to 100%")
         row.addWidget(self.zoom_controls)
+        self.search_button = button(
+            "Search",
+            "search",
+            self.find_nodes,
+            "Search node contents (Ctrl+Shift+F)",
+            flat=True,
+        )
+        row.addWidget(self.search_button)
         self.graph_button = button(
             "Graph image",
             "export",

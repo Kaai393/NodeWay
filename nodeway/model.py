@@ -348,6 +348,108 @@ def node_by_id(doc: dict, key: str) -> dict | None:
     return next((n for n in doc["nodes"] if n["id"] == key), None)
 
 
+# Node search skips structure: ids, positions and sizes are noise, never
+# content, so a query never matches them by accident.
+SEARCH_SKIP = {
+    "id",
+    "x",
+    "y",
+    "collapsed",
+    "lite",
+    "nodeWidth",
+    "nodeHeight",
+    "portraitX",
+    "portraitY",
+    "group",
+}
+
+
+def searchable(node: dict) -> list[tuple[str, str]]:
+    """Name a field and its text for every string the node carries.
+
+    The kind joins the list under its own name, so a query can find every
+    request or every wildcard node by kind as well as by content. Numbers,
+    booleans and coordinates are never text and never match.
+    """
+    pairs: list[tuple[str, str]] = []
+    pairs.append(("kind", node["kind"]))
+
+    def walk(key, value):
+        if isinstance(value, str):
+            if value.strip():
+                pairs.append((key, value))
+        elif isinstance(value, dict):
+            for inner, item in value.items():
+                if inner not in SEARCH_SKIP:
+                    walk(inner, item)
+        elif isinstance(value, (list, tuple)):
+            for item in value:
+                walk(key, item)
+
+    for key, value in node.items():
+        if key not in SEARCH_SKIP:
+            walk(key, value)
+    return pairs
+
+
+def search_nodes(doc: dict, query: str = "") -> list[dict]:
+    """Match nodes whose kind, label or content contains the query.
+
+    The match is casefolded plain text, never a pattern, so a fragment such
+    as `mood` finds the Text Input that carries it and `llm` finds every
+    request. Each hit carries the id, the kind, the label, the field that
+    matched and a one-line preview cut close around the match, so the
+    dialog can name what was found. An empty query lists every node, which
+    doubles as an index of the graph.
+    """
+    term = query.strip().casefold()
+    hits = []
+    for node in doc["nodes"]:
+        pairs = searchable(node)
+        if term and not any(term in value.casefold() for _name, value in pairs):
+            continue
+        field, preview = "", ""
+        if term:
+            for name, value in pairs:
+                folded = value.casefold()
+                index = folded.find(term)
+                if index < 0:
+                    continue
+                start = folded.rfind("\n", 0, index) + 1
+                end = folded.find("\n", index)
+                end = len(folded) if end < 0 else end
+                line = value[start:end].strip()
+                rel = index - start
+                keep = 34
+                left = max(0, rel - keep)
+                right = min(len(line), rel + len(term) + keep)
+                preview = line[left:right].strip()
+                if left > 0:
+                    preview = "…" + preview
+                if right < len(line):
+                    preview += "…"
+                field = name
+                break
+        else:
+            for name, value in pairs:
+                if name in ("kind", "label"):
+                    continue
+                first = value.strip().splitlines()[0].strip()
+                if first:
+                    field, preview = name, first[:70]
+                    break
+        hits.append(
+            {
+                "id": node["id"],
+                "kind": node["kind"],
+                "label": node["label"],
+                "field": field,
+                "preview": preview,
+            }
+        )
+    return hits
+
+
 def incoming(doc: dict, node: dict, name: str) -> dict | None:
     return next(
         (link for link in doc["links"] if link["to"] == node["id"] and link["input"] == name), None

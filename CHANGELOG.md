@@ -1,3 +1,10 @@
+# NodeWay 1.28.0
+
+Changes since [1.27.0](https://github.com/LeiLeiMio393/NodeWay/tree/37dc348):
+
+- Add **Search nodes**: **Ctrl+Shift+F** or the new **Search** button on the status strip opens a dialog that filters every node by the text it carries — inputs, patterns, replacements, separators, prompts, prefill and system messages, JSON key paths, XML tags, wildcard banks, LoRA names, chat post messages and labels — plus the node kind, so a query such as `llm` finds every request at once and `mood` finds the input that carries it. The match is casefolded plain text, never a pattern, so a fragment is found wherever it sits. Every row names the node's title and label, the field that matched and a one-line preview cut close around the hit with ellipses on either side, and the footer counts `N of M nodes`. **Enter**, a double click or a click on **OK** closes the dialog and centers the chosen node in the view at reading zoom, selected; **Esc** closes without moving anything. An empty query lists the whole graph in canvas order, which doubles as an index of a workflow you have forgotten. The search reads the node's own data: ids, coordinates, sizes and booleans are structure, not content, and never match, and numbers are skipped the same way. The dialog follows the house rules — a modal native dialog, no nested event loops — and works from any tab, returning to the Editor to center the pick.
+- Extend help, the README and the offline suite (313 tests, up from 299) with the searchable-field walk over nested entries, tag lists and stop sequences, the structural exclusions for ids, coordinates and numbers, close-cut previews on long lines, plain-text matching without pattern semantics, the dialog's live filter and typed pick, the reject path that keeps the canvas untouched, the jump back from another tab, and the status-strip button that opens the search.
+
 # NodeWay 1.27.0
 
 Changes since [1.26.0](https://github.com/LeiLeiMio393/NodeWay/tree/a864b7a):

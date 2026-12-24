@@ -28,6 +28,8 @@ from PyQt6.QtWidgets import (
     QFormLayout,
     QHBoxLayout,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMessageBox,
     QPlainTextEdit,
     QScrollArea,
@@ -57,6 +59,7 @@ from .model import (
     generation_defaults,
     incoming,
     min_image_count,
+    search_nodes as content_search,
     size_links,
 )
 from .remote import fetch_models
@@ -155,6 +158,80 @@ def show_text(owner, title, value):
     controls.addWidget(button("Close", callback=dialog.accept))
     body.addLayout(controls)
     dialog.exec()
+
+
+def search_nodes(owner, doc):
+    """List the nodes that carry a piece of text; the pick is centered.
+
+    The match is plain text across every content field — inputs, patterns,
+    separators, prompts, tags, banks and labels — plus the node kind, so a
+    query can find every request at once. An empty query lists the whole
+    graph as an index. Returns the chosen node id, or None.
+    """
+    dialog = QDialog(owner)
+    dialog.setWindowTitle("Search nodes")
+    dialog.setMinimumWidth(540)
+    body = QVBoxLayout(dialog)
+    body.setSpacing(12)
+    body.setContentsMargins(20, 20, 20, 16)
+    body.addWidget(label("Search nodes", name="title"))
+    hint = label(
+        "Type to filter every node by the text it carries. Enter or "
+        "double-click centers a match; Esc closes.",
+        name="hint",
+    )
+    hint.setWordWrap(True)
+    body.addWidget(hint)
+    term = QLineEdit()
+    term.setAccessibleName("Node search")
+    term.setPlaceholderText("mood, pattern, bank, llm…")
+    body.addWidget(term)
+    listing = QListWidget()
+    listing.setAccessibleName("Matching nodes")
+    listing.setMinimumHeight(220)
+    listing.setVerticalScrollMode(QListWidget.ScrollMode.ScrollPerItem)
+    body.addWidget(listing, 1)
+    count = label("", name="muted")
+    body.addWidget(count)
+
+    def refresh():
+        query = term.text()
+        hits = content_search(doc, query)
+        listing.clear()
+        for hit in hits:
+            title = TITLES[hit["kind"]]
+            name = title if hit["label"] == title else f"{title} · {hit['label']}"
+            if hit["preview"]:
+                where = hit["field"].replace("jsonPath", "key path")
+                name += f"   —   {where}: {hit['preview']}"
+            item = QListWidgetItem(name)
+            item.setData(Qt.ItemDataRole.UserRole, hit["id"])
+            listing.addItem(item)
+        if hits:
+            listing.setCurrentRow(0)
+        total = len(doc["nodes"])
+        count.setText(f"{len(hits)} of {total} nodes" if query.strip() else f"{total} nodes")
+
+    def chosen():
+        item = listing.currentItem()
+        if item:
+            dialog.done(item.data(Qt.ItemDataRole.UserRole))
+
+    term.textChanged.connect(refresh)
+    term.returnPressed.connect(chosen)
+    listing.itemActivated.connect(lambda _item: chosen())
+    listing.itemDoubleClicked.connect(lambda _item: chosen())
+    buttons = QDialogButtonBox(
+        QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+    )
+    buttons.accepted.connect(chosen)
+    buttons.rejected.connect(dialog.reject)
+    body.addWidget(buttons)
+    refresh()
+    term.setFocus()
+    screen = dialog.screen().availableGeometry()
+    dialog.resize(min(620, screen.width() - 36), min(470, screen.height() - 90))
+    return dialog.exec() or None
 
 
 def api_settings(owner, session):

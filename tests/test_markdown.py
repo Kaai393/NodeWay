@@ -146,8 +146,8 @@ class Wiring(unittest.TestCase):
     def test_engine_runs_markdown_end_to_end(self):
         doc = blank()
         append(doc, "text", "reply", text="## Brief\n\nA **bold** claim and [a link](https://x).")
-        tool = append(doc, "mdtext", "clean", 400, 0)
-        out = append(doc, "display", "shown", 760, 0)
+        append(doc, "mdtext", "clean", 400, 0)
+        append(doc, "display", "shown", 760, 0)
         connect(doc, "reply", "text", "clean", "text")
         connect(doc, "clean", "text", "shown", "text")
         _graph, results = execute(doc)
