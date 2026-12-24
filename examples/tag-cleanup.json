@@ -1,129 +1,153 @@
 {
-    "version": 1,
-    "id": "tag-cleanup",
-    "name": "Tag cleanup",
-    "nodes": [
-        {
-            "id": "source",
-            "kind": "text",
-            "label": "Tag line",
-            "x": 0,
-            "y": 40,
-            "lite": true,
-            "dynamicPrompts": false,
-            "text": "masterpiece, best quality, blurry, masterpiece, solo, watermark, extra fingers, best quality, detailed background, solo"
-        },
-        {
-            "id": "split",
-            "kind": "split",
-            "label": "One tag per line",
-            "x": 380,
-            "y": 40,
-            "lite": true,
-            "separator": ",",
-            "trim": true,
-            "keepEmpty": false
-        },
-        {
-            "id": "clean",
-            "kind": "filter",
-            "label": "Drop unwanted tags",
-            "x": 720,
-            "y": 40,
-            "lite": true,
-            "pattern": "blurry|watermark|extra fingers",
-            "isRegex": true,
-            "ignoreCase": true,
-            "invert": true
-        },
-        {
-            "id": "unique",
-            "kind": "dedupe",
-            "label": "First copy of each tag",
-            "x": 1060,
-            "y": 40,
-            "lite": true,
-            "ignoreCase": true
-        },
-        {
-            "id": "order",
-            "kind": "sort",
-            "label": "Alphabetical order",
-            "x": 1400,
-            "y": 40,
-            "lite": true,
-            "order": "az"
-        },
-        {
-            "id": "joined",
-            "kind": "join",
-            "label": "One line again",
-            "x": 1400,
-            "y": 460,
-            "lite": true,
-            "separator": ", ",
-            "skipEmpty": false,
-            "trim": false
-        },
-        {
-            "id": "preview",
-            "label": "Clean tag line",
-            "kind": "display",
-            "x": 1740,
-            "y": 40,
-            "lite": true
-        },
-        {
-            "id": "measure",
-            "kind": "stats",
-            "label": "Measure the tags",
-            "x": 1740,
-            "y": 460,
-            "lite": true
-        }
-    ],
-    "links": [
-        {
-            "from": "source",
-            "port": "text",
-            "to": "split",
-            "input": "text"
-        },
-        {
-            "from": "split",
-            "port": "text",
-            "to": "clean",
-            "input": "text"
-        },
-        {
-            "from": "clean",
-            "port": "text",
-            "to": "unique",
-            "input": "text"
-        },
-        {
-            "from": "unique",
-            "port": "text",
-            "to": "order",
-            "input": "text"
-        },
-        {
-            "from": "order",
-            "port": "text",
-            "to": "joined",
-            "input": "text"
-        },
-        {
-            "from": "joined",
-            "port": "text",
-            "to": "preview",
-            "input": "text"
-        },
-        {
-            "from": "joined",
-            "port": "text",
-            "to": "measure",
-            "input": "text"
-        }
-    ]
+  "version": 2,
+  "id": "tag-cleanup",
+  "name": "Tag cleanup",
+  "nodes": [
+    {
+      "id": "in",
+      "kind": "text",
+      "label": "Tags",
+      "x": 0,
+      "y": 0,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "text": "night,  rain, vinyl, DRAFT, water, rain, mist, Vinyl, ",
+      "dynamicPrompts": false,
+      "bank": "",
+      "seed": ""
+    },
+    {
+      "id": "split",
+      "kind": "split",
+      "label": "Split Text",
+      "x": 340,
+      "y": 0,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "separator": ",",
+      "trim": true,
+      "skipEmpty": true
+    },
+    {
+      "id": "filter",
+      "kind": "filter",
+      "label": "Filter Lines",
+      "x": 680,
+      "y": 0,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "pattern": "DRAFT",
+      "regex": false,
+      "ignoreCase": false,
+      "whole": false,
+      "multiline": true,
+      "remove": true
+    },
+    {
+      "id": "dedupe",
+      "kind": "dedupe",
+      "label": "Dedupe Lines",
+      "x": 1020,
+      "y": 0,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "ignoreCase": true,
+      "skipEmpty": false,
+      "trim": false
+    },
+    {
+      "id": "sort",
+      "kind": "sort",
+      "label": "Sort Lines",
+      "x": 0,
+      "y": 300,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "order": "az",
+      "ignoreCase": true,
+      "natural": true,
+      "unique": false,
+      "skipEmpty": false
+    },
+    {
+      "id": "join",
+      "kind": "join",
+      "label": "Join Lines",
+      "x": 340,
+      "y": 300,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "separator": ", ",
+      "skipEmpty": false,
+      "trim": false
+    },
+    {
+      "id": "display",
+      "kind": "display",
+      "label": "Text Display",
+      "x": 680,
+      "y": 300,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0
+    }
+  ],
+  "links": [
+    {
+      "from": "in",
+      "port": "text",
+      "to": "split",
+      "input": "text"
+    },
+    {
+      "from": "split",
+      "port": "text",
+      "to": "filter",
+      "input": "text"
+    },
+    {
+      "from": "filter",
+      "port": "text",
+      "to": "dedupe",
+      "input": "text"
+    },
+    {
+      "from": "dedupe",
+      "port": "text",
+      "to": "sort",
+      "input": "text"
+    },
+    {
+      "from": "sort",
+      "port": "text",
+      "to": "join",
+      "input": "text"
+    },
+    {
+      "from": "join",
+      "port": "text",
+      "to": "display",
+      "input": "text"
+    }
+  ]
 }

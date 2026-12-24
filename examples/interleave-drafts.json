@@ -1,105 +1,177 @@
 {
-    "version": 1,
-    "id": "interleave-drafts",
-    "name": "Alternating drafts",
-    "nodes": [
+  "version": 2,
+  "id": "interleave-drafts",
+  "name": "Alternating drafts",
+  "nodes": [
+    {
+      "id": "title",
+      "kind": "text",
+      "label": "Title",
+      "x": 0,
+      "y": 0,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "text": "Tracklist",
+      "dynamicPrompts": false,
+      "bank": "",
+      "seed": ""
+    },
+    {
+      "id": "a",
+      "kind": "text",
+      "label": "A",
+      "x": 0,
+      "y": 230,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "text": "Train ride\nOverpass\nRiverwalk",
+      "dynamicPrompts": false,
+      "bank": "",
+      "seed": ""
+    },
+    {
+      "id": "b",
+      "kind": "text",
+      "label": "B",
+      "x": 0,
+      "y": 460,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "text": "Slow\nDriving\nQuiet",
+      "dynamicPrompts": false,
+      "bank": "",
+      "seed": ""
+    },
+    {
+      "id": "pad",
+      "kind": "pad",
+      "label": "Pad Lines",
+      "x": 344,
+      "y": 0,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "width": 32,
+      "fill": "·",
+      "align": "center"
+    },
+    {
+      "id": "weave",
+      "kind": "interleave",
+      "label": "Interleave Lines",
+      "x": 344,
+      "y": 277,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "skipEmpty": false
+    },
+    {
+      "id": "join",
+      "kind": "combine",
+      "label": "Combine",
+      "x": 688,
+      "y": 0,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "entries": [
         {
-            "id": "title",
-            "kind": "text",
-            "label": "List title",
-            "x": 0,
-            "y": 40,
-            "lite": true,
-            "dynamicPrompts": false,
-            "text": "Scene list"
+          "id": "a",
+          "prefix": "",
+          "postfix": ""
         },
         {
-            "id": "header",
-            "kind": "pad",
-            "label": "Center the title",
-            "x": 406,
-            "y": 40,
-            "lite": true,
-            "padWidth": 32,
-            "padAlign": "center",
-            "padChar": "·"
-        },
-        {
-            "id": "draft-a",
-            "kind": "text",
-            "label": "Draft A · scenes",
-            "x": 0,
-            "y": 260,
-            "lite": true,
-            "dynamicPrompts": false,
-            "text": "a lighthouse over black water\na market street after rain\nan empty train at midnight"
-        },
-        {
-            "id": "draft-b",
-            "kind": "text",
-            "label": "Draft B · moods",
-            "x": 0,
-            "y": 620,
-            "lite": true,
-            "dynamicPrompts": false,
-            "text": "cold fog, one warm window\nshutters half closed, puddles bright\nflickering strip lights, deep quiet"
-        },
-        {
-            "id": "weave",
-            "kind": "interleave",
-            "label": "Weave the drafts",
-            "x": 406,
-            "y": 400,
-            "lite": true,
-            "skipEmpty": true
-        },
-        {
-            "id": "shown",
-            "kind": "combine",
-            "label": "Assemble the list",
-            "x": 760,
-            "y": 260,
-            "lite": true,
-            "entries": [
-                {"id": "a", "prefix": "", "postfix": ""},
-                {"id": "b", "prefix": "", "postfix": ""}
-            ],
-            "separator": "\n\n",
-            "skipEmpty": false
-        },
-        {
-            "id": "displayed",
-            "kind": "display",
-            "label": "Scene list",
-            "x": 1060,
-            "y": 140,
-            "lite": true
-        },
-        {
-            "id": "measure",
-            "kind": "stats",
-            "label": "Measure the weave",
-            "x": 760,
-            "y": 620,
-            "lite": true
-        },
-        {
-            "id": "report",
-            "kind": "display",
-            "label": "Statistics",
-            "x": 1060,
-            "y": 620,
-            "lite": true
+          "id": "b",
+          "prefix": "",
+          "postfix": ""
         }
-    ],
-    "links": [
-        {"from": "title", "port": "text", "to": "header", "input": "text"},
-        {"from": "header", "port": "text", "to": "shown", "input": "a"},
-        {"from": "draft-a", "port": "text", "to": "weave", "input": "text"},
-        {"from": "draft-b", "port": "text", "to": "weave", "input": "with"},
-        {"from": "weave", "port": "text", "to": "shown", "input": "b"},
-        {"from": "shown", "port": "text", "to": "displayed", "input": "text"},
-        {"from": "weave", "port": "text", "to": "measure", "input": "text"},
-        {"from": "measure", "port": "text", "to": "report", "input": "text"}
-    ]
+      ],
+      "separator": "\n",
+      "skipEmpty": false
+    },
+    {
+      "id": "out",
+      "kind": "display",
+      "label": "Text Display",
+      "x": 1032,
+      "y": 0,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0
+    },
+    {
+      "id": "measure",
+      "kind": "stats",
+      "label": "Text Statistics",
+      "x": 688,
+      "y": 260,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0
+    }
+  ],
+  "links": [
+    {
+      "from": "title",
+      "port": "text",
+      "to": "pad",
+      "input": "text"
+    },
+    {
+      "from": "a",
+      "port": "text",
+      "to": "weave",
+      "input": "a"
+    },
+    {
+      "from": "b",
+      "port": "text",
+      "to": "weave",
+      "input": "b"
+    },
+    {
+      "from": "weave",
+      "port": "text",
+      "to": "measure",
+      "input": "text"
+    },
+    {
+      "from": "pad",
+      "port": "text",
+      "to": "join",
+      "input": "a"
+    },
+    {
+      "from": "weave",
+      "port": "text",
+      "to": "join",
+      "input": "b"
+    },
+    {
+      "from": "join",
+      "port": "text",
+      "to": "out",
+      "input": "text"
+    }
+  ]
 }

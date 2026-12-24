@@ -1,140 +1,145 @@
 {
-    "version": 1,
-    "id": "text-templates",
-    "name": "Text templates",
-    "nodes": [
-        {
-            "id": "subject",
-            "kind": "text",
-            "label": "Subject",
-            "x": 0,
-            "y": 40,
-            "lite": true,
-            "dynamicPrompts": false,
-            "text": "a lone lighthouse on a storm-lit cliff"
-        },
-        {
-            "id": "medium",
-            "kind": "text",
-            "label": "Medium",
-            "x": 0,
-            "y": 300,
-            "lite": true,
-            "dynamicPrompts": false,
-            "text": "ink and wash with dry brush"
-        },
-        {
-            "id": "mood",
-            "kind": "text",
-            "label": "Mood",
-            "x": 0,
-            "y": 560,
-            "lite": true,
-            "dynamicPrompts": false,
-            "text": "stormy evening light"
-        },
-        {
-            "id": "brief",
-            "kind": "template",
-            "label": "Assemble the brief",
-            "x": 406,
-            "y": 180,
-            "lite": true,
-            "keepUnused": false,
-            "text": "Subject: {a}\nMedium: {b}\nMood: {c}"
-        },
-        {
-            "id": "displayed",
-            "label": "Assembled brief",
-            "kind": "display",
-            "x": 760,
-            "y": 100,
-            "lite": true
-        },
-        {
-            "id": "top",
-            "kind": "slice",
-            "label": "Top two lines",
-            "x": 406,
-            "y": 520,
-            "lite": true,
-            "mode": "first",
-            "sliceCount": 2,
-            "skipEmpty": false
-        },
-        {
-            "id": "short",
-            "label": "Short list",
-            "kind": "display",
-            "x": 760,
-            "y": 440,
-            "lite": true
-        },
-        {
-            "id": "measure",
-            "kind": "stats",
-            "label": "Measure the brief",
-            "x": 406,
-            "y": 860,
-            "lite": true
-        },
-        {
-            "id": "report",
-            "label": "Statistics",
-            "kind": "display",
-            "x": 760,
-            "y": 860,
-            "lite": true
-        }
-    ],
-    "links": [
-        {
-            "from": "subject",
-            "port": "text",
-            "to": "brief",
-            "input": "a"
-        },
-        {
-            "from": "medium",
-            "port": "text",
-            "to": "brief",
-            "input": "b"
-        },
-        {
-            "from": "mood",
-            "port": "text",
-            "to": "brief",
-            "input": "c"
-        },
-        {
-            "from": "brief",
-            "port": "text",
-            "to": "displayed",
-            "input": "text"
-        },
-        {
-            "from": "brief",
-            "port": "text",
-            "to": "top",
-            "input": "text"
-        },
-        {
-            "from": "top",
-            "port": "text",
-            "to": "short",
-            "input": "text"
-        },
-        {
-            "from": "brief",
-            "port": "text",
-            "to": "measure",
-            "input": "text"
-        },
-        {
-            "from": "measure",
-            "port": "text",
-            "to": "report",
-            "input": "text"
-        }
-    ]
+  "version": 2,
+  "id": "text-templates",
+  "name": "Text templates",
+  "nodes": [
+    {
+      "id": "a",
+      "kind": "text",
+      "label": "Subject",
+      "x": 0,
+      "y": 0,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "text": "Last train",
+      "dynamicPrompts": false,
+      "bank": "",
+      "seed": ""
+    },
+    {
+      "id": "b",
+      "kind": "text",
+      "label": "Medium",
+      "x": 0,
+      "y": 230,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "text": "Gouache",
+      "dynamicPrompts": false,
+      "bank": "",
+      "seed": ""
+    },
+    {
+      "id": "c",
+      "kind": "text",
+      "label": "Mood",
+      "x": 0,
+      "y": 460,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "text": "Melancholy",
+      "dynamicPrompts": false,
+      "bank": "",
+      "seed": ""
+    },
+    {
+      "id": "format",
+      "kind": "template",
+      "label": "Fill Template",
+      "x": 345,
+      "y": 60,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "pattern": "Subject: {a}\nMedium: {b}\nMood: {c}"
+    },
+    {
+      "id": "slice",
+      "kind": "slice",
+      "label": "Slice Lines",
+      "x": 700,
+      "y": 0,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "mode": "first",
+      "count": 2,
+      "skipEmpty": false
+    },
+    {
+      "id": "short",
+      "kind": "display",
+      "label": "Short brief",
+      "x": 1050,
+      "y": 0,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0
+    },
+    {
+      "id": "metrics",
+      "kind": "stats",
+      "label": "Text Statistics",
+      "x": 700,
+      "y": 240,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0
+    }
+  ],
+  "links": [
+    {
+      "from": "a",
+      "port": "text",
+      "to": "format",
+      "input": "a"
+    },
+    {
+      "from": "b",
+      "port": "text",
+      "to": "format",
+      "input": "b"
+    },
+    {
+      "from": "c",
+      "port": "text",
+      "to": "format",
+      "input": "c"
+    },
+    {
+      "from": "format",
+      "port": "text",
+      "to": "slice",
+      "input": "text"
+    },
+    {
+      "from": "slice",
+      "port": "text",
+      "to": "short",
+      "input": "text"
+    },
+    {
+      "from": "format",
+      "port": "text",
+      "to": "metrics",
+      "input": "text"
+    }
+  ]
 }

@@ -1,0 +1,3 @@
+2::neon reflections in __palette__
+soft shadows and __palette__ highlights
+light spilling from a window, __palette__

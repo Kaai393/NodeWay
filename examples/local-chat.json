@@ -1,0 +1,66 @@
+{
+  "version": 2,
+  "id": "local-chat",
+  "name": "Local text chat",
+  "nodes": [
+    {
+      "id": "input",
+      "kind": "chat_input",
+      "label": "Chat Input",
+      "x": 0,
+      "y": 0,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0
+    },
+    {
+      "id": "quote",
+      "kind": "combine",
+      "label": "Quote a line",
+      "x": 340,
+      "y": 0,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "entries": [
+        {
+          "id": "line",
+          "prefix": "“",
+          "postfix": "”"
+        }
+      ],
+      "separator": "\n",
+      "skipEmpty": false
+    },
+    {
+      "id": "out",
+      "kind": "return",
+      "label": "Return Chat Response",
+      "x": 680,
+      "y": 0,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0
+    }
+  ],
+  "links": [
+    {
+      "from": "input",
+      "port": "text",
+      "to": "quote",
+      "input": "line"
+    },
+    {
+      "from": "quote",
+      "port": "text",
+      "to": "out",
+      "input": "text"
+    }
+  ]
+}

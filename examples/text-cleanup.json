@@ -1,115 +1,136 @@
 {
-  "version": 1,
+  "version": 2,
   "id": "text-cleanup",
   "name": "Text cleanup",
   "nodes": [
     {
-      "id": "notes",
+      "id": "source",
       "kind": "text",
-      "label": "Field notes",
+      "label": "Contact sheet",
       "x": 0,
-      "y": 40,
+      "y": 70,
       "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "text": "Studio   radio@example.org\n    Booth     desk@example.org",
       "dynamicPrompts": false,
-      "text": "Planning notes for the Pine Ridge pocket guide\n\nContact:   hiking.editor@example.com   ,   map.room@example.org\n\nThe  TRAILHEAD  chapter  needs  a  second  pass  before  printing.\nSend  corrections  and  new  trail  data  before  Friday .\nQuestions  about  the  map  room  go  to  map.room@example.org ."
+      "bank": "",
+      "seed": ""
     },
     {
-      "id": "spaces",
+      "id": "spacing",
       "kind": "replace",
-      "label": "Collapse spacing",
-      "x": 406,
+      "label": "Collapse spaces",
+      "x": 340,
       "y": 0,
       "lite": true,
-      "pattern": " {2,}",
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "pattern": " +",
+      "regex": true,
+      "ignoreCase": false,
+      "whole": false,
+      "multiline": true,
       "replacement": " ",
-      "isRegex": true,
-      "ignoreCase": false
+      "limit": 0
     },
     {
-      "id": "mask",
+      "id": "hide",
       "kind": "replace",
       "label": "Mask addresses",
-      "x": 742,
-      "y": 178,
+      "x": 680,
+      "y": 0,
       "lite": true,
-      "pattern": "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}",
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "pattern": "[\\w.\\-]+@[\\w.\\-]+\\.\\w+",
+      "regex": true,
+      "ignoreCase": false,
+      "whole": false,
+      "multiline": true,
       "replacement": "[address]",
-      "isRegex": true,
-      "ignoreCase": false
+      "limit": 0
     },
     {
-      "id": "addresses",
+      "id": "collect",
       "kind": "extract",
       "label": "Collect addresses",
-      "x": 742,
-      "y": 442,
+      "x": 340,
+      "y": 260,
       "lite": true,
-      "pattern": "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}",
-      "separator": ", ",
-      "capture": 0,
-      "isRegex": true,
-      "ignoreCase": false
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "pattern": "[\\w.\\-]+@[\\w.\\-]+\\.\\w+",
+      "regex": true,
+      "ignoreCase": false,
+      "whole": false,
+      "multiline": true,
+      "groupIndex": 0,
+      "separator": "\n",
+      "unique": false
     },
     {
-      "id": "measure",
+      "id": "stats",
       "kind": "stats",
-      "label": "Measure the draft",
-      "x": 1092,
-      "y": 402,
-      "lite": true
+      "label": "Text Statistics",
+      "x": 1020,
+      "y": 140,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0
     },
     {
-      "id": "clean",
-      "label": "Clean draft",
+      "id": "out",
       "kind": "display",
-      "x": 1092,
-      "y": 158,
-      "lite": true
-    },
-    {
-      "id": "list",
-      "kind": "display",
-      "label": "Address list",
-      "x": 1092,
-      "y": 654,
-      "lite": true
+      "label": "Clean text",
+      "x": 680,
+      "y": 260,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0
     }
   ],
   "links": [
     {
-      "from": "notes",
+      "from": "source",
       "port": "text",
-      "to": "spaces",
+      "to": "spacing",
       "input": "text"
     },
     {
-      "from": "spaces",
+      "from": "spacing",
       "port": "text",
-      "to": "mask",
+      "to": "hide",
       "input": "text"
     },
     {
-      "from": "mask",
+      "from": "source",
       "port": "text",
-      "to": "clean",
+      "to": "collect",
       "input": "text"
     },
     {
-      "from": "mask",
+      "from": "hide",
       "port": "text",
-      "to": "measure",
+      "to": "stats",
       "input": "text"
     },
     {
-      "from": "notes",
+      "from": "hide",
       "port": "text",
-      "to": "addresses",
-      "input": "text"
-    },
-    {
-      "from": "addresses",
-      "port": "text",
-      "to": "list",
+      "to": "out",
       "input": "text"
     }
   ]

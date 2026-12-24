@@ -1,0 +1,15 @@
+<svg viewBox="0 0 64 64" width="64" height="64" xmlns="http://www.w3.org/2000/svg">
+<defs>
+ <linearGradient id="sky" x1="0" x2="0.35" y1="0" y2="1"><stop stop-color="#edffff"/><stop offset=".27" stop-color="#76faff"/><stop offset=".56" stop-color="#03c3ff"/><stop offset="1" stop-color="#0464af"/></linearGradient>
+ <linearGradient id="edge" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#e6ffff"/><stop offset=".46" stop-color="#98edff"/><stop offset="1" stop-color="#80aaff"/></linearGradient>
+ <linearGradient id="fold" x1="0" x2=".85" y1="0" y2="1"><stop stop-color="#0060b0"/><stop offset=".53" stop-color="#31caff"/><stop offset="1" stop-color="#efffff"/></linearGradient>
+ <radialGradient id="pearls" cx=".29" cy=".19" r=".8"><stop stop-color="white"/><stop offset=".42" stop-color="#adfeff"/><stop offset="1" stop-color="#00a3ee"/></radialGradient>
+</defs>
+<path fill="#051829" d="M2 52 15 12 25 9 37 32 43 10 62 2 48 51 36 56 23 34 18 52 1 62Z"/>
+<path fill="url(#sky)" stroke="url(#edge)" stroke-width="1.2" d="M3 57 16 15 28 11 16 49Z"/>
+<path fill="url(#sky)" stroke="url(#edge)" stroke-width="1.2" d="M36 53 47 14 61 6 47 49Z"/>
+<path fill="url(#fold)" stroke="#b4f7ff" stroke-width=".6" d="M17 15 27 11 47 49 36 53Z"/>
+<path fill="white" opacity=".55" d="m17 15 10-4 8 16-12-2zM47 14l14-8-5 15-12 6zM14 21l8 4-15 21Z"/>
+<circle cx="21" cy="13" r="6.4" fill="#063b69" stroke="#9aecff"/><circle cx="21" cy="13" r="4.7" fill="url(#pearls)"/>
+<circle cx="42" cy="51" r="6.4" fill="#063b69" stroke="#9aecff"/><circle cx="42" cy="51" r="4.7" fill="url(#pearls)"/>
+</svg>

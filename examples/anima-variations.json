@@ -1,473 +1,559 @@
 {
-  "version": 1,
+  "version": 2,
   "id": "anima-variations",
   "name": "Anima variations",
   "nodes": [
     {
-      "id": "seed",
+      "id": "story",
       "kind": "text",
-      "label": "Seed concept",
-      "x": 0,
-      "y": 777,
+      "label": "Subject",
+      "x": 355,
+      "y": 20,
       "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "text": "A forgotten train platform in the mist",
       "dynamicPrompts": false,
-      "text": "A tiny observatory at the edge of the world"
+      "bank": "",
+      "seed": ""
     },
     {
-      "id": "rules",
-      "kind": "text",
-      "label": "Four subject prompts",
-      "x": 0,
-      "y": 444,
-      "lite": false,
-      "dynamicPrompts": false,
-      "text": "Create four distinct, positive Anima image prompts for the seed concept. Vary the subject, action, setting, viewpoint and composition. Describe only subjects and visible scene content. Never name an artist or specify art style, medium, rendering method, quality tags or a negative prompt. Use concise, concrete English. Return exactly four adjacent XML blocks: <scene1>...</scene1><scene2>...</scene2><scene3>...</scene3><scene4>...</scene4>. Escape XML special characters. No wrapper, Markdown or commentary. Do not use ###."
-    },
-    {
-      "id": "writer",
+      "id": "llm",
       "kind": "llm",
-      "label": "Write four scenes",
-      "x": 390,
-      "y": 551,
+      "label": "LLM Request",
+      "x": 708,
+      "y": 0,
       "lite": true,
-      "provider": "Custom",
-      "model": "gpt-4o-mini",
-      "maxTokens": 1024,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "model": "",
+      "maxTokens": 1200,
+      "temperature": "",
+      "topP": "",
+      "seed": "",
+      "stops": "",
+      "frequencyPenalty": "",
+      "presencePenalty": "",
+      "system": "Write four distinct positive image prompts for the subject in <scene1>, <scene2>, <scene3>, <scene4> tags. Vary the composition. No extra text.",
+      "prefill": "",
+      "tokenField": "max_tokens",
+      "reasoning": "default",
+      "jsonMode": false,
+      "stream": false,
       "imageCount": 1,
-      "imagesFirst": false
+      "imageRule": "optional",
+      "imagesFirst": false,
+      "visionSize": 1536
     },
     {
-      "id": "scenes",
+      "id": "xml",
       "kind": "xml",
-      "label": "Extract four scenes",
-      "x": 785,
-      "y": 544,
-      "lite": false,
+      "label": "XML Parser",
+      "x": 1060,
+      "y": 0,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
       "tags": [
         "scene1",
         "scene2",
         "scene3",
         "scene4"
       ],
-      "firstLevel": true,
-      "promptCheck": true
+      "validatePrompts": true
     },
     {
       "id": "size",
       "kind": "size",
-      "label": "Canvas size",
-      "x": 762,
-      "y": 1184,
+      "label": "Size Pick",
+      "x": 1060,
+      "y": 380,
       "lite": true,
-      "width": 1024,
-      "height": 1024
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "width": 896,
+      "height": 1152
     },
     {
-      "id": "artist1",
+      "id": "tonescene1",
       "kind": "text",
-      "label": "Artist draw 1",
-      "x": 1160,
+      "label": "Visual treatment",
+      "x": 1410,
       "y": 0,
       "lite": false,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "text": "__style__",
       "dynamicPrompts": true,
-      "text": "__artist__"
+      "bank": "Anima",
+      "seed": ""
     },
     {
-      "id": "prompt1",
+      "id": "mixscene1",
       "kind": "combine",
-      "label": "Artist + scene 1",
-      "x": 1178,
-      "y": 285,
+      "label": "Combine",
+      "x": 1760,
+      "y": 0,
       "lite": false,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
       "entries": [
         {
-          "id": "row0",
-          "prefix": "@",
-          "postfix": ", "
+          "id": "a",
+          "prefix": "",
+          "postfix": ""
         },
         {
-          "id": "row1",
+          "id": "b",
           "prefix": "",
           "postfix": ""
         }
       ],
-      "separator": ""
+      "separator": ", ",
+      "skipEmpty": false
     },
     {
-      "id": "art1",
+      "id": "scene1",
       "kind": "anima",
-      "label": "Anima Turbo 1",
-      "x": 1560,
-      "y": 36,
-      "lite": false,
+      "label": "Anima Turbo",
+      "x": 2110,
+      "y": 0,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
       "width": 1024,
       "height": 1024,
       "steps": 8,
       "cfg": 1.0,
       "seed": "",
-      "sampler": "",
-      "replaceUnsafe": true,
-      "shared": false,
-      "downgrade": true,
-      "trusted": false,
+      "sampler": "er_sde",
       "slow": true,
       "extraSlow": false,
-      "writeMetadata": false,
-      "useAnonymous": false
+      "trusted": false,
+      "replaceUnsafe": true,
+      "downgrade": true,
+      "anonymous": false,
+      "metadata": false
     },
     {
-      "id": "art1_view",
+      "id": "outscene1",
       "kind": "display_image",
-      "label": "Preview 1",
-      "x": 1965,
-      "y": 114,
-      "lite": true
+      "label": "Variation 1",
+      "x": 2460,
+      "y": 0,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0
     },
     {
-      "id": "artist2",
+      "id": "tonescene2",
       "kind": "text",
-      "label": "Artist draw 2",
-      "x": 1160,
-      "y": 606,
+      "label": "Visual treatment",
+      "x": 1410,
+      "y": 410,
       "lite": false,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "text": "__style__",
       "dynamicPrompts": true,
-      "text": "__artist__"
+      "bank": "Anima",
+      "seed": ""
     },
     {
-      "id": "prompt2",
+      "id": "mixscene2",
       "kind": "combine",
-      "label": "Artist + scene 2",
-      "x": 1178,
-      "y": 891,
+      "label": "Combine",
+      "x": 1760,
+      "y": 410,
       "lite": false,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
       "entries": [
         {
-          "id": "row0",
-          "prefix": "@",
-          "postfix": ", "
+          "id": "a",
+          "prefix": "",
+          "postfix": ""
         },
         {
-          "id": "row1",
+          "id": "b",
           "prefix": "",
           "postfix": ""
         }
       ],
-      "separator": ""
+      "separator": ", ",
+      "skipEmpty": false
     },
     {
-      "id": "art2",
+      "id": "scene2",
       "kind": "anima",
-      "label": "Anima Turbo 2",
-      "x": 1560,
-      "y": 642,
-      "lite": false,
+      "label": "Anima Turbo",
+      "x": 2110,
+      "y": 410,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
       "width": 1024,
       "height": 1024,
       "steps": 8,
       "cfg": 1.0,
       "seed": "",
-      "sampler": "",
-      "replaceUnsafe": true,
-      "shared": false,
-      "downgrade": true,
-      "trusted": false,
+      "sampler": "er_sde",
       "slow": true,
       "extraSlow": false,
-      "writeMetadata": false,
-      "useAnonymous": false
+      "trusted": false,
+      "replaceUnsafe": true,
+      "downgrade": true,
+      "anonymous": false,
+      "metadata": false
     },
     {
-      "id": "art2_view",
+      "id": "outscene2",
       "kind": "display_image",
-      "label": "Preview 2",
-      "x": 1965,
-      "y": 720,
-      "lite": true
+      "label": "Variation 2",
+      "x": 2460,
+      "y": 410,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0
     },
     {
-      "id": "artist3",
+      "id": "tonescene3",
       "kind": "text",
-      "label": "Artist draw 3",
-      "x": 1160,
-      "y": 1212,
+      "label": "Visual treatment",
+      "x": 1410,
+      "y": 820,
       "lite": false,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "text": "__style__",
       "dynamicPrompts": true,
-      "text": "__artist__"
+      "bank": "Anima",
+      "seed": ""
     },
     {
-      "id": "prompt3",
+      "id": "mixscene3",
       "kind": "combine",
-      "label": "Artist + scene 3",
-      "x": 1178,
-      "y": 1497,
+      "label": "Combine",
+      "x": 1760,
+      "y": 820,
       "lite": false,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
       "entries": [
         {
-          "id": "row0",
-          "prefix": "@",
-          "postfix": ", "
+          "id": "a",
+          "prefix": "",
+          "postfix": ""
         },
         {
-          "id": "row1",
+          "id": "b",
           "prefix": "",
           "postfix": ""
         }
       ],
-      "separator": ""
+      "separator": ", ",
+      "skipEmpty": false
     },
     {
-      "id": "art3",
+      "id": "scene3",
       "kind": "anima",
-      "label": "Anima Turbo 3",
-      "x": 1560,
-      "y": 1248,
-      "lite": false,
+      "label": "Anima Turbo",
+      "x": 2110,
+      "y": 820,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
       "width": 1024,
       "height": 1024,
       "steps": 8,
       "cfg": 1.0,
       "seed": "",
-      "sampler": "",
-      "replaceUnsafe": true,
-      "shared": false,
-      "downgrade": true,
-      "trusted": false,
+      "sampler": "er_sde",
       "slow": true,
       "extraSlow": false,
-      "writeMetadata": false,
-      "useAnonymous": false
+      "trusted": false,
+      "replaceUnsafe": true,
+      "downgrade": true,
+      "anonymous": false,
+      "metadata": false
     },
     {
-      "id": "art3_view",
+      "id": "outscene3",
       "kind": "display_image",
-      "label": "Preview 3",
-      "x": 1965,
-      "y": 1326,
-      "lite": true
+      "label": "Variation 3",
+      "x": 2460,
+      "y": 820,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0
     },
     {
-      "id": "artist4",
+      "id": "tonescene4",
       "kind": "text",
-      "label": "Artist draw 4",
-      "x": 1160,
-      "y": 1818,
+      "label": "Visual treatment",
+      "x": 1410,
+      "y": 1230,
       "lite": false,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "text": "__style__",
       "dynamicPrompts": true,
-      "text": "__artist__"
+      "bank": "Anima",
+      "seed": ""
     },
     {
-      "id": "prompt4",
+      "id": "mixscene4",
       "kind": "combine",
-      "label": "Artist + scene 4",
-      "x": 1178,
-      "y": 2103,
+      "label": "Combine",
+      "x": 1760,
+      "y": 1230,
       "lite": false,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
       "entries": [
         {
-          "id": "row0",
-          "prefix": "@",
-          "postfix": ", "
+          "id": "a",
+          "prefix": "",
+          "postfix": ""
         },
         {
-          "id": "row1",
+          "id": "b",
           "prefix": "",
           "postfix": ""
         }
       ],
-      "separator": ""
+      "separator": ", ",
+      "skipEmpty": false
     },
     {
-      "id": "art4",
+      "id": "scene4",
       "kind": "anima",
-      "label": "Anima Turbo 4",
-      "x": 1560,
-      "y": 1854,
-      "lite": false,
+      "label": "Anima Turbo",
+      "x": 2110,
+      "y": 1230,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
       "width": 1024,
       "height": 1024,
       "steps": 8,
       "cfg": 1.0,
       "seed": "",
-      "sampler": "",
-      "replaceUnsafe": true,
-      "shared": false,
-      "downgrade": true,
-      "trusted": false,
+      "sampler": "er_sde",
       "slow": true,
       "extraSlow": false,
-      "writeMetadata": false,
-      "useAnonymous": false
+      "trusted": false,
+      "replaceUnsafe": true,
+      "downgrade": true,
+      "anonymous": false,
+      "metadata": false
     },
     {
-      "id": "art4_view",
+      "id": "outscene4",
       "kind": "display_image",
-      "label": "Preview 4",
-      "x": 1965,
-      "y": 1932,
-      "lite": true
+      "label": "Variation 4",
+      "x": 2460,
+      "y": 1230,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0
     }
   ],
   "links": [
     {
-      "from": "rules",
+      "from": "story",
       "port": "text",
-      "to": "writer",
-      "input": "system"
-    },
-    {
-      "from": "seed",
-      "port": "text",
-      "to": "writer",
+      "to": "llm",
       "input": "user"
     },
     {
-      "from": "writer",
+      "from": "llm",
       "port": "reply",
-      "to": "scenes",
+      "to": "xml",
       "input": "text"
     },
     {
-      "from": "artist1",
+      "from": "tonescene1",
       "port": "text",
-      "to": "prompt1",
-      "input": "row0"
+      "to": "mixscene1",
+      "input": "a"
     },
     {
-      "from": "scenes",
+      "from": "xml",
       "port": "scene1",
-      "to": "prompt1",
-      "input": "row1"
+      "to": "mixscene1",
+      "input": "b"
     },
     {
-      "from": "prompt1",
+      "from": "mixscene1",
       "port": "text",
-      "to": "art1",
+      "to": "scene1",
       "input": "text"
     },
     {
       "from": "size",
       "port": "width",
-      "to": "art1",
+      "to": "scene1",
       "input": "width"
     },
     {
       "from": "size",
       "port": "height",
-      "to": "art1",
+      "to": "scene1",
       "input": "height"
     },
     {
-      "from": "art1",
+      "from": "scene1",
       "port": "image",
-      "to": "art1_view",
+      "to": "outscene1",
       "input": "image"
     },
     {
-      "from": "artist2",
+      "from": "tonescene2",
       "port": "text",
-      "to": "prompt2",
-      "input": "row0"
+      "to": "mixscene2",
+      "input": "a"
     },
     {
-      "from": "scenes",
+      "from": "xml",
       "port": "scene2",
-      "to": "prompt2",
-      "input": "row1"
+      "to": "mixscene2",
+      "input": "b"
     },
     {
-      "from": "prompt2",
+      "from": "mixscene2",
       "port": "text",
-      "to": "art2",
+      "to": "scene2",
       "input": "text"
     },
     {
       "from": "size",
       "port": "width",
-      "to": "art2",
+      "to": "scene2",
       "input": "width"
     },
     {
       "from": "size",
       "port": "height",
-      "to": "art2",
+      "to": "scene2",
       "input": "height"
     },
     {
-      "from": "art2",
+      "from": "scene2",
       "port": "image",
-      "to": "art2_view",
+      "to": "outscene2",
       "input": "image"
     },
     {
-      "from": "artist3",
+      "from": "tonescene3",
       "port": "text",
-      "to": "prompt3",
-      "input": "row0"
+      "to": "mixscene3",
+      "input": "a"
     },
     {
-      "from": "scenes",
+      "from": "xml",
       "port": "scene3",
-      "to": "prompt3",
-      "input": "row1"
+      "to": "mixscene3",
+      "input": "b"
     },
     {
-      "from": "prompt3",
+      "from": "mixscene3",
       "port": "text",
-      "to": "art3",
+      "to": "scene3",
       "input": "text"
     },
     {
       "from": "size",
       "port": "width",
-      "to": "art3",
+      "to": "scene3",
       "input": "width"
     },
     {
       "from": "size",
       "port": "height",
-      "to": "art3",
+      "to": "scene3",
       "input": "height"
     },
     {
-      "from": "art3",
+      "from": "scene3",
       "port": "image",
-      "to": "art3_view",
+      "to": "outscene3",
       "input": "image"
     },
     {
-      "from": "artist4",
+      "from": "tonescene4",
       "port": "text",
-      "to": "prompt4",
-      "input": "row0"
+      "to": "mixscene4",
+      "input": "a"
     },
     {
-      "from": "scenes",
+      "from": "xml",
       "port": "scene4",
-      "to": "prompt4",
-      "input": "row1"
+      "to": "mixscene4",
+      "input": "b"
     },
     {
-      "from": "prompt4",
+      "from": "mixscene4",
       "port": "text",
-      "to": "art4",
+      "to": "scene4",
       "input": "text"
     },
     {
       "from": "size",
       "port": "width",
-      "to": "art4",
+      "to": "scene4",
       "input": "width"
     },
     {
       "from": "size",
       "port": "height",
-      "to": "art4",
+      "to": "scene4",
       "input": "height"
     },
     {
-      "from": "art4",
+      "from": "scene4",
       "port": "image",
-      "to": "art4_view",
+      "to": "outscene4",
       "input": "image"
     }
   ]

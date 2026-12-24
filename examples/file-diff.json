@@ -1,54 +1,84 @@
 {
-  "version": 1,
+  "version": 2,
   "id": "file-diff",
   "name": "File diff",
   "nodes": [
     {
-      "id": "original",
+      "id": "a",
       "kind": "read_text",
-      "label": "A · Original file",
+      "label": "First draft",
       "x": 0,
       "y": 0,
       "lite": true,
-      "text": "Scene brief — lighthouse keeper\n\nThe keeper climbs the spiral stairs at dusk.\nThe lamp turns once every eight seconds.\nGulls gather on the northern rail.\nFog rolls in from the sound before midnight.\nThe keeper logs the weather every hour.",
-      "nodeWidth": 348,
-      "nodeHeight": 300
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "text": "Scene 8\nAt the canal\nSummer",
+      "dynamicPrompts": false,
+      "bank": "",
+      "seed": ""
     },
     {
-      "id": "revised",
+      "id": "b",
       "kind": "read_text",
-      "label": "B · Revised file",
+      "label": "Revision",
       "x": 0,
-      "y": 376,
+      "y": 260,
       "lite": true,
-      "text": "Scene brief — lighthouse keeper\n\nThe keeper climbs the spiral stairs at dusk.\nThe lamp turns once every six seconds.\nGulls gather on the northern rail.\nFog rolls in from the sound before midnight.\nThe keeper logs the weather and the passing ships.",
-      "nodeWidth": 348,
-      "nodeHeight": 300
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "text": "Scene 8\nOn the bridge\nSummer",
+      "dynamicPrompts": false,
+      "bank": "",
+      "seed": ""
     },
     {
-      "id": "compare",
+      "id": "diff",
       "kind": "diff",
-      "label": "Compare versions",
-      "x": 470,
+      "label": "Compare Texts",
+      "x": 360,
       "y": 120,
       "lite": true,
-      "context": 1,
-      "nodeWidth": 300
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "context": 3
     },
     {
-      "id": "report",
+      "id": "out",
       "kind": "display",
-      "label": "Changes from A to B",
-      "x": 900,
-      "y": 60,
+      "label": "Text Display",
+      "x": 710,
+      "y": 120,
       "lite": true,
-      "nodeWidth": 430,
-      "nodeHeight": 430
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0
     }
   ],
   "links": [
-    {"from": "original", "port": "text", "to": "compare", "input": "a"},
-    {"from": "revised", "port": "text", "to": "compare", "input": "b"},
-    {"from": "compare", "port": "text", "to": "report", "input": "text"}
+    {
+      "from": "a",
+      "port": "text",
+      "to": "diff",
+      "input": "a"
+    },
+    {
+      "from": "b",
+      "port": "text",
+      "to": "diff",
+      "input": "b"
+    },
+    {
+      "from": "diff",
+      "port": "text",
+      "to": "out",
+      "input": "text"
+    }
   ]
 }

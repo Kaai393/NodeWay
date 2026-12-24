@@ -1,117 +1,96 @@
 {
-  "version": 1,
+  "version": 2,
   "id": "prompt-builder",
   "name": "Prompt builder",
   "nodes": [
     {
-      "id": "role",
+      "id": "scene",
       "kind": "text",
-      "label": "Role & identity",
+      "label": "Scene",
       "x": 0,
       "y": 0,
       "lite": true,
-      "dynamicPrompts": false,
-      "text": "You are the editor of a field guide for first-time hikers. Use clear, direct language."
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "text": "__scenes/after-hours__",
+      "dynamicPrompts": true,
+      "bank": "Cinematic",
+      "seed": ""
     },
     {
-      "id": "project",
+      "id": "lens",
       "kind": "text",
-      "label": "Project definitions",
+      "label": "Lens & mood",
       "x": 0,
-      "y": 291,
+      "y": 254,
       "lite": true,
-      "dynamicPrompts": false,
-      "text": "We are preparing a pocket guide to the Pine Ridge route. “Base” means the lakeside trailhead. “Lookout” means the summit shelter."
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "text": "__lens__, __mood__",
+      "dynamicPrompts": true,
+      "bank": "Cinematic",
+      "seed": ""
     },
     {
-      "id": "task",
-      "kind": "text",
-      "label": "Writing task",
-      "x": 0,
-      "y": 582,
-      "lite": true,
-      "dynamicPrompts": false,
-      "text": "Draft a short introduction for hikers before they leave Base."
-    },
-    {
-      "id": "memo",
-      "kind": "text",
-      "label": "Persistent memo",
-      "x": 0,
-      "y": 873,
-      "lite": true,
-      "dynamicPrompts": false,
-      "text": "Use metric units. Keep place names unchanged. Flag missing facts instead of inventing them."
-    },
-    {
-      "id": "compose",
+      "id": "brief",
       "kind": "combine",
-      "label": "Build instruction",
-      "x": 407,
-      "y": 354,
-      "lite": false,
+      "label": "Assemble prompt",
+      "x": 362,
+      "y": 120,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
       "entries": [
         {
-          "id": "row0",
-          "prefix": "ROLE & IDENTITY\n",
+          "id": "a",
+          "prefix": "",
           "postfix": ""
         },
         {
-          "id": "row1",
-          "prefix": "PROJECT DEFINITIONS\n",
-          "postfix": ""
-        },
-        {
-          "id": "row2",
-          "prefix": "WRITING TASK\n",
-          "postfix": ""
-        },
-        {
-          "id": "row3",
-          "prefix": "PERSISTENT MEMO\n",
+          "id": "b",
+          "prefix": "",
           "postfix": ""
         }
       ],
-      "separator": "\n\n"
+      "separator": ", ",
+      "skipEmpty": false
     },
     {
-      "id": "output",
+      "id": "preview",
       "kind": "display",
-      "label": "Full instruction",
-      "x": 785,
-      "y": 397,
-      "lite": true
+      "label": "Copy prompt",
+      "x": 734,
+      "y": 120,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0
     }
   ],
   "links": [
     {
-      "from": "role",
+      "from": "scene",
       "port": "text",
-      "to": "compose",
-      "input": "row0"
+      "to": "brief",
+      "input": "a"
     },
     {
-      "from": "project",
+      "from": "lens",
       "port": "text",
-      "to": "compose",
-      "input": "row1"
+      "to": "brief",
+      "input": "b"
     },
     {
-      "from": "task",
+      "from": "brief",
       "port": "text",
-      "to": "compose",
-      "input": "row2"
-    },
-    {
-      "from": "memo",
-      "port": "text",
-      "to": "compose",
-      "input": "row3"
-    },
-    {
-      "from": "compose",
-      "port": "text",
-      "to": "output",
+      "to": "preview",
       "input": "text"
     }
   ]

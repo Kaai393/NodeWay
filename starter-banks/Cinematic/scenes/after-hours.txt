@@ -1,0 +1,3 @@
+__subject__ at __places/city__, __light__
+__subject__ beside __places/river__, __light__
+__subject__ on __places/transit__, __light__

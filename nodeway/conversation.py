@@ -1,95 +1,126 @@
-"""Keep editable turns and alternate replies out of workflows and API messages."""
+"""Conversation primitives. A pending job addresses a specific thread and message ID."""
 
 from __future__ import annotations
 
-from .model import WorkflowError
+from copy import deepcopy
+from datetime import datetime
+
+from .graph import checked_string, uid
+from .store import MIB, dump, read_json
 
 
-def turn(role, text):
-    return {"role": role, "variants": [text], "index": 0}
+def message(role, text, alternatives=()):
+    return {
+        'id': uid(),
+        'role': role,
+        'variants': [text, *alternatives],
+        'index': 0,
+        'time': datetime.now().isoformat(timespec='minutes'),
+    }
 
 
-def validate_turns(turns):
-    if not isinstance(turns, list):
-        raise WorkflowError("Invalid chat history.")
-    for msg in turns:
-        if (
-            not isinstance(msg, dict)
-            or set(msg) != {"role", "variants", "index"}
-            or msg["role"] not in ("assistant", "user")
-            or not isinstance(msg["variants"], list)
-            or type(msg["index"]) is not int
-            or not 0 <= msg["index"] < len(msg["variants"])
-            or not all(
-                isinstance(s, str) and s.strip() and len(s) <= 2_000_000 for s in msg["variants"]
+def thread(name='New conversation', messages=None):
+    return {'id': uid(), 'name': name, 'draft': '', 'messages': deepcopy(messages or [])}
+
+
+def content(m):
+    return m['variants'][m['index']]
+
+
+def selected(turns, end=None):
+    return [{'role': m['role'], 'content': content(m)} for m in turns[:end]]
+
+
+def recent(turns, limit):
+    users = [i for i, m in enumerate(turns) if m['role'] == 'user']
+    if limit and len(users) > limit:
+        return turns[users[-limit] :]
+    return turns[:]
+
+
+def transcript(graph_name, t):
+    sections = [f'# {graph_name} · {t["name"]}']
+    for m in t['messages']:
+        author = 'You' if m['role'] == 'user' else 'Assistant'
+        sections.append(f'## {author}\n\n{content(m)}')
+    return '\n\n'.join(sections) + '\n'
+
+
+def alternative(m, text):
+    m['variants'].append(checked_string(text))
+    m['index'] = len(m['variants']) - 1
+
+
+def _upgrade(raw):
+    items = raw.get('threads', raw.get('conversations')) if isinstance(raw, dict) else None
+    if items is None:
+        items = [
+            {
+                'name': 'Conversation',
+                'messages': raw if isinstance(raw, list) else raw.get('messages', raw.get('turns', [])),
+            }
+        ]
+    if isinstance(items, dict):
+        items = [{**v, 'id': k} for k, v in items.items()]
+    result = []
+    seen = set()
+    for item in items:
+        t = thread(checked_string(item.get('name', item.get('title', 'Conversation')), 180))
+        t['id'] = checked_string(item.get('id', t['id']), 100)
+        t['draft'] = checked_string(item.get('draft', ''))
+        if t['id'] in seen:
+            raise ValueError('Repeated conversation ID.')
+        seen.add(t['id'])
+        for m in item.get('messages', item.get('turns', [])):
+            variants = m.get('variants', [m.get('content', m.get('text', ''))])
+            idx = m.get('index', 0)
+            if (
+                m['role'] not in ('user', 'assistant')
+                or not isinstance(variants, list)
+                or not 0 <= idx < len(variants)
+            ):
+                raise ValueError('Invalid conversation message.')
+            t['messages'].append(
+                dict(
+                    id=m.get('id', uid()),
+                    role=m['role'],
+                    variants=[checked_string(s) for s in variants],
+                    index=idx,
+                    time=checked_string(m.get('time', ''), 64),
+                )
             )
-        ):
-            raise WorkflowError("Invalid chat turn or message length.")
-    return turns
+        result.append(t)
+    return result
 
 
-def history(turns, retry=None):
-    """Retry only sees the prefix before the answer being replaced."""
-    return [{"role": m["role"], "content": m["variants"][m["index"]]} for m in turns[:retry]]
+class Threads:
+    def __init__(self, workspace, key):
+        self.path = workspace.chat_path(key)
+        self.items = []
+        self.active = ''
+        if self.path.is_file():
+            raw = read_json(self.path, 32 * MIB)
+            self.items = _upgrade(raw)
+            wanted = raw.get('active', raw.get('current', '')) if isinstance(raw, dict) else ''
+            if self.items:
+                self.active = wanted if self.find(wanted) else self.items[0]['id']
 
+    def find(self, key):
+        return next((t for t in self.items if t['id'] == key), None)
 
-def history_window(messages, node):
-    """A turn starts with a user message. Never split it from its replies."""
-    limit = node.get("historyLimit", 0)
-    if limit:
-        remaining = limit
-        for i in range(len(messages) - 1, -1, -1):
-            if messages[i]["role"] == "user":
-                remaining -= 1
-                if not remaining:
-                    return messages[i:]
-    return list(messages)
+    @property
+    def current(self):
+        return self.find(self.active)
 
+    def add(self, name='New conversation', messages=None):
+        t = thread(name, messages)
+        self.items.insert(0, t)
+        self.active = t['id']
+        return t
 
-def with_response(turns, text, retry=None):
-    if not text.strip():
-        raise WorkflowError("The chat response is empty.")
-    if retry is None:
-        return [*turns, turn("assistant", text)]
-    msg = turns[retry]
-    if msg["role"] != "assistant":
-        raise WorkflowError("Only an assistant response can have alternate replies.")
-    variants = [*msg["variants"], text]
-    return [
-        *turns[:retry],
-        {**msg, "variants": variants, "index": len(variants) - 1},
-        *turns[retry + 1 :],
-    ]
+    def remove(self, key):
+        self.items = [t for t in self.items if t['id'] != key]
+        self.active = self.items[0]['id'] if self.items else ''
 
-
-def chat_branch(doc):
-    """Send runs only the reply's dependencies, not unrelated paid branches."""
-    targets = [n["id"] for n in doc["nodes"] if n["kind"] == "return"]
-    if len(targets) != 1 or not any(link["to"] in targets for link in doc["links"]):
-        raise WorkflowError("Connect exactly one Return Chat Response node to use Chat.")
-    parents = {}
-    for link in doc["links"]:
-        parents.setdefault(link["to"], []).append(link["from"])
-    needed = set()
-    while targets:
-        current = targets.pop()
-        if current not in needed:
-            needed.add(current)
-            targets.extend(parents.get(current, []))
-    return [n for n in doc["nodes"] if n["id"] in needed]
-
-
-CHAT_SOURCES = ("history", "chat_input")
-
-
-def send_branch(doc):
-    """A chat send must actually deliver the message. Editor Run can return static text."""
-    branch = chat_branch(doc)
-    if not any(node["kind"] in CHAT_SOURCES for node in branch):
-        raise WorkflowError("Connect Chat History or Chat Input on the return path before sending.")
-    return branch
-
-
-def latest_input(messages):
-    """A retry receives the same prefix as the structured History port."""
-    return next((m["content"] for m in reversed(messages or ()) if m["role"] == "user"), "")
+    def save(self):
+        dump(self.path, dict(version=2, active=self.active, threads=self.items), 32 * MIB)

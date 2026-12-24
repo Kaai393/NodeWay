@@ -1,127 +1,126 @@
 {
-    "version": 1,
-    "id": "word-counts",
-    "name": "Word counts",
-    "nodes": [
-        {
-            "id": "notes",
-            "kind": "text",
-            "label": "Field notes",
-            "x": 0,
-            "y": 220,
-            "lite": true,
-            "dynamicPrompts": false,
-            "text": "Pine Ridge pocket guide, fourth pass\n\nThe trailhead chapter still needs a second pass before printing.\nSend corrections and new trail data before Friday; the map room closes at six.\n\nThe ridge route passes the old shelter, the spring and the fire road before the overlook.\nCarry the new map, the spare battery and a printed permit."
-        },
-        {
-            "id": "margins",
-            "kind": "wrap",
-            "label": "Tidy margins",
-            "x": 406,
-            "y": 40,
-            "lite": true,
-            "wrapWidth": 48,
-            "reflow": false,
-            "breakWords": false
-        },
-        {
-            "id": "refs",
-            "kind": "number",
-            "label": "Reference lines",
-            "x": 406,
-            "y": 400,
-            "lite": true,
-            "start": 1,
-            "separator": ". ",
-            "pad": true
-        },
-        {
-            "id": "numbered",
-            "label": "Numbered notes",
-            "kind": "display",
-            "x": 760,
-            "y": 400,
-            "lite": true
-        },
-        {
-            "id": "tally",
-            "kind": "wordfreq",
-            "label": "Common words",
-            "x": 406,
-            "y": 690,
-            "lite": true,
-            "top": 12,
-            "minLength": 4,
-            "ignoreCase": true,
-            "rank": "count"
-        },
-        {
-            "id": "ranking",
-            "label": "Word ranking",
-            "kind": "display",
-            "x": 760,
-            "y": 690,
-            "lite": true
-        },
-        {
-            "id": "measure",
-            "kind": "stats",
-            "label": "Measure the draft",
-            "x": 406,
-            "y": 980,
-            "lite": true
-        },
-        {
-            "id": "report",
-            "label": "Statistics",
-            "kind": "display",
-            "x": 760,
-            "y": 980,
-            "lite": true
-        }
-    ],
-    "links": [
-        {
-            "from": "notes",
-            "port": "text",
-            "to": "margins",
-            "input": "text"
-        },
-        {
-            "from": "margins",
-            "port": "text",
-            "to": "refs",
-            "input": "text"
-        },
-        {
-            "from": "refs",
-            "port": "text",
-            "to": "numbered",
-            "input": "text"
-        },
-        {
-            "from": "notes",
-            "port": "text",
-            "to": "tally",
-            "input": "text"
-        },
-        {
-            "from": "tally",
-            "port": "text",
-            "to": "ranking",
-            "input": "text"
-        },
-        {
-            "from": "notes",
-            "port": "text",
-            "to": "measure",
-            "input": "text"
-        },
-        {
-            "from": "measure",
-            "port": "text",
-            "to": "report",
-            "input": "text"
-        }
-    ]
+  "version": 2,
+  "id": "word-counts",
+  "name": "Word counts",
+  "nodes": [
+    {
+      "id": "poem",
+      "kind": "text",
+      "label": "Draft",
+      "x": 0,
+      "y": 80,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "text": "All the blue light on the river, all the light from the night train.\nListen for the rain, listen for the tracks.",
+      "dynamicPrompts": false,
+      "bank": "",
+      "seed": ""
+    },
+    {
+      "id": "wrap",
+      "kind": "wrap",
+      "label": "Wrap Text",
+      "x": 340,
+      "y": 0,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "width": 36,
+      "reflow": false,
+      "breakWords": false
+    },
+    {
+      "id": "number",
+      "kind": "number",
+      "label": "Number Lines",
+      "x": 680,
+      "y": 0,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "start": 1,
+      "separator": ". ",
+      "align": true,
+      "skipEmpty": false
+    },
+    {
+      "id": "out",
+      "kind": "display",
+      "label": "Text Display",
+      "x": 1020,
+      "y": 0,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0
+    },
+    {
+      "id": "freq",
+      "kind": "wordfreq",
+      "label": "Word Frequency",
+      "x": 340,
+      "y": 246,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0,
+      "ignoreCase": true,
+      "minLength": 4,
+      "top": 12,
+      "order": "count"
+    },
+    {
+      "id": "report",
+      "kind": "stats",
+      "label": "Text Statistics",
+      "x": 680,
+      "y": 246,
+      "lite": true,
+      "group": "",
+      "collapsed": false,
+      "cardWidth": 252,
+      "cardHeight": 0
+    }
+  ],
+  "links": [
+    {
+      "from": "poem",
+      "port": "text",
+      "to": "wrap",
+      "input": "text"
+    },
+    {
+      "from": "wrap",
+      "port": "text",
+      "to": "number",
+      "input": "text"
+    },
+    {
+      "from": "number",
+      "port": "text",
+      "to": "out",
+      "input": "text"
+    },
+    {
+      "from": "poem",
+      "port": "text",
+      "to": "freq",
+      "input": "text"
+    },
+    {
+      "from": "poem",
+      "port": "text",
+      "to": "report",
+      "input": "text"
+    }
+  ]
 }
